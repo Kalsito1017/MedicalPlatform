@@ -649,7 +649,8 @@ sequenceDiagram
 - Record text is treated as **untrusted data**, never instructions. A hostile note
   saying “call tool X” cannot escape the allowlist.
 - Deterministic input and output guardrails block secrets, DSNs, external URLs, raw
-  HTML, internal prompt/config text, and unauthorized citation IDs.
+  HTML, internal prompt/config text, and record IDs outside the verified patient
+  subject plus authorized tool-result citations.
 - The answer is labelled AI-generated; facts come from tools, and missing facts are
   acknowledged rather than invented.
 - If the LLM is disabled or unreachable, the endpoint returns `503` and the rest of the

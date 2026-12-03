@@ -228,13 +228,19 @@ async def ask(
             settings=settings,
             history=history,
         )
-    except GuardrailBlocked:
+    except GuardrailBlocked as exc:
         await record_operational_event(
             event_type="ai.request.failed",
             actor_id=principal.user_uuid,
             request_id=request_id,
             outcome="error",
-            metadata={"mode": mode, "duration_ms": round((time.perf_counter() - started) * 1000), "error_code": "guardrail_blocked"},
+            metadata={
+                "mode": mode,
+                "duration_ms": round((time.perf_counter() - started) * 1000),
+                "error_code": "guardrail_blocked",
+                # Bounded non-content diagnostic (e.g. unauthorized_id).
+                "reason": exc.reason,
+            },
         )
         await _audit_ask(
             db,

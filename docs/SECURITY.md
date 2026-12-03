@@ -168,16 +168,21 @@ the LLM loop, not a replacement for the trusted authorization boundary:
   clinically necessary facts remain; MRNs, raw dates of birth, and unnecessary
   foreign keys are removed from model context.
 - Output containing secret/DSN/token/private-key patterns, external URLs, raw
-  HTML/script/event-handler payloads, internal prompt/config text, or citation
-  IDs absent from authorized tool results is blocked.
+  HTML/script/event-handler payloads, internal prompt/config text, or record IDs
+  other than the verified patient subject and IDs returned by authorized tool
+  results is blocked. Patient-scoped lab and prescription tools cite the
+  verified patient row they read, so a legitimate answer may name that patient
+  even when it used only those tools.
 - Prior turns replayed from an owned thread are bounded (last 8 messages /
   6,000 characters) and marked untrusted conversation history in the system
   prompt. They never gain tool permissions; every tool call re-authorizes
   against the current session.
 
 Blocked requests receive a generic `403 forbidden`; no question, answer, prompt,
-or clinical payload is logged or audited. These checks are lexical and bounded —
-they are defence in depth, not proof that arbitrary model output is safe.
+or clinical payload is logged or audited. The operational event records only a
+bounded non-content reason code (for example `unauthorized_id`), never the
+offending value. These checks are lexical and bounded — they are defence in
+depth, not proof that arbitrary model output is safe.
 
 AI thread history (`admin.ai_thread` + `admin.ai_message`) is owner-scoped by the
 verified session user; list, read, pin, delete and clear queries filter on that

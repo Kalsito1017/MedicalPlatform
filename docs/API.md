@@ -792,12 +792,15 @@ authorization boundary, `app/llm/guardrails.py` applies fail-closed checks:
   clinically necessary fields retained; MRNs, raw dates of birth, and
   unnecessary foreign keys dropped from model context);
 - output containing secret/DSN/token/private-key patterns, external URLs,
-  raw HTML/script/event-handler payloads, internal prompt/config text, or
-  citation IDs absent from authorized tool results is blocked.
+  raw HTML/script/event-handler payloads, internal prompt/config text, or record
+  IDs other than the verified patient subject and IDs returned by authorized
+  tool results is blocked. Patient-scoped lab and prescription tools include
+  the verified patient in their citations.
 
 A guardrail block is a generic `403 forbidden` (never a stack trace or echoed
-input), writes only a metadata `ai.ask` denial, and does not persist the
-exchange to history or idempotency storage.
+input), writes only a metadata `ai.ask` denial plus a bounded operational reason
+code (for example `unauthorized_id`; never the offending value), and does not
+persist the exchange to history or idempotency storage.
 
 **Answer format (Markdown subset, Bulgarian by default).** The `answer` string
 is a small Markdown subset (headings `##`/`###`, **bold**/*italic*, lists,

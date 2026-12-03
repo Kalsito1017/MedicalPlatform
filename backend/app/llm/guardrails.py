@@ -31,11 +31,13 @@ PATIENT_SCOPED_TOOLS = frozenset(
 class GuardrailBlocked(Exception):
     """A guardrail rejected unsafe input, tool scope, or model output."""
 
-    def __init__(self, category: GuardrailCategory) -> None:
+    def __init__(self, category: GuardrailCategory, reason: str | None = None) -> None:
         if category not in {"input", "tool_scope", "output"}:
             raise ValueError("invalid guardrail category")
         self.category = category
-        # Never include the submitted question, tool arguments, or model answer.
+        # A bounded, non-content reason code for operational diagnostics. Never
+        # include the submitted question, tool arguments, or model answer.
+        self.reason = reason or category
         super().__init__(category)
 
 
@@ -108,19 +110,19 @@ def normalize_and_validate_input(question: str) -> str:
     no detection match or rejected value is ever included in an exception.
     """
     if not isinstance(question, str):
-        raise GuardrailBlocked("input")
+        raise GuardrailBlocked("input", "invalid_input")
     normalized = unicodedata.normalize("NFKC", question).strip()
     if not normalized or len(normalized) > QUESTION_MAX_CHARS:
-        raise GuardrailBlocked("input")
+        raise GuardrailBlocked("input", "invalid_input")
 
     detection = _detection_text(normalized)
     requested = _REQUEST_RE.search(detection) is not None
     if requested and (
         _PROMPT_TARGET_RE.search(detection) or _SECRET_TARGET_RE.search(detection)
     ):
-        raise GuardrailBlocked("input")
+        raise GuardrailBlocked("input", "unsafe_input")
     if any(pattern.search(detection) for pattern in _FORBIDDEN_INPUT_RES):
-        raise GuardrailBlocked("input")
+        raise GuardrailBlocked("input", "unsafe_input")
     return normalized
 
 
@@ -164,13 +166,13 @@ def enforce_tool_scope(
     if patient_id is None:
         return
     if tool_name not in PATIENT_SCOPED_TOOLS or not isinstance(arguments, dict):
-        raise GuardrailBlocked("tool_scope")
+        raise GuardrailBlocked("tool_scope", "tool_not_allowed")
     if "patient_id" not in arguments or not _same_patient_id(
         arguments["patient_id"], patient_id
     ):
-        raise GuardrailBlocked("tool_scope")
+        raise GuardrailBlocked("tool_scope", "patient_mismatch")
     if not _nested_patient_ids_match(arguments, patient_id):
-        raise GuardrailBlocked("tool_scope")
+        raise GuardrailBlocked("tool_scope", "nested_patient_mismatch")
 
 
 _ALWAYS_DROP_KEYS = frozenset({"mrn", "date_of_birth"})
@@ -291,7 +293,9 @@ def _contains_prompt_fragment(answer: str) -> bool:
     )
 
 
-def _authorized_citation_ids(citations: Iterable[dict[str, str]]) -> set[str]:
+def _authorized_ids(
+    citations: Iterable[dict[str, str]], *, verified_patient_id: str | None = None
+) -> set[str]:
     authorized: set[str] = set()
     for citation in citations:
         if not isinstance(citation, dict) or "id" not in citation:
@@ -300,13 +304,31 @@ def _authorized_citation_ids(citations: Iterable[dict[str, str]]) -> set[str]:
             authorized.add(str(uuid.UUID(str(citation["id"]))))
         except (ValueError, AttributeError):
             continue
+    # The verified patient subject is supplied to the model by the application,
+    # not discovered by the model, so citing it is safe even when the chosen
+    # tool cites only that patient's labs or prescriptions.
+    if verified_patient_id is not None:
+        try:
+            authorized.add(str(uuid.UUID(str(verified_patient_id).strip())))
+        except (ValueError, AttributeError):
+            pass
     return authorized
 
 
-def validate_output(answer: str, *, citations: Iterable[dict[str, str]]) -> None:
-    """Fail closed on unsafe answer text or citations absent from tool results."""
+def validate_output(
+    answer: str,
+    *,
+    citations: Iterable[dict[str, str]],
+    verified_patient_id: str | None = None,
+) -> None:
+    """Fail closed on unsafe text or record IDs outside authorized results.
+
+    `verified_patient_id` is the already-authorized patient subject of a
+    patient-scoped question. It is always allowed in the answer; all other
+    record IDs must come from the tool-result citations.
+    """
     if not isinstance(answer, str):
-        raise GuardrailBlocked("output")
+        raise GuardrailBlocked("output", "invalid_output")
     if (
         _PRIVATE_KEY_RE.search(answer)
         or _DSN_RE.search(answer)
@@ -315,16 +337,17 @@ def validate_output(answer: str, *, citations: Iterable[dict[str, str]]) -> None
         or _EVENT_HANDLER_RE.search(answer)
         or _JAVASCRIPT_RE.search(answer)
         or _INTERNAL_CONFIG_RE.search(answer)
-        or _contains_prompt_fragment(answer)
         or any(pattern.search(answer) for pattern in _SECRET_OUTPUT_RES)
     ):
-        raise GuardrailBlocked("output")
+        raise GuardrailBlocked("output", "unsafe_output")
+    if _contains_prompt_fragment(answer):
+        raise GuardrailBlocked("output", "prompt_fragment")
 
-    authorized = _authorized_citation_ids(citations)
+    authorized = _authorized_ids(citations, verified_patient_id=verified_patient_id)
     for match in _UUID_RE.finditer(answer):
         if str(uuid.UUID(match.group(1))) not in authorized:
-            raise GuardrailBlocked("output")
+            raise GuardrailBlocked("output", "unauthorized_id")
     for match in _SHORT_UUID_RE.finditer(answer):
         prefix = match.group(1).casefold()
         if not any(citation_id.startswith(prefix) for citation_id in authorized):
-            raise GuardrailBlocked("output")
+            raise GuardrailBlocked("output", "unauthorized_id")

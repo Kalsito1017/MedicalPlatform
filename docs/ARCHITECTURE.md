@@ -161,7 +161,8 @@ gets `401` (no session) or `403` (no permission) from the server.
      request id — no clinical payload)
 4. Model answer returns to the API layer:
    - deterministic output guardrail blocks secrets/DSNs/external URLs/raw HTML,
-     internal prompt/config text, and unauthorized citation IDs
+     internal prompt/config text, and record IDs outside the verified patient
+     subject plus authorized tool-result citations
    - response: {answer, used_tools, citations, model, ai_generated: true}
      (+ X-AI-Thread-Id when a thread was used)
    - answer is labelled AI-generated; tool-retrieved facts are distinguished

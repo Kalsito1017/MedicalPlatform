@@ -177,7 +177,11 @@ async def run_assistant(
             answer = result.text.strip()
             if not answer:
                 raise LLMUnavailable(EMPTY_ANSWER_MESSAGE)
-            validate_output(answer, citations=citations)
+            validate_output(
+                answer,
+                citations=citations,
+                verified_patient_id=patient_id,
+            )
             return AssistantOutcome(
                 answer=answer,
                 model=result.model or provider.model_name,

@@ -507,7 +507,10 @@ async def get_patient_lab_results(
             "lab_results": [_dump(LabResultOut, row, LAB_FIELDS) for row in rows],
             "total": total,
         },
-        citations=[_citation("lab_result", row.id) for row in rows],
+        citations=[
+            _citation("patient", pid),
+            *[_citation("lab_result", row.id) for row in rows],
+        ],
     )
 
 
@@ -541,7 +544,10 @@ async def get_recent_prescriptions(
             "prescriptions": [_dump(PrescriptionOut, row, PRESCRIPTION_FIELDS) for row in rows],
             "total": total,
         },
-        citations=[_citation("prescription", row.id) for row in rows],
+        citations=[
+            _citation("patient", pid),
+            *[_citation("prescription", row.id) for row in rows],
+        ],
     )
 
 

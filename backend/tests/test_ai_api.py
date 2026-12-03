@@ -238,6 +238,63 @@ async def test_missing_data_is_reported_not_invented(
 
 
 @pytest.mark.postgres
+async def test_patient_answer_may_cite_verified_subject_with_lab_only_tool(
+    monkeypatch, auth_client, make_user, clinical_data
+) -> None:
+    patient_id = str(clinical_data.patient_id)
+    lab_id = str(clinical_data.lab_ids[0])
+    scripted = ScriptedLLMProvider(
+        tool_call_result("get_patient_lab_results", {"patient_id": patient_id, "limit": 50}),
+        text_result(
+            f"The latest result for patient {patient_id} is lab {lab_id}."
+        ),
+    )
+    use_provider(monkeypatch, scripted)
+
+    account = await make_user(roles=("doctor",))
+    client = await auth_client(account)
+    response = await ask(client, clinical_data.patient_id, question="What are the latest labs?")
+    assert response.status_code == 200, response.text
+
+    citation_ids = {(c["type"], c["id"]) for c in response.json()["citations"]}
+    assert ("patient", patient_id) in citation_ids
+    assert ("lab_result", lab_id) in citation_ids
+
+
+@pytest.mark.postgres
+async def test_output_guardrail_blocks_unknown_record_id_and_logs_reason(
+    monkeypatch, db_engine, auth_client, make_user, clinical_data
+) -> None:
+    fabricated = str(uuid.uuid4())
+    scripted = ScriptedLLMProvider(
+        text_result(f"Patient {fabricated} has a high potassium result.")
+    )
+    use_provider(monkeypatch, scripted)
+
+    account = await make_user(roles=("doctor",))
+    client = await auth_client(account)
+    response = await ask(client, clinical_data.patient_id, question="What are the latest labs?")
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["message"] == (
+        "The request was blocked by the AI safety policy."
+    )
+
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as db:
+        metadata = await db.scalar(
+            text(
+                "SELECT metadata FROM admin.system_event "
+                "WHERE request_id = :request_id AND event_type = 'ai.request.failed'"
+            ),
+            {"request_id": response.headers["x-request-id"]},
+        )
+    assert metadata["error_code"] == "guardrail_blocked"
+    assert metadata["reason"] == "unauthorized_id"
+
+
+@pytest.mark.postgres
 async def test_allowlist_is_enforced_server_side(
     monkeypatch, auth_client, make_user, clinical_data
 ) -> None:

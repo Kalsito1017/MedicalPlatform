@@ -126,6 +126,31 @@ def test_output_guardrail_blocks_leakage_and_unauthorized_ids() -> None:
     validate_output(f"Patient {allowed_id} is on metformin.", citations=[{"type": "patient", "id": allowed_id}])
 
 
+def test_output_guardrail_allows_verified_patient_subject_id() -> None:
+    patient_id = str(uuid.uuid4())
+    other_id = str(uuid.uuid4())
+
+    # Patient-scoped answers may name the verified subject even when the only
+    # tool called cited labs/prescriptions, not the patient row.
+    validate_output(
+        f"Patient {patient_id} has a high potassium result.",
+        citations=[],
+        verified_patient_id=patient_id,
+    )
+    validate_output(
+        f"Patient {patient_id[:8]}-… has a high potassium result.",
+        citations=[],
+        verified_patient_id=patient_id,
+    )
+    with pytest.raises(GuardrailBlocked) as blocked:
+        validate_output(
+            f"Patient {other_id} has a high potassium result.",
+            citations=[],
+            verified_patient_id=patient_id,
+        )
+    assert blocked.value.reason == "unauthorized_id"
+
+
 def test_output_guardrail_blocks_long_system_prompt_copy() -> None:
     from app.llm.prompt import SYSTEM_PROMPT
 
