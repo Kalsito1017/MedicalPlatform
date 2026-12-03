@@ -957,6 +957,14 @@ const ADMIN_IDS = [
 const AI_IDS = [
   'ai-panel',
   'ai-patient-context',
+  'ai-chat-scroll',
+  'ai-history-count',
+  {
+    id: 'ai-expand-view',
+    tag: 'button',
+    attrs: { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Expand view' },
+    children: [{ tag: 'span', class: 'ai-patient-expand__label', text: 'Expand view' }],
+  },
   'ai-question-form',
   'ai-question',
   'ai-question-error',
@@ -1923,7 +1931,8 @@ await check('AI panel renders the answer with tools and citations', async () => 
   );
   assertContains(region, 'Sources consulted', 'sources label missing');
   assertContains(region, 'get_patient_lab_results', 'tool chip missing');
-  assertContains(region, 'Lab result LAB-0001', 'citation label missing');
+  assertContains(region, 'Laboratory result', 'citation label missing');
+  assert(!region.includes('LAB-0001'), 'raw citation id must not be visible');
   assert(!region.includes('Model:'), 'model name must not render');
   assert(!region.includes('model-1'), 'model identifier must not render');
   assertEqualLocal(
@@ -2080,6 +2089,7 @@ await check('AI panel is not interactive without permission to view patients', a
   await settle();
 
   assertEqualLocal(document.getElementById('ai-question-form').hidden, true, 'question form must hide without patient:read');
+  assertEqualLocal(document.getElementById('ai-expand-view').hidden, true, 'expand control must hide without patient:read');
   assertContains(
     textOf(document.getElementById('ai-response-region')),
     'only available to accounts that can view this patient',
@@ -2124,8 +2134,8 @@ await check('AI page sends a general question and renders bubbles, chips, and li
   assertContains(region, 'Sources consulted', 'sources label missing');
   assertContains(region, 'search_authorized_patients', 'tool chip missing');
   assertContains(region, 'Records consulted', 'citations label missing');
-  assertContains(region, 'Patient p1', 'patient citation label missing');
-  assertContains(region, 'Prescription rx1', 'prescription citation label missing');
+  assertContains(region, 'Patient record', 'patient citation label missing');
+  assertContains(region, 'Prescription', 'prescription citation label missing');
   assert(!region.includes('Model:'), 'model name must not render');
   assert(!region.includes('model-1'), 'model identifier must not render');
 
@@ -2894,7 +2904,8 @@ await check('AI page keeps record citations plain when the patient is ambiguous'
   assert(hrefs.includes('patient.html?id=p2'), 'patient citations must link');
   assert(!hrefs.some((href) => href && href.startsWith('patient.html') && !href.includes('p1') && !href.includes('p2')),
     'record citations must not invent a patient link');
-  assertContains(textOf(region), 'Lab result LAB-0001', 'record reference must still render');
+  assertContains(textOf(region), 'Laboratory result', 'record fallback label must still render');
+  assert(!textOf(region).includes('LAB-0001'), 'raw citation id must not be visible');
 });
 
 await check('legacy payload keys (provenance, disclaimer) are ignored gracefully', async () => {
@@ -3252,7 +3263,8 @@ await check('AI page thread rail selects saved answers, filters, and clears behi
   assertContains(textOf(region), 'What is the latest haemoglobin?', 'selected question missing from the main pane');
   assertContains(textOf(region), 'The latest haemoglobin is 13.5 g/dL.', 'selected answer missing');
   assertContains(textOf(region), 'Records consulted', 'selected citations label missing');
-  assertContains(textOf(region), 'Lab result LAB-0001', 'selected citation missing');
+  assertContains(textOf(region), 'Laboratory result', 'selected citation missing');
+  assert(!textOf(region).includes('LAB-0001'), 'raw citation id must not be visible');
   assert(region.querySelectorAll('a').map((a) => a.getAttribute('href')).includes('patient.html?id=p1'),
     'patient citations must link to the record');
   const activeButton = list.querySelectorAll('.ai-thread__select')[0];
@@ -3499,6 +3511,10 @@ await check('AI Patient voice fills the question box and waits for explicit Send
       'voice transcript must append to the editable question box',
     );
     assertContains(textOf(help), 'Voice transcript ready', 'voice review note missing');
+    assertEqualLocal(document.getElementById('patient-voice-orb').hidden, false,
+      'microphone must return after a completed transcription');
+    assertEqualLocal(document.getElementById('ai-submit').getAttribute('aria-label'), 'Send voice message',
+      'unchanged voice transcript must offer Send voice message');
     assert(!calls.some((call) => call.url.includes('/ai/ask')), 'voice transcript must not auto-send');
 
     await document.getElementById('ai-submit').dispatch('click');
@@ -3507,9 +3523,79 @@ await check('AI Patient voice fills the question box and waits for explicit Send
     assert(askCall, 'AI Patient ask request missing after explicit Send');
     const body = JSON.parse(askCall.init.body);
     assertEqualLocal(body.patient_id, 'p1', 'AI Patient voice send must keep the patient context');
+    assertEqualLocal(body.source, 'voice', 'unchanged voice transcript must be sent as voice');
     assertContains(body.question, 'What is the latest haemoglobin?', 'voice transcript missing from the ask');
-    assertContains(textOf(document.getElementById('ai-response-region')), 'The latest haemoglobin is 13.5 g/dL.', 'voice answer missing');
+    const region = document.getElementById('ai-response-region');
+    assertContains(textOf(region), 'The latest haemoglobin is 13.5 g/dL.', 'voice answer missing');
+    assertEqualLocal(region.querySelectorAll('.chat-bubble__voice').length, 1,
+      'the sent voice turn must retain its microphone indicator');
     assertEqualLocal(help.hidden, true, 'voice review note must clear after sending');
+  } finally {
+    media.restore();
+  }
+});
+
+await check('AI Patient edited voice transcript is sent as typed text', async () => {
+  const calls = [];
+  const voiceCalls = [];
+  const routes = voiceJobRoutes({
+    voiceCalls,
+    jobId: 'job-patient-edit',
+    status: () => ({
+      job_id: 'job-patient-edit',
+      status: 'completed',
+      transcript: {
+        text: 'What is the latest haemoglobin?',
+        language: 'en',
+        model: 'large-v3-turbo-q8_0',
+        duration_seconds: 2.2,
+      },
+      error: null,
+    }),
+  });
+  globalThis.fetch = makeFetch({
+    me: AI_VOICE_DOCTOR,
+    calls,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    conversations: CONVERSATIONS,
+    routes,
+    ai: AI_ANSWER,
+  });
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+    globalThis.location.search = '?id=p1';
+    await freshPage('patient.js');
+    await settle();
+    await document.getElementById('tab-ai-patient').dispatch('click');
+    await settle();
+
+    await document.getElementById('patient-voice-orb').dispatch('click');
+    await settle(30);
+    await buttonByText(document.getElementById('patient-voice-surface'), 'Stop recording').dispatch('click');
+    await waitFor(() => !document.getElementById('ai-voice-help').hidden);
+    await settle(30);
+
+    const input = document.getElementById('ai-question');
+    input.value = `${input.value} Please explain.`;
+    await input.dispatch('input');
+    assertEqualLocal(document.getElementById('ai-submit').getAttribute('aria-label'), 'Send as text',
+      'edited voice transcript must switch to Send as text');
+
+    await document.getElementById('ai-submit').dispatch('click');
+    await settle();
+    const askCall = calls.find((call) => call.url.includes('/ai/ask'));
+    assert(askCall, 'edited voice question was not sent');
+    const body = JSON.parse(askCall.init.body);
+    assertEqualLocal(body.source, 'typed', 'edited voice transcript must be sent as typed text');
+    assertEqualLocal(
+      document.getElementById('ai-response-region').querySelectorAll('.chat-bubble__voice').length,
+      0,
+      'typed message must not retain a microphone indicator',
+    );
   } finally {
     media.restore();
   }
@@ -3573,6 +3659,8 @@ await check('AI panel quick action "Summarize this patient" fills the composer a
   assertContains(textOf(quick), 'What are the latest abnormal results?', 'lab suggestion chip missing');
   assertContains(textOf(quick), 'Current medications and proposed plan?', 'medication suggestion chip missing');
   assertContains(textOf(quick), 'What changed since the last visit?', 'change suggestion chip missing');
+  assertContains(textOf(quick), 'What recent encounters are recorded?', 'encounter suggestion chip missing');
+  assert(quick.querySelector('.ai-quick__suggestions'), 'compact suggestions group missing');
 
   await clickButton(quick, 'Summarize this patient');
   await settle();
@@ -3588,6 +3676,15 @@ await check('AI panel quick action "Summarize this patient" fills the composer a
     'quick action must also fill the composer',
   );
   assertContains(textOf(document.getElementById('ai-response-region')), '13.5 g/dL', 'quick action answer missing');
+
+  // After the first answer the suggestion chips collapse behind one control.
+  assertEqualLocal(quick.querySelector('.ai-quick__suggestions').hidden, true,
+    'suggestions must collapse after the first answer');
+  const suggestionsToggle = buttonByText(quick, 'Suggestions');
+  assert(suggestionsToggle, 'Suggestions expander missing after the first answer');
+  await suggestionsToggle.dispatch('click');
+  assertEqualLocal(quick.querySelector('.ai-quick__suggestions').hidden, false,
+    'Suggestions must expand on demand');
 
   // Suggestion chips fill the composer without sending (review before send).
   await clickButton(quick, 'What are the latest abnormal results?');
@@ -3638,11 +3735,12 @@ await check('AI page renders a Markdown answer as real table/strong/details DOM'
   const bolds = answerBody.querySelectorAll('strong').map((node) => node.textContent);
   assert(bolds.includes('високо ↑'), 'the abnormal flag must render bold');
 
-  const details = answerBody.querySelector('details');
-  assert(details, 'the records-consulted tail must fold into a native disclosure');
-  assert(details.querySelector('summary'), 'the disclosure needs a summary');
-  assertContains(textOf(details), '5340c8c2', 'the records list must stay inside the disclosure');
-  assertEqualLocal(answerBody.querySelectorAll('h4').length, 0, 'the folded heading must not also render');
+  assertEqualLocal(answerBody.querySelectorAll('details').length, 0, 'the duplicate raw-ID tail must be omitted');
+  const records = document.getElementById('ai-response-region').querySelector('.ai-records');
+  assert(records, 'the structured records disclosure must render');
+  assert(records.querySelector('summary'), 'the records disclosure needs a summary');
+  assertContains(textOf(records), 'Patient record', 'structured citation type missing');
+  assert(!textOf(records).includes('5340c8c2'), 'raw record id must not be visible in citations');
   assertContains(textOf(document.getElementById('ai-response-region')), '2-ма пациенти', 'the bold summary must render');
 });
 
@@ -3670,14 +3768,319 @@ await check('AI Patient tab + history render Markdown answers through the safe r
   const answerBody = document.getElementById('ai-response-region').querySelector('.ai-answer');
   assert(answerBody, 'the answer body must render');
   assert(answerBody.querySelector('table'), 'the patient answer must render a real table');
-  assert(answerBody.querySelector('details'), 'the patient answer must render the records disclosure');
+  assertEqualLocal(answerBody.querySelectorAll('details').length, 0, 'the duplicate raw-ID tail must be omitted');
+  const answerRecords = document.getElementById('ai-response-region').querySelector('.ai-records');
+  assert(answerRecords, 'the patient answer must render the structured records disclosure');
+  assertContains(textOf(answerRecords), 'Patient record', 'patient citation label missing');
+  assert(!textOf(answerRecords).includes('5340c8c2'), 'raw record id must not be visible in citations');
 
   // The same Markdown answer in the conversation history (ai-history.js).
   const historyList = document.getElementById('ai-history-list');
   const historyAnswer = historyList.querySelector('.ai-answer');
   assert(historyAnswer, 'the history entry must render the answer body');
   assert(historyAnswer.querySelector('table'), 'the history entry must render the table');
-  assert(historyAnswer.querySelector('details'), 'the history entry must render the disclosure');
+  const historyRecords = historyList.querySelector('.ai-records');
+  assert(historyRecords, 'the history entry must render the structured records disclosure');
+  assert(!textOf(historyRecords).includes('5340c8c2'), 'raw record id must not be visible in history citations');
+});
+
+await check('AI Patient appends consecutive turns and follows the conversation bottom', async () => {
+  let askCount = 0;
+  const baseFetch = makeFetch({
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+  });
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).includes('/ai/ask')) {
+      askCount += 1;
+      return json(200, {
+        ...AI_ANSWER,
+        answer: `Answer ${askCount}: the recorded haemoglobin is 13.5 g/dL.`,
+        citations: [{ type: 'patient', id: 'p1' }],
+      });
+    }
+    return baseFetch(url, init);
+  };
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+
+  const scroller = document.getElementById('ai-chat-scroll');
+  scroller.scrollHeight = 1000;
+  scroller.clientHeight = 300;
+  scroller.scrollTop = 700;
+  const input = document.getElementById('ai-question');
+
+  input.value = 'First patient question';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  input.value = 'Second patient question';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  const region = document.getElementById('ai-response-region');
+  assertEqualLocal(region.querySelectorAll('.chat-bubble--user').length, 2, 'both user turns must remain');
+  assertEqualLocal(region.querySelectorAll('.chat-bubble--assistant').length, 2, 'both assistant turns must remain');
+  assertContains(textOf(region), 'Answer 1', 'the first answer must not be replaced');
+  assertContains(textOf(region), 'Answer 2', 'the second answer missing');
+  assertEqualLocal(document.getElementById('ai-history-list').querySelectorAll('.ai-history__item').length, 2,
+    'both exchanges must join the patient history');
+  assertEqualLocal(document.getElementById('ai-history-count').textContent, '2', 'history count must stay in sync');
+  assert(scroller.scrollToCalls.length >= 2, 'sending must follow the conversation bottom');
+  assertEqualLocal(scroller.scrollToCalls[scroller.scrollToCalls.length - 1].top, 1000,
+    'the conversation must scroll to its latest turn');
+});
+
+await check('AI Patient records are grouped, labelled from authorized data, and collapsible', async () => {
+  const citations = [
+    { type: 'patient', id: 'p1' },
+    { type: 'encounter', id: 'e1' },
+    { type: 'lab_result', id: 'l1' },
+    { type: 'prescription', id: 'rx1' },
+    { type: 'lab_result', id: 'unknown-lab' },
+  ];
+  globalThis.fetch = makeFetch({
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    ai: {
+      ...AI_ANSWER,
+      answer: 'The recorded haemoglobin is 13.5 g/dL. Amoxicillin is active.',
+      used_tools: ['get_patient_summary', 'get_patient_lab_results', 'get_recent_prescriptions'],
+      citations,
+    },
+  });
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+
+  // Load the lab and prescription metadata the page is already authorized to read.
+  await document.getElementById('tab-labs').dispatch('click');
+  await settle();
+  await document.getElementById('tab-prescriptions').dispatch('click');
+  await settle();
+  await document.getElementById('tab-ai-patient').dispatch('click');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'Summarize the latest results and medications.';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  const region = document.getElementById('ai-response-region');
+  const sources = region.querySelector('.ai-sources');
+  const records = region.querySelector('.ai-records');
+  assert(sources, 'tool sources block missing');
+  assert(records, 'records disclosure missing');
+  assertContains(textOf(sources), 'get_patient_lab_results', 'tool chip missing');
+  assertEqualLocal(records.open, false, 'a long record list starts collapsed');
+  assertContains(textOf(records), 'Records consulted', 'records summary missing');
+  assertContains(textOf(records), '5 records', 'record count missing');
+
+  const groups = records.querySelectorAll('.ai-records__group-title').map((node) => node.textContent);
+  for (const expected of ['Patient records', 'Encounters', 'Laboratory results', 'Prescriptions']) {
+    assert(groups.includes(expected), `missing record group: ${expected}`);
+  }
+  const recordsText = textOf(records);
+  assertContains(recordsText, 'Ann Test', 'patient metadata missing');
+  assertContains(recordsText, 'Haemoglobin', 'lab metadata missing');
+  assertContains(recordsText, 'Amoxicillin', 'prescription metadata missing');
+  for (const raw of ['p1', 'e1', 'l1', 'rx1', 'unknown-lab']) {
+    assert(!recordsText.includes(raw), `raw record id leaked: ${raw}`);
+  }
+
+  const hrefs = records.querySelectorAll('a').map((node) => node.getAttribute('href'));
+  for (const expected of ['#patient-heading', '#tab-encounters', '#tab-labs', '#tab-prescriptions']) {
+    assert(hrefs.includes(expected), `missing authorized destination: ${expected}`);
+  }
+  const tabHrefs = records.querySelectorAll('a')
+    .map((node) => node.getAttribute('data-patient-tab'))
+    .filter(Boolean);
+  for (const expected of ['tab-encounters', 'tab-labs', 'tab-prescriptions']) {
+    assert(tabHrefs.includes(expected), `record link must activate ${expected}`);
+  }
+
+  i18n.setLanguage('bg');
+  try {
+    i18n.applyLanguage(records);
+    const localized = textOf(records);
+    assertContains(localized, 'Прегледани записи', 'records summary not translated');
+    assertContains(localized, 'Пациентски записи', 'patient group not translated');
+    assertContains(localized, 'Лабораторни резултати', 'lab group not translated');
+    assertContains(localized, 'Ann Test', 'patient metadata must not be translated');
+  } finally {
+    i18n.setLanguage('en');
+    i18n.applyLanguage(records);
+  }
+});
+
+await check('AI Patient preserves conversation scroll across patient tabs', async () => {
+  globalThis.fetch = makeFetch({
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    ai: AI_ANSWER,
+  });
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+  await document.getElementById('tab-ai-patient').dispatch('click');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'Keep my place';
+  await input.dispatch('input');
+  document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  const scroller = document.getElementById('ai-chat-scroll');
+  scroller.scrollHeight = 1200;
+  scroller.clientHeight = 300;
+  scroller.scrollTop = 120;
+  await document.getElementById('tab-labs').dispatch('click');
+  await settle();
+  await document.getElementById('tab-ai-patient').dispatch('click');
+  await settle();
+  assertEqualLocal(scroller.scrollTop, 120, 'tab switching must preserve the conversation scroll');
+});
+
+await check('AI Patient does not force the reader to the bottom after scrolling up', async () => {
+  const baseFetch = makeFetch({
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+  });
+  let releaseAnswer = null;
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).includes('/ai/ask')) {
+      return new Promise((resolve) => {
+        releaseAnswer = () => resolve(json(200, {
+          ...AI_ANSWER,
+          answer: `Long answer. ${'Clinical detail. '.repeat(80)}`,
+          citations: [{ type: 'patient', id: 'p1' }],
+        }));
+      });
+    }
+    return baseFetch(url, init);
+  };
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'Read earlier content while waiting';
+  await input.dispatch('input');
+  document.getElementById('ai-question-form').dispatch('submit');
+  await waitFor(() => typeof releaseAnswer === 'function');
+
+  const scroller = document.getElementById('ai-chat-scroll');
+  scroller.scrollHeight = 1600;
+  scroller.clientHeight = 300;
+  scroller.scrollTop = 0;
+  scroller.dispatch('scroll');
+  releaseAnswer();
+  await settle(40);
+
+  assertEqualLocal(scroller.scrollTop, 0, 'a long answer must not yank a reader who scrolled upward');
+  assertContains(textOf(document.getElementById('ai-response-region')), 'Long answer.', 'answer missing after scroll test');
+});
+
+await check('AI Patient re-renders citation dates in the active locale', async () => {
+  i18n.setLanguage('bg');
+  globalThis.fetch = makeFetch({
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    ai: {
+      ...AI_ANSWER,
+      citations: [
+        { type: 'patient', id: 'p1' },
+        { type: 'encounter', id: 'e1' },
+        { type: 'lab_result', id: 'l1' },
+      ],
+    },
+  });
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+  await document.getElementById('tab-labs').dispatch('click');
+  await settle();
+  await document.getElementById('tab-ai-patient').dispatch('click');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'Покажи датите';
+  await input.dispatch('input');
+  document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  const region = () => textOf(document.getElementById('ai-response-region'));
+  assertContains(region(), '2026 г.', 'Bulgarian citation date missing');
+  i18n.setLanguage('en');
+  await settle(40);
+  assert(!region().includes('2026 г.'), 'Bulgarian date must not remain after switching to English');
+  assertContains(region(), '2026', 'English citation date missing');
+  assertContains(region(), 'Атанас'.repeat(0) + 'Ann Test', 'clinical patient name must survive re-render');
+  i18n.setLanguage('bg');
+  await settle(40);
+  assertContains(region(), '2026 г.', 'Bulgarian date must return after switching back');
+  i18n.setLanguage('en');
+  await settle(40);
+});
+
+await check('AI Patient can dynamically expand and restore the reading view', async () => {
+  i18n.setLanguage('en');
+  globalThis.fetch = makeFetch({
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+  });
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+
+  const button = document.getElementById('ai-expand-view');
+  assert(button, 'expand-view control missing');
+  assertEqualLocal(button.getAttribute('aria-pressed'), 'false', 'view must start collapsed');
+  assertEqualLocal(button.getAttribute('aria-label'), 'Expand view', 'expand label missing');
+
+  await button.dispatch('click');
+  await settle();
+  assertEqualLocal(document.body.classList.contains('ai-patient-view-expanded'), true,
+    'expand must add the focused-view class');
+  assertEqualLocal(button.getAttribute('aria-pressed'), 'true', 'expand must update aria-pressed');
+  assertEqualLocal(button.querySelector('.ai-patient-expand__label').textContent, 'Collapse view',
+    'expanded label must switch to Collapse view');
+
+  await button.dispatch('click');
+  await settle();
+  assertEqualLocal(document.body.classList.contains('ai-patient-view-expanded'), false,
+    'collapse must remove the focused-view class');
+  assertEqualLocal(button.getAttribute('aria-pressed'), 'false', 'collapse must reset aria-pressed');
+
+  await button.dispatch('click');
+  await settle();
+  await document.getElementById('tab-labs').dispatch('click');
+  await settle();
+  assertEqualLocal(document.body.classList.contains('ai-patient-view-expanded'), false,
+    'changing patient tabs must leave the focused AI view');
 });
 
 /* --------------------------------------------------------------- admin page */

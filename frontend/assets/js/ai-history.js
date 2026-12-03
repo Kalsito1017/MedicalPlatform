@@ -14,9 +14,10 @@
 // focus into the detail so keyboard and screen-reader users land on the answer.
 // ---------------------------------------------------------------------------
 
+import * as aiCitations from './ai-citations.js?v=20261203g';
 import * as api from './api.js';
 import * as i18n from './i18n.js';
-import * as markdown from './markdown.js';
+import * as markdown from './markdown.js?v=20261203g';
 import * as overlayHistory from './overlay-history.js';
 import * as ui from './ui.js';
 
@@ -76,32 +77,23 @@ function toggleEntry(summary, detail) {
 function answerParagraphs(answer) {
   // Untrusted model output: the safe Markdown-subset renderer builds DOM
   // nodes only (never HTML); an empty answer keeps the calm fallback note.
-  return markdown.answerBody(answer)
+  // The structured citations block below replaces the model's raw-ID tail.
+  return markdown.answerBody(answer, { recordsTail: 'omit' })
     || ui.el('p', { class: 'text-muted', text: 'The assistant returned no answer text.' });
 }
 
-function citationsBlock(citations) {
-  return ui.el('div', { class: 'ai-citations' },
-    ui.el('p', { class: 'field-hint', text: 'Records consulted:' }),
-    ui.el('ul', { class: 'compact-list' },
-      citations.map((citation) => {
-        const kind = String(citation.type || 'record').replace(/_/g, ' ');
-        const label = `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${citation.id}`;
-        return ui.el('li', {},
-          citation.type === 'patient'
-            ? ui.el('a', { href: `patient.html?id=${encodeURIComponent(citation.id)}`, text: label })
-            : ui.el('span', { text: label }),
-        );
-      }),
-    ),
-  );
+function withEntryPatientId(options, entry) {
+  const patientId = options && options.patientId
+    ? options.patientId
+    : (entry && entry.patient_id ? String(entry.patient_id) : '');
+  return { ...(options || {}), patientId };
 }
 
 /**
  * The saved question and answer as chat bubbles, shared by the inline history
  * entry and the AI Assistant page's selected-conversation view.
  */
-export function historyConversationNodes(entry) {
+export function historyConversationNodes(entry, options = {}) {
   const question = typeof entry.question === 'string' ? entry.question.trim() : '';
   const answer = typeof entry.answer === 'string' ? entry.answer.trim() : '';
   const tools = Array.isArray(entry.used_tools) ? entry.used_tools.map(String) : [];
@@ -127,13 +119,10 @@ export function historyConversationNodes(entry) {
     ui.el('div', { class: 'chat-bubble chat-bubble--assistant' },
       ui.assistantTurnHead(),
       answerParagraphs(answer),
-      tools.length > 0
-        ? ui.el('div', { class: 'ai-sources' },
-          ui.el('p', { class: 'field-hint', text: 'Sources consulted:' }),
-          ui.el('ul', { class: 'chip-list' }, tools.map((tool) => ui.el('li', { class: 'chip', text: tool }))),
-        )
+      tools.length > 0 ? aiCitations.sourcesBlock(tools) : null,
+      citations.length > 0
+        ? aiCitations.recordsBlock(citations, withEntryPatientId(options.citationOptions, entry))
         : null,
-      citations.length > 0 ? citationsBlock(citations) : null,
       whenExact
         ? ui.el('p', { class: 'chat-bubble__meta', text: whenExact })
         : null,
@@ -187,7 +176,7 @@ export function historyRailNode(entry, {
         ui.el('span', { class: 'ai-rail__meta' },
           ui.el('span', {
             class: patientScoped ? 'badge badge--info' : 'badge badge--neutral',
-            text: patientScoped ? 'Patient' : 'General',
+            text: i18n.t(patientScoped ? 'Patient' : 'General'),
           }),
           ui.el('span', { class: 'ai-rail__time', text: when || 'Time not recorded' }),
         ),
@@ -204,7 +193,7 @@ export function historyRailNode(entry, {
  * item shape: { question, answer, used_tools, citations, model, created_at,
  * patient_id? }.
  */
-export function historyEntryNode(entry, { compact = false } = {}) {
+export function historyEntryNode(entry, { compact = false, citationOptions = null } = {}) {
   const question = typeof entry.question === 'string' ? entry.question.trim() : '';
   const tools = Array.isArray(entry.used_tools) ? entry.used_tools.map(String) : [];
   const patientScoped = entry.patient_id != null && entry.patient_id !== '';
@@ -218,7 +207,7 @@ export function historyEntryNode(entry, { compact = false } = {}) {
     id: detailId,
     tabindex: '-1',
     hidden: true,
-  }, historyConversationNodes(entry));
+  }, historyConversationNodes(entry, { citationOptions }));
 
   const summary = ui.el('button', {
     class: 'ai-history__summary',
@@ -231,13 +220,13 @@ export function historyEntryNode(entry, { compact = false } = {}) {
     ui.el('span', { class: 'ai-history__meta' },
       ui.el('span', {
         class: patientScoped ? 'badge badge--info' : 'badge badge--neutral',
-        text: patientScoped ? 'Patient' : 'General',
+        text: i18n.t(patientScoped ? 'Patient' : 'General'),
       }),
       ui.el('span', { class: 'ai-history__time', text: when || 'Time not recorded' }),
       ui.el('span', { class: 'ai-history__tools' },
         tools.length > 0
           ? tools.map((tool) => ui.el('span', { class: 'chip', text: tool }))
-          : ui.el('span', { class: 'text-muted', text: 'No record tools called' }),
+          : ui.el('span', { class: 'text-muted', text: i18n.t('No record tools called') }),
       ),
     ),
   );
@@ -249,7 +238,11 @@ export function historyEntryNode(entry, { compact = false } = {}) {
 }
 
 /** Render a full history list (newest first); an empty list gets a calm note. */
-export function renderHistoryList(listNode, entries, { compact = false, emptyText = 'No questions yet.' } = {}) {
+export function renderHistoryList(listNode, entries, {
+  compact = false,
+  emptyText = 'No questions yet.',
+  citationOptions = null,
+} = {}) {
   if (!listNode) return;
   ui.clear(listNode);
   const items = Array.isArray(entries) ? entries.filter(Boolean) : [];
@@ -257,7 +250,7 @@ export function renderHistoryList(listNode, entries, { compact = false, emptyTex
     listNode.append(ui.el('p', { class: 'text-muted ai-history__empty', text: emptyText }));
     return;
   }
-  for (const entry of items) listNode.append(historyEntryNode(entry, { compact }));
+  for (const entry of items) listNode.append(historyEntryNode(entry, { compact, citationOptions }));
 }
 
 /** Render the AI Assistant conversation rail (newest first). */
@@ -288,11 +281,11 @@ export function renderHistoryRail(
 }
 
 /** Prepend one just-completed exchange so it appears without a reload. */
-export function appendHistoryEntry(listNode, entry, { compact = false } = {}) {
+export function appendHistoryEntry(listNode, entry, { compact = false, citationOptions = null } = {}) {
   if (!listNode || !entry) return;
   const empty = listNode.querySelector('.ai-history__empty');
   if (empty) listNode.removeChild(empty);
-  listNode.prepend(historyEntryNode(entry, { compact }));
+  listNode.prepend(historyEntryNode(entry, { compact, citationOptions }));
 }
 
 /** History load/clear failures: a small honest state, never a crash. */

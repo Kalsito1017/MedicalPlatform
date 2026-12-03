@@ -14,16 +14,17 @@
 // ---------------------------------------------------------------------------
 
 import * as api from './api.js';
-import * as aiHistory from './ai-history.js';
+import * as aiCitations from './ai-citations.js?v=20261203g';
+import * as aiHistory from './ai-history.js?v=20261203g';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
 import * as i18n from './i18n.js';
-import * as markdown from './markdown.js';
+import * as markdown from './markdown.js?v=20261203g';
 import * as prefetch from './prefetch.js';
 import * as toast from './toast.js';
 import * as ui from './ui.js';
-import { createVoiceInput } from './voice-input.js?v=20261203b';
+import { createVoiceInput, formatDuration } from './voice-input.js?v=20261203b';
 import { transcribeViaJob } from './voice-job.js';
 
 const PAGE_SIZE = 20;
@@ -31,11 +32,100 @@ const PAGE_SIZE = 20;
 const state = {
   patientId: null,
   user: null,
+  patient: null,
+  summary: null,
+  aiTurns: [],
+  labsById: new Map(),
+  prescriptionsById: new Map(),
+  encountersById: new Map(),
   labsOffset: 0,
   prescriptionsOffset: 0,
   labsTotal: 0,
   prescriptionsTotal: 0,
 };
+
+// Authorized citation metadata resolved from records this page already loaded.
+// It is deliberately in-memory only: no clinical content goes to web storage.
+const citationMetadata = new Map();
+
+function rememberCitation(type, id, label, detail = '') {
+  const key = id == null ? '' : String(id);
+  if (!key) return;
+  const current = citationMetadata.get(key);
+  if (!current || (!current.label && label) || (!current.detail && detail)) {
+    citationMetadata.set(key, { type, label: label || '', detail: detail || '' });
+  }
+}
+
+function rememberPatientCitation(patient) {
+  if (!patient || typeof patient !== 'object') return;
+  const name = patientName(patient);
+  const mrn = firstValue(patient, ['mrn', 'medical_record_number', 'record_number']);
+  rememberCitation(
+    'patient',
+    firstValue(patient, ['id']) || state.patientId,
+    name,
+    mrn && mrn !== 'Not recorded' ? `MRN ${mrn}` : '',
+  );
+}
+
+function rebuildCitationMetadata() {
+  citationMetadata.clear();
+  if (state.patient) rememberPatientCitation(state.patient);
+  if (state.summary) rememberSummaryCitations(state.summary);
+  for (const lab of state.labsById.values()) rememberLabCitation(lab);
+  for (const prescription of state.prescriptionsById.values()) rememberPrescriptionCitation(prescription);
+  for (const encounter of state.encountersById.values()) rememberEncounterCitation(encounter);
+}
+
+function fmtCitationDate(value) {
+  return ui.formatDate(value) || '';
+}
+
+function rememberEncounterCitation(encounter) {
+  if (!encounter || typeof encounter !== 'object') return;
+  const id = firstValue(encounter, ['id', 'encounter_id']);
+  const when = fmtCitationDate(firstValue(encounter, ['occurred_at', 'date', 'started_at']));
+  const kind = firstValue(encounter, ['encounter_type', 'type']) || '';
+  rememberCitation('encounter', id, when, kind);
+}
+
+function rememberLabCitation(entry) {
+  if (!entry || typeof entry !== 'object') return;
+  const lab = normalizeLab(entry);
+  const id = firstValue(entry, ['id', 'lab_result_id']);
+  const value = lab.value == null || lab.value === ''
+    ? ''
+    : `${lab.value}${lab.unit ? ` ${lab.unit}` : ''}`;
+  const when = fmtCitationDate(lab.collected);
+  rememberCitation(
+    'lab_result',
+    id,
+    lab.name,
+    [value, when].filter(Boolean).join(' \u00b7 '),
+  );
+}
+
+function rememberPrescriptionCitation(entry) {
+  if (!entry || typeof entry !== 'object') return;
+  const rx = normalizePrescription(entry);
+  const id = firstValue(entry, ['id', 'prescription_id']);
+  const detail = [rx.dose, rx.frequency].filter(Boolean).join(' \u00b7 ');
+  rememberCitation('prescription', id, rx.medication, detail);
+}
+
+function rememberSummaryCitations(summary) {
+  if (!summary || typeof summary !== 'object') return;
+  const encounters = asList(firstValue(summary, ['encounters']));
+  for (const encounter of encounters) rememberEncounterCitation(encounter);
+  rememberEncounterCitation(firstValue(summary, ['last_visit']));
+  for (const lab of asList(firstValue(summary, ['latest_labs', 'latestLabs', 'labs']))) {
+    rememberLabCitation(lab);
+  }
+  for (const rx of asList(firstValue(summary, ['active_prescriptions', 'active_medications', 'active_meds', 'medications']))) {
+    rememberPrescriptionCitation(rx);
+  }
+}
 
 // Hidden tab data is loaded on first activation, not during the initial page
 // waterfall. The Summary tab already has its data; Labs/Prescriptions/AI
@@ -497,11 +587,21 @@ function renderDemographics(patient) {
     heading.textContent = name;
   }
 
+  state.patient = patient;
+  rememberPatientCitation(patient);
+
   const aiContext = document.getElementById('ai-patient-context');
   if (aiContext) {
-    const mrnText = mrn !== 'Not recorded' ? ` \u00b7 MRN ${mrn}` : '';
-    aiContext.textContent =
-      `About: ${name}${mrnText}. Answers use only this patient\u2019s record.`;
+    ui.clear(aiContext);
+    aiContext.append(
+      ui.el('span', { class: 'ai-patient-context__label', text: 'About:' }),
+      document.createTextNode(' '),
+      ui.el('span', { class: 'ai-patient-context__name', text: name, 'data-no-i18n': '' }),
+      mrn !== 'Not recorded' ? document.createTextNode(' ') : null,
+      mrn !== 'Not recorded'
+        ? ui.el('span', { class: 'ai-patient-context__mrn', text: `\u00b7 MRN ${mrn}`, 'data-no-i18n': '' })
+        : null,
+    );
   }
 }
 
@@ -574,6 +674,8 @@ function responseListNode(responses, { compact = true } = {}) {
 function renderSummary(summary) {
   const region = document.getElementById('summary-region');
   ui.clear(region);
+  state.summary = summary;
+  rememberSummaryCitations(summary);
 
   const encounters = asList(firstValue(summary, ['encounters']) || summary.encounters);
   const problems = asList(firstValue(summary, ['active_problems', 'problems']));
@@ -723,6 +825,13 @@ async function renderOutcomes(payload) {
   const summary = payload && payload.summary ? payload.summary : {};
   const encounterPage = payload && payload.encounters ? payload.encounters : {};
   const encounters = asList(encounterPage.items);
+  state.summary = summary;
+  rememberSummaryCitations(summary);
+  for (const encounter of encounters) {
+    const id = firstValue(encounter, ['id', 'encounter_id']);
+    if (id != null) state.encountersById.set(String(id), encounter);
+    rememberEncounterCitation(encounter);
+  }
   const chronological = [...encounters].reverse();
   const responses = asList(firstValue(summary, ['medication_responses']));
 
@@ -865,6 +974,11 @@ function renderLabs(page) {
   const region = document.getElementById('labs-region');
   const labs = asList(page.items);
   state.labsTotal = Number.isFinite(page.total) ? page.total : labs.length;
+  for (const lab of labs) {
+    const id = firstValue(lab, ['id', 'lab_result_id']);
+    if (id != null) state.labsById.set(String(id), lab);
+    rememberLabCitation(lab);
+  }
 
   if (labs.length === 0) {
     ui.renderEmptyState(region, {
@@ -929,6 +1043,11 @@ function renderPrescriptions(page) {
   state.prescriptionsTotal = Number.isFinite(page.total)
     ? page.total
     : prescriptions.length;
+  for (const prescription of prescriptions) {
+    const id = firstValue(prescription, ['id', 'prescription_id']);
+    if (id != null) state.prescriptionsById.set(String(id), prescription);
+    rememberPrescriptionCitation(prescription);
+  }
 
   if (prescriptions.length === 0) {
     ui.renderEmptyState(region, {
@@ -1179,7 +1298,18 @@ ui.onReady(async () => {
   initAiPanel(user);
   initPrintAction(user);
   initRemoveAction(user);
+  initCitationNavigation();
   initTabs({ onActivate: ensureTabData });
+
+  // Deep links such as patient.html?id=…#tab-labs open the requested record
+  // section without adding another navigation surface.
+  const hashTab = typeof window !== 'undefined'
+    ? String(window.location.hash || '').replace(/^#/, '')
+    : '';
+  const hashTarget = hashTab ? document.getElementById(hashTab) : null;
+  if (hashTarget && hashTarget.classList && hashTarget.classList.contains('tab')) {
+    hashTarget.click();
+  }
 });
 
 /* --------------------------------------------------------- record tabs */
@@ -1188,9 +1318,52 @@ ui.onReady(async () => {
 // arrow-key navigation, Home/End support. Every panel keeps loading
 // independently.
 
+/** Bring the focused AI workspace or the record tabs into view on tab changes. */
+function scrollForTabChange(tab, previous) {
+  const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
+  if (typeof document !== 'undefined' && document.body) {
+    if ((!tab || tab.id !== 'tab-ai-patient') && isAiViewExpanded()) {
+      setAiViewExpanded(false, { scroll: false });
+    }
+    // A focused AI Patient workspace gets the same compact mobile topbar as
+    // the full AI Assistant page, freeing height for the conversation.
+    document.body.classList.toggle('ai-patient-tab-active', tab && tab.id === 'tab-ai-patient');
+  }
+
+  const run = () => {
+    if (tab && tab.id === 'tab-ai-patient') {
+      const panel = document.getElementById('panel-ai-patient');
+      if (panel && typeof panel.scrollIntoView === 'function') {
+        panel.scrollIntoView({ block: 'start', behavior });
+      }
+      // Keep the active tab discoverable when the compact tab strip overflows.
+      if (tab && typeof tab.scrollIntoView === 'function') {
+        tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
+      }
+      return;
+    }
+    if (previous && previous.id === 'tab-ai-patient') {
+      const tabs = document.querySelector('.tabs');
+      if (tabs && typeof tabs.scrollIntoView === 'function') {
+        tabs.scrollIntoView({ block: 'start', behavior });
+      }
+    }
+  };
+
+  // The panel becomes visible inside the tab's view-transition update callback,
+  // which runs after the synchronous click handler. Scroll after that frame so
+  // the workspace lands below the sticky topbar instead of staying off-screen.
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => requestAnimationFrame(run));
+  } else {
+    run();
+  }
+}
+
 /** Load a hidden tab's data the first time that tab becomes visible. */
-function ensureTabData(tab) {
+function ensureTabData(tab, previous) {
   const id = tab && tab.id;
+  scrollForTabChange(tab, previous);
   if (id === 'tab-labs') {
     if (!tabDataState.labs) {
       tabDataState.labs = true;
@@ -1235,10 +1408,12 @@ function initTabs({ onActivate } = {}) {
         if (panel) panel.hidden = !selected;
       }
     });
-    if (typeof onActivate === 'function') onActivate(tab);
+    if (typeof onActivate === 'function') onActivate(tab, previousTab);
+    previousTab = tab;
     if (focus && typeof tab.focus === 'function') tab.focus();
   };
 
+  let previousTab = null;
   tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => activate(tab));
     tab.addEventListener('keydown', (event) => {
@@ -1361,28 +1536,82 @@ function initPrintAction(user) {
 /* ------------------------------------------------------ AI patient panel */
 
 const QUESTION_MAX = 2000;
-const aiRequest = { controller: null };
+const aiRequest = { controller: null, following: true, last: null };
 const patientVoice = {
   input: null,
   patientId: null,
   followsInterface: true,
+  pending: false,
+  edited: false,
+  pendingText: '',
+  meta: null,
 };
-const VOICE_TRANSCRIPT_READY = 'Voice transcript ready. Review and edit it, then press Send question.';
+const VOICE_TRANSCRIPT_READY = 'Voice transcript ready. Review and edit it, then press Send voice message.';
 
 // Doctor-fast actions: real questions for the existing MCP tools (the
 // canonical summary maps to get_patient_summary; the chips map to the lab,
 // prescription, and encounter reads). Nothing decorative, nothing automated.
 const SUMMARY_QUESTION =
   'Summarize this patient: active problems, latest lab results, current medications, and the proposed plan.';
+let patientSuggestionsExpanded = true;
+
 const PATIENT_SUGGESTIONS = [
   'What are the latest abnormal results?',
   'Current medications and proposed plan?',
   'What changed since the last visit?',
+  'What recent encounters are recorded?',
 ];
 
 function setAiStatus(message) {
   const status = document.getElementById('ai-status');
   if (status) status.textContent = message;
+}
+
+function isAiViewExpanded() {
+  return Boolean(document.body && document.body.classList
+    && document.body.classList.contains('ai-patient-view-expanded'));
+}
+
+function syncAiExpandButton() {
+  const button = document.getElementById('ai-expand-view');
+  if (!button) return;
+  const expanded = isAiViewExpanded();
+  const label = i18n.t(expanded ? 'Collapse view' : 'Expand view');
+  button.setAttribute('aria-pressed', expanded ? 'true' : 'false');
+  button.setAttribute('aria-label', label);
+  button.setAttribute('title', label);
+  const text = button.querySelector('.ai-patient-expand__label');
+  if (text) text.textContent = label;
+}
+
+function setAiViewExpanded(expanded, { focus = false, scroll = true } = {}) {
+  if (!document.body) return;
+  document.body.classList.toggle('ai-patient-view-expanded', Boolean(expanded));
+  syncAiExpandButton();
+  if (!scroll) return;
+  const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
+  const panel = document.getElementById('panel-ai-patient');
+  const button = document.getElementById('ai-expand-view');
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      if (panel && typeof panel.scrollIntoView === 'function') {
+        panel.scrollIntoView({ block: 'start', behavior });
+      }
+      if (focus && button && typeof button.focus === 'function') button.focus();
+    });
+  } else if (panel && typeof panel.scrollIntoView === 'function') {
+    panel.scrollIntoView({ block: 'start', behavior });
+  }
+}
+
+function syncSendButton() {
+  const submit = document.getElementById('ai-submit');
+  if (!submit) return;
+  const key = patientVoice.pending
+    ? (patientVoice.edited ? 'Send as text' : 'Send voice message')
+    : 'Send question';
+  submit.setAttribute('aria-label', i18n.t(key));
+  submit.setAttribute('title', i18n.t(key));
 }
 
 function syncQuestionCounter() {
@@ -1410,6 +1639,7 @@ function syncQuestionCounter() {
     || over
     || Boolean(aiRequest.controller)
     || Boolean(patientVoice.input && patientVoice.input.isBusy());
+  syncSendButton();
 }
 
 function setPatientVoiceComposerState(voiceState) {
@@ -1483,6 +1713,11 @@ function initPatientVoice(user) {
     transcribe: ({ blob, language, signal }) => transcribeViaJob({ blob, language, signal }),
     onRecordingStart: () => {
       patientVoice.patientId = state.patientId;
+      patientVoice.pending = false;
+      patientVoice.edited = false;
+      patientVoice.pendingText = '';
+      patientVoice.meta = null;
+      syncSendButton();
       if (help) help.hidden = true;
       setAiStatus('Recording');
     },
@@ -1492,7 +1727,7 @@ function initPatientVoice(user) {
     onTranscriptionStart: () => {
       setAiStatus('Transcribing voice message…');
     },
-    onTranscriptionComplete: ({ text, language }) => {
+    onTranscriptionComplete: ({ text, language, model, durationSeconds }) => {
       if (patientVoice.patientId !== state.patientId) return;
       const transcript = typeof text === 'string' ? text.trim() : '';
       if (!transcript) return;
@@ -1500,6 +1735,17 @@ function initPatientVoice(user) {
       if (!input) return;
       const existing = input.value.trim();
       input.value = existing ? `${existing} ${transcript}` : transcript;
+      patientVoice.pending = true;
+      patientVoice.edited = false;
+      patientVoice.pendingText = input.value;
+      patientVoice.meta = {
+        language: language || '',
+        model: model || '',
+        durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : null,
+      };
+      // The transcript is now the editable composer draft. Reset the reusable
+      // recorder to idle so the microphone is available for another recording.
+      if (patientVoice.input) patientVoice.input.reset();
       syncQuestionCounter();
       if (help) {
         help.textContent = i18n.t(VOICE_TRANSCRIPT_READY);
@@ -1534,6 +1780,31 @@ function initPatientVoice(user) {
   });
 }
 
+function closestCitationLink(node) {
+  let current = node;
+  while (current && current.nodeType === 1) {
+    if (current.tagName === 'A' && current.getAttribute('data-patient-tab')) return current;
+    current = current.parentNode;
+  }
+  return null;
+}
+
+function initCitationNavigation() {
+  if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  document.addEventListener('click', (event) => {
+    const link = closestCitationLink(event && event.target);
+    if (!link) return;
+    const tabId = link.getAttribute('data-patient-tab');
+    const tab = tabId ? document.getElementById(tabId) : null;
+    if (!tab) return;
+    if (event.preventDefault) event.preventDefault();
+    tab.click();
+    if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
+      window.history.replaceState(null, '', `#${tabId}`);
+    }
+  });
+}
+
 function initAiPanel(user) {
   const form = document.getElementById('ai-question-form');
   const input = document.getElementById('ai-question');
@@ -1556,12 +1827,19 @@ function initAiPanel(user) {
     if (quickActions) quickActions.hidden = true;
     const historySection = document.getElementById('ai-history');
     if (historySection) historySection.hidden = true;
+    const expandButton = document.getElementById('ai-expand-view');
+    if (expandButton) expandButton.hidden = true;
     setAiStatus('AI Patient is not available for this account.');
     return;
   }
 
   initPatientVoice(user);
-  input.addEventListener('input', syncQuestionCounter);
+  initAiChatScroll();
+  input.addEventListener('input', () => {
+    // Editing a voice transcript turns the pending message into typed text.
+    if (patientVoice.pending) patientVoice.edited = true;
+    syncQuestionCounter();
+  });
   input.addEventListener('keydown', onComposerKeydown);
   const send = document.getElementById('ai-submit');
   if (send) {
@@ -1576,6 +1854,25 @@ function initAiPanel(user) {
     event.preventDefault();
     askAssistant();
   });
+  const expandButton = document.getElementById('ai-expand-view');
+  if (expandButton) {
+    expandButton.addEventListener('click', () => {
+      setAiViewExpanded(!isAiViewExpanded(), { focus: true });
+    });
+    syncAiExpandButton();
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('medicore:languagechange', syncSendButton);
+    document.addEventListener('medicore:languagechange', syncAiExpandButton);
+    document.addEventListener('medicore:languagechange', () => {
+      // Rebuild from the already-authorized raw records so citation dates use
+      // the new locale; re-render completed turns while keeping clinical text
+      // and the original question/answer language untouched.
+      rebuildCitationMetadata();
+      if (!aiRequest.controller) renderAiTranscript();
+    });
+  }
   syncQuestionCounter();
   renderQuickActions();
 }
@@ -1584,7 +1881,7 @@ function initAiPanel(user) {
 function onComposerKeydown(event) {
   if (!event || event.key !== 'Enter') return;
   if (event.shiftKey) return;
-  if (event.isComposing) return;
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.preventDefault) event.preventDefault();
   askAssistant();
 }
@@ -1594,6 +1891,11 @@ function fillComposer(question) {
   if (!input) return;
   const help = document.getElementById('ai-voice-help');
   if (help) help.hidden = true;
+  // A quick action replaces the draft, so it is never a pending voice message.
+  patientVoice.pending = false;
+  patientVoice.edited = false;
+  patientVoice.pendingText = '';
+  patientVoice.meta = null;
   input.value = i18n.t(question);
   syncQuestionCounter();
   if (typeof input.focus === 'function') input.focus();
@@ -1603,25 +1905,68 @@ function renderQuickActions() {
   const host = document.getElementById('ai-quick-actions');
   if (!host) return;
   ui.clear(host);
-  host.append(
-    ui.el('button', {
-      class: 'btn btn-primary ai-summarize',
-      type: 'button',
-      text: 'Summarize this patient',
-      onClick: () => {
-        fillComposer(SUMMARY_QUESTION);
-        askAssistant();
-      },
-    }),
+
+  const primary = ui.el('button', {
+    class: 'btn btn-primary ai-summarize',
+    type: 'button',
+    onClick: () => {
+      fillComposer(SUMMARY_QUESTION);
+      askAssistant();
+    },
+  },
+    ui.icon('sparkles', 'icon--sm'),
+    ui.el('span', { text: 'Summarize this patient' }),
   );
-  for (const question of PATIENT_SUGGESTIONS) {
-    host.append(ui.el('button', {
+
+  const suggestions = ui.el('div', {
+    class: 'ai-quick__suggestions',
+    id: 'ai-quick-suggestions',
+    hidden: state.aiTurns.length > 0 && !patientSuggestionsExpanded,
+  },
+    PATIENT_SUGGESTIONS.map((question) => ui.el('button', {
       class: 'chip chip--action hit-slop',
       type: 'button',
       text: question,
       onClick: () => fillComposer(question),
-    }));
+    })),
+  );
+
+  host.append(primary);
+  if (state.aiTurns.length > 0) {
+    const toggle = ui.el('button', {
+      class: 'chip chip--action ai-quick__toggle',
+      type: 'button',
+      'aria-expanded': patientSuggestionsExpanded ? 'true' : 'false',
+      'aria-label': 'Suggestions',
+      'aria-controls': 'ai-quick-suggestions',
+      onClick: () => {
+        patientSuggestionsExpanded = !patientSuggestionsExpanded;
+        suggestions.hidden = !patientSuggestionsExpanded;
+        toggle.setAttribute('aria-expanded', patientSuggestionsExpanded ? 'true' : 'false');
+      },
+    },
+      ui.icon('chevronDown', 'icon--sm'),
+      ui.el('span', { text: 'Suggestions' }),
+    );
+    host.append(toggle);
   }
+  host.append(suggestions);
+}
+
+function patientCitationOptions({ open = false } = {}) {
+  return {
+    metadata: citationMetadata,
+    patientId: state.patientId,
+    onPatientPage: true,
+    open,
+  };
+}
+
+function updateHistoryCount() {
+  const list = document.getElementById('ai-history-list');
+  const count = document.getElementById('ai-history-count');
+  if (!list || !count) return;
+  count.textContent = String(list.querySelectorAll('.ai-history__item').length);
 }
 
 /** Start the patient-filtered history request at most once, on first need. */
@@ -1641,10 +1986,16 @@ async function initAiHistory() {
     patient_id: state.patientId,
   });
   const renderItems = (page) => {
+    const scroller = document.getElementById('ai-chat-scroll');
+    const previous = scroller ? scroller.scrollTop : 0;
     aiHistory.renderHistoryList(list, page && Array.isArray(page.items) ? page.items : [], {
       compact: true,
       emptyText: 'No questions about this patient yet.',
+      citationOptions: patientCitationOptions(),
     });
+    updateHistoryCount();
+    // Revalidation/pagination must not pull the reader away from the answer.
+    if (scroller) scroller.scrollTop = previous;
   };
   if (!cache.peek(key)) {
     ui.renderLoading(list, {
@@ -1655,7 +2006,10 @@ async function initAiHistory() {
   }
   await cache.swr(key, () => aiHistory.fetchHistory({ patientId: state.patientId }), {
     onData: renderItems,
-    onError: (error) => aiHistory.renderHistoryFailure(list, error),
+    onError: (error) => {
+      aiHistory.renderHistoryFailure(list, error);
+      updateHistoryCount();
+    },
     onRevalidating: (on) => ui.setSyncIndicator(list, on),
   });
 }
@@ -1671,27 +2025,8 @@ function recordHistoryEntry(question, payload) {
     model: payload && typeof payload.model === 'string' ? payload.model : '',
     created_at: new Date().toISOString(),
     patient_id: state.patientId,
-  }, { compact: true });
-}
-
-function citationLabel(citation) {
-  if (typeof citation === 'string') {
-    return `Record reference: ${citation}`;
-  }
-  if (citation && typeof citation === 'object') {
-    const type = firstValue(citation, ['resource_type', 'type', 'kind']);
-    const id = firstValue(citation, ['resource_id', 'record_id', 'id']);
-    const text = firstValue(citation, ['label', 'title', 'text', 'description', 'name']);
-    if (type && id) {
-      const kind = String(type).replace(/_/g, ' ');
-      return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${id}`;
-    }
-    if (text && id) return `Record reference: ${text} (${id})`;
-    if (text) return `Record reference: ${text}`;
-    if (id) return `Record reference: ${id}`;
-    return `Record reference: ${listItemLabel(citation)}`;
-  }
-  return 'Record reference';
+  }, { compact: true, citationOptions: patientCitationOptions() });
+  updateHistoryCount();
 }
 
 function chatBubble(variant, ...children) {
@@ -1702,21 +2037,104 @@ function chatMeta(text) {
   return ui.el('p', { class: 'chat-bubble__meta', text });
 }
 
-function renderAiAnswer(payload, question = '') {
-  const region = document.getElementById('ai-response-region');
-  if (!region) return;
-  ui.clear(region);
+function voiceMessageBadge(meta) {
+  const duration = meta && Number.isFinite(meta.durationSeconds)
+    ? formatDuration(meta.durationSeconds)
+    : '';
+  return ui.el('p', { class: 'chat-bubble__voice' },
+    ui.icon('mic'),
+    ui.el('span', { text: 'Voice message' }),
+    duration ? ui.el('span', { class: 'chat-bubble__voice-time', text: duration }) : null,
+  );
+}
 
-  const answeredAt = ui.formatDateTime(new Date().toISOString()) || '';
-  if (question) {
-    region.append(
-      chatBubble('user',
-        ui.el('p', { text: question }),
-        answeredAt ? chatMeta(answeredAt) : null,
-      ),
-    );
+function chatScroller() {
+  return document.getElementById('ai-chat-scroll');
+}
+
+function isNearBottom(scroller) {
+  if (!scroller) return true;
+  const height = Number(scroller.scrollHeight) || 0;
+  const top = Number(scroller.scrollTop) || 0;
+  const client = Number(scroller.clientHeight) || 0;
+  return height - top - client < 96;
+}
+
+function prefersReducedMotion() {
+  return typeof globalThis.matchMedia === 'function'
+    && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function scrollChatToBottom({ force = false, behavior = null } = {}) {
+  const scroller = chatScroller();
+  if (!scroller) return;
+  if (!force && !aiRequest.following) return;
+  // A forced follow (the doctor just sent a turn) jumps immediately so its own
+  // scroll event cannot briefly look like the reader scrolled away.
+  const mode = force ? 'auto' : (behavior || (prefersReducedMotion() ? 'auto' : 'smooth'));
+  if (typeof scroller.scrollTo === 'function') {
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: mode });
+  } else {
+    scroller.scrollTop = scroller.scrollHeight;
   }
+}
 
+function scrollAssistantIntoView(bubble) {
+  if (!bubble || !aiRequest.following) return;
+  const scroller = chatScroller();
+  if (!scroller) return;
+  const viewport = Number(scroller.clientHeight) || 0;
+  const height = Number(bubble.getBoundingClientRect && bubble.getBoundingClientRect().height) || 0;
+  if (viewport <= 0 || height <= viewport * 0.8) {
+    scrollChatToBottom();
+    return;
+  }
+  const scrollerRect = scroller.getBoundingClientRect();
+  const bubbleRect = bubble.getBoundingClientRect();
+  const top = Math.max(
+    0,
+    Math.round(bubbleRect.top - scrollerRect.top + scroller.scrollTop - 12),
+  );
+  const mode = prefersReducedMotion() ? 'auto' : 'smooth';
+  if (typeof scroller.scrollTo === 'function') {
+    scroller.scrollTo({ top, behavior: mode });
+  } else {
+    scroller.scrollTop = top;
+  }
+}
+
+function initAiChatScroll() {
+  const scroller = chatScroller();
+  if (!scroller || typeof scroller.addEventListener !== 'function') return;
+  scroller.addEventListener('scroll', () => {
+    aiRequest.following = isNearBottom(scroller);
+  });
+}
+
+function clearEmptyState(region) {
+  const empty = region ? region.querySelector('.ai-chat-empty') : null;
+  if (empty && empty.parentNode) empty.parentNode.removeChild(empty);
+}
+
+function appendUserTurn(region, question, { fromVoice = false, meta = null, at = null } = {}) {
+  if (!region) return null;
+  clearEmptyState(region);
+  const when = ui.formatDateTime(at || new Date().toISOString()) || '';
+  const bubble = chatBubble('user',
+    fromVoice ? voiceMessageBadge(meta) : null,
+    ui.el('p', {
+      class: 'chat-bubble__question',
+      text: question,
+      'data-no-i18n': '',
+    }),
+    when ? chatMeta(when) : null,
+  );
+  region.append(bubble);
+  return bubble;
+}
+
+function appendAssistantTurn(region, payload, { at = null } = {}) {
+  if (!region) return null;
   const answer = payload && typeof payload.answer === 'string' ? payload.answer.trim() : '';
   const usedTools = Array.isArray(payload && payload.used_tools) ? payload.used_tools : [];
   const citations = Array.isArray(payload && payload.citations) ? payload.citations : [];
@@ -1724,97 +2142,134 @@ function renderAiAnswer(payload, question = '') {
   const bubble = chatBubble('assistant');
   bubble.prepend(ui.assistantTurnHead());
 
-  // The answer body is untrusted model output: rendered through the safe
-  // Markdown-subset renderer (markdown.js builds DOM nodes only, never HTML).
-  const answerNode = answer ? markdown.answerBody(answer) : null;
+  // Markdown is DOM-built (never HTML). The model's duplicate records tail is
+  // omitted because the structured, labelled disclosure below replaces it.
+  const answerNode = answer
+    ? markdown.answerBody(answer, { recordsTail: 'omit' })
+    : null;
   bubble.append(
     answerNode || ui.el('p', { class: 'text-muted', text: 'The assistant returned no answer text.' }),
   );
 
-  if (usedTools.length > 0) {
-    bubble.append(
-      ui.el('div', { class: 'ai-sources' },
-        ui.el('p', { class: 'field-hint', text: 'Sources consulted:' }),
-        ui.el('ul', { class: 'chip-list' },
-          usedTools.map((tool) => ui.el('li', { class: 'chip', text: String(tool) })),
-        ),
-      ),
-    );
-  }
+  const sources = aiCitations.sourcesBlock(usedTools);
+  if (sources) bubble.append(sources);
+  const records = aiCitations.recordsBlock(
+    citations,
+    patientCitationOptions({ open: citations.length > 0 && citations.length <= 3 }),
+  );
+  if (records) bubble.append(records);
 
-  if (citations.length > 0) {
-    bubble.append(
-      ui.el('div', { class: 'ai-citations' },
-        ui.el('p', { class: 'field-hint', text: 'Records consulted:' }),
-        ui.el('ul', { class: 'compact-list' },
-          citations.map((citation) => ui.el('li', { text: citationLabel(citation) })),
-        ),
-      ),
-    );
-  }
-
-  if (answeredAt) bubble.append(chatMeta(answeredAt));
-
+  const when = ui.formatDateTime(at || new Date().toISOString()) || '';
+  if (when) bubble.append(chatMeta(when));
   region.append(bubble);
-  setAiStatus('Answer received.');
+  return bubble;
 }
 
-function renderAiUnavailable(region) {
-  ui.clear(region);
-  region.append(
-    ui.el('div', { class: 'state-panel state-panel--empty' },
-      ui.el('h3', { class: 'state-panel__title', text: 'AI Patient unavailable' }),
-      ui.el('p', {
-        class: 'state-panel__text',
-        text: 'AI Patient is switched off or unreachable in this deployment. It runs without a language model unless one is configured, so patient-scoped answers can be unavailable. Everything else on this page keeps working, and you can try again later.',
-      }),
-    ),
-  );
-  setAiStatus('AI Patient unavailable.');
-}
-
-function renderAiRateLimited(region, error) {
-  const seconds = error && error.retryAfter ? Math.ceil(error.retryAfter) : null;
-  ui.clear(region);
-  region.append(
-    ui.el('div', { class: 'state-panel state-panel--empty' },
-      ui.el('h3', { class: 'state-panel__title', text: 'Too many questions' }),
-      ui.el('p', {
-        class: 'state-panel__text',
-        text: seconds
-          ? `You have asked too many questions in a short time. Please retry in ${seconds} seconds.`
-          : 'You have asked too many questions in a short time. Please wait a moment and try again.',
-      }),
-    ),
-  );
-  setAiStatus(seconds ? `Too many questions. Retry in ${seconds} seconds.` : 'Too many questions.');
-}
-
-function renderAiError(error) {
+function renderAiTranscript() {
   const region = document.getElementById('ai-response-region');
   if (!region) return;
+  const scroller = chatScroller();
+  const previous = scroller ? scroller.scrollTop : 0;
+  const followBottom = !scroller || isNearBottom(scroller);
+  ui.clear(region);
+  if (!Array.isArray(state.aiTurns) || state.aiTurns.length === 0) {
+    region.append(ui.el('p', { class: 'ai-chat-empty text-muted', text: 'No question asked yet.' }));
+    return;
+  }
+  for (const turn of state.aiTurns) {
+    appendUserTurn(region, turn.question, {
+      fromVoice: turn.fromVoice,
+      meta: turn.meta,
+      at: turn.userAt,
+    });
+    appendAssistantTurn(region, turn.payload, { at: turn.assistantAt });
+  }
+  if (scroller) {
+    if (followBottom) scrollChatToBottom({ force: true });
+    else scroller.scrollTop = previous;
+  }
+}
+
+function pendingTurnNode() {
+  return ui.el('div', { class: 'state-panel ai-pending', role: 'status' },
+    ui.el('div', { class: 'state-panel__media' },
+      ui.heartLoader({ size: 'lg', label: '' }),
+    ),
+    ui.el('p', { class: 'state-panel__title', text: 'Consulting the assistant\u2026' }),
+    ui.el('p', {
+      class: 'state-panel__text',
+      text: 'The assistant is reviewing this record to answer your question.',
+    }),
+  );
+}
+
+function removeNode(node) {
+  if (node && node.parentNode) node.parentNode.removeChild(node);
+}
+
+function appendInlineError(region, error, retry) {
+  if (!region) return;
   if (error instanceof api.ApiError && error.status === 503) {
-    renderAiUnavailable(region);
+    region.append(aiUnavailableNode());
+    setAiStatus('AI Patient unavailable.');
     return;
   }
   if (error instanceof api.ApiError && error.status === 429) {
-    renderAiRateLimited(region, error);
+    region.append(aiRateLimitedNode(error));
+    const seconds = error.retryAfter ? Math.ceil(error.retryAfter) : null;
+    setAiStatus(seconds ? `Too many questions. Retry in ${seconds} seconds.` : 'Too many questions.');
     return;
   }
-  ui.renderErrorState(region, error, {
+  const host = ui.el('div', { class: 'ai-inline-error' });
+  ui.renderErrorState(host, error, {
     describe: api.describeApiError,
-    onRetry: () => askAssistant(),
+    onRetry: retry,
     headingTag: 'h3',
   });
+  while (host.firstChild) region.append(host.firstChild);
   setAiStatus('The assistant request did not succeed. See the message on this page.');
 }
 
-async function askAssistant() {
+function aiUnavailableNode() {
+  return ui.el('div', { class: 'state-panel state-panel--empty ai-inline-state' },
+    ui.el('h3', { class: 'state-panel__title', text: 'AI Patient unavailable' }),
+    ui.el('p', {
+      class: 'state-panel__text',
+      text: 'AI Patient is switched off or unreachable in this deployment. It runs without a language model unless one is configured, so patient-scoped answers can be unavailable. Everything else on this page keeps working, and you can try again later.',
+    }),
+  );
+}
+
+function aiRateLimitedNode(error) {
+  const seconds = error && error.retryAfter ? Math.ceil(error.retryAfter) : null;
+  return ui.el('div', { class: 'state-panel state-panel--empty ai-inline-state' },
+    ui.el('h3', { class: 'state-panel__title', text: 'Too many questions' }),
+    ui.el('p', {
+      class: 'state-panel__text',
+      text: seconds
+        ? `You have asked too many questions in a short time. Please retry in ${seconds} seconds.`
+        : 'You have asked too many questions in a short time. Please wait a moment and try again.',
+    }),
+  );
+}
+
+async function askAssistant({
+  questionOverride = null,
+  fromRetry = false,
+  source = null,
+  voiceMeta = null,
+} = {}) {
+  // Lock before the first await: a double click/Enter must never submit twice.
+  if (aiRequest.controller) return;
+
   const input = document.getElementById('ai-question');
   const region = document.getElementById('ai-response-region');
   const submit = document.getElementById('ai-submit');
   const cancel = document.getElementById('ai-stop');
-  const question = input ? input.value.trim() : '';
+  const rawQuestion = questionOverride != null
+    ? questionOverride
+    : (input ? input.value : '');
+  const question = String(rawQuestion || '').trim();
 
   if (patientVoice.input && patientVoice.input.isBusy()) {
     setAiStatus('Finish or cancel the voice recording first.');
@@ -1825,13 +2280,47 @@ async function askAssistant() {
     return;
   }
 
+  // A voice transcript is sent as voice only while the reviewed text is
+  // unchanged; any edit (or a retry after an error) keeps the ordinary typed
+  // contract. The doctor always confirms with the explicit Send action.
+  const pendingVoice = !fromRetry
+    && patientVoice.pending
+    && !patientVoice.edited
+    && Boolean(input)
+    && input.value.trim() === patientVoice.pendingText.trim();
+  const fromVoice = source === 'voice' || pendingVoice;
+  const meta = voiceMeta || (fromVoice ? patientVoice.meta : null);
+  const previousRequest = aiRequest.last;
+  const userAt = (fromRetry && previousRequest && previousRequest.userAt)
+    ? previousRequest.userAt
+    : new Date().toISOString();
+
   const help = document.getElementById('ai-voice-help');
   if (help) help.hidden = true;
   if (patientVoice.input) patientVoice.input.setDisabled(true);
 
-  if (aiRequest.controller) aiRequest.controller.abort();
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   aiRequest.controller = controller;
+  aiRequest.last = { question, fromVoice, meta, userAt };
+  aiRequest.following = true;
+
+  if (!fromRetry) {
+    appendUserTurn(region, question, { fromVoice, meta, at: userAt });
+  } else if (region) {
+    for (const node of region.querySelectorAll('.ai-inline-error')) removeNode(node);
+  }
+
+  const pending = pendingTurnNode();
+  if (region) {
+    region.setAttribute('aria-busy', 'true');
+    region.append(pending);
+  }
+
+  // The explicit Send action consumes the pending voice confirmation.
+  patientVoice.pending = false;
+  patientVoice.edited = false;
+  patientVoice.pendingText = '';
+  patientVoice.meta = null;
 
   // Compose is disabled while a request is in flight; the send button is
   // replaced by the inline stop control. The finally block restores both.
@@ -1841,61 +2330,64 @@ async function askAssistant() {
   }
   if (input) input.disabled = true;
   if (cancel) cancel.hidden = false;
+  syncSendButton();
   setAiStatus('Consulting the assistant\u2026');
-  if (region) {
-    ui.clear(region);
-    // Heart loader for the answer turn (DESIGN.md "Heart loader"): the state
-    // panel keeps the status text; the anatomical heart pulses in the answer
-    // region until the Markdown answer arrives.
-    region.classList.add('blur-region', 'is-loading');
-    region.classList.remove('is-ready');
-    region.setAttribute('aria-busy', 'true');
-    region.append(
-      chatBubble('user',
-        ui.el('p', { text: question }),
-        chatMeta(ui.formatDateTime(new Date().toISOString()) || ''),
-      ),
-      ui.el('div', { class: 'state-panel', role: 'status' },
-        ui.el('div', { class: 'state-panel__media' },
-          ui.heartLoader({ size: 'lg', label: '' }),
-        ),
-        ui.el('p', { class: 'state-panel__title', text: 'Consulting the assistant\u2026' }),
-        ui.el('p', {
-          class: 'state-panel__text',
-          text: 'The assistant is reviewing this record to answer your question.',
-        }),
-      ),
-    );
-  }
+  scrollChatToBottom({ force: true });
 
   try {
     await ensureAiHistory();
     const payload = await api.post(
       '/ai/ask',
-      { patient_id: state.patientId, question },
+      {
+        patient_id: state.patientId,
+        question,
+        source: fromVoice ? 'voice' : 'typed',
+      },
       controller ? { signal: controller.signal } : undefined,
     );
-    renderAiAnswer(payload, question);
+    removeNode(pending);
+    const assistantAt = new Date().toISOString();
+    const answerBubble = appendAssistantTurn(region, payload, { at: assistantAt });
+    // The failed attempt kept its visible user bubble; its retry is the same
+    // turn, so push it to the in-memory transcript exactly once on success.
+    state.aiTurns.push({
+      question,
+      fromVoice,
+      meta,
+      payload,
+      userAt,
+      assistantAt,
+    });
+    if (state.aiTurns.length === 1 && patientSuggestionsExpanded) {
+      patientSuggestionsExpanded = false;
+      renderQuickActions();
+    }
     recordHistoryEntry(question, payload);
+    scrollAssistantIntoView(answerBubble);
+    setAiStatus('Answer received.');
   } catch (error) {
+    removeNode(pending);
     if (error && error.name === 'AbortError') {
       if (region) {
-        ui.clear(region);
-        region.append(
-          ui.el('p', { class: 'text-muted', text: 'Request stopped. The assistant may still finish saving this answer.' }),
-        );
+        region.append(ui.el('p', {
+          class: 'text-muted ai-inline-note',
+          text: 'Request stopped. The assistant may still finish saving this answer.',
+        }));
       }
       setAiStatus('Request stopped.');
     } else {
-      renderAiError(error);
+      appendInlineError(region, error, () => askAssistant({
+        questionOverride: question,
+        fromRetry: true,
+        source: fromVoice ? 'voice' : 'typed',
+        voiceMeta: meta,
+      }));
     }
+    if (aiRequest.following) scrollChatToBottom();
   } finally {
     if (aiRequest.controller === controller) {
       aiRequest.controller = null;
-      if (region) {
-        region.removeAttribute('aria-busy');
-        ui.markBlurReady(region);
-      }
+      if (region) region.removeAttribute('aria-busy');
       if (cancel) cancel.hidden = true;
       if (submit) submit.hidden = false;
       if (input) input.disabled = false;

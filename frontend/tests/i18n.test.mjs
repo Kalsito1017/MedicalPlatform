@@ -267,6 +267,45 @@ await check('rapid EN/BG switching stays stable and ends in the requested langua
   equal(textOf(host), 'Dashboard', 'final text after rapid switching');
 });
 
+function assertContainsText(text, expected) {
+  if (!String(text).includes(expected)) {
+    throw new Error(`expected ${JSON.stringify(expected)} in ${JSON.stringify(text)}`);
+  }
+}
+
+await check('AI Patient workspace labels and record counts are localized', async () => {
+  for (const key of [
+    'About:',
+    'This patient only',
+    'Expand view',
+    'Collapse view',
+    'Suggestions',
+    'Patient records',
+    'Laboratory result',
+    'Laboratory results',
+    'Clinical notes',
+    'Other records',
+    'Sources consulted',
+    'What recent encounters are recorded?',
+    'Enter to send · Shift+Enter for a new line',
+    'Voice transcript ready. Review and edit it, then press Send voice message.',
+  ]) {
+    assert(BG[key] && BG[key].trim(), `missing Bulgarian AI Patient string: ${key}`);
+  }
+
+  installDom();
+  const i18n = await import('../assets/js/i18n.js');
+  const host = document.createElement('div');
+  host.append(document.createTextNode('Records consulted · 5 records'));
+  document.body.append(host);
+  i18n.setLanguage('bg');
+  i18n.applyLanguage(host);
+  assertContainsText(textOf(host), 'Прегледани записи · 5 записа');
+  i18n.setLanguage('en');
+  i18n.applyLanguage(host);
+  assertContainsText(textOf(host), 'Records consulted · 5 records');
+});
+
 await check('clinical identifiers and names are never translated', async () => {
   installDom();
   const i18n = await import('../assets/js/i18n.js');

@@ -161,15 +161,85 @@ headings 700 weight, tight leading.
   chart code or lab data.
 - **Tables** — staff/labs/prescriptions/audit; scroll container + horizontal
   scroll shadow, card stacking under 620px via `data-label`.
-- **AI Patient tab** — the fifth patient-record tab, after Encounters. It
-  carries the gradient header ("AI Patient"), a patient context line
-  (name + MRN), chat bubbles (user right/gray, assistant left/white with
-  source chips, citations and timestamp), patient-filtered history, and the composer with send button. Accounts
-  with `appointment:write` also get the reusable microphone and spoken-language
-  selector; a transcript is appended to the editable question box and waits for
-  an explicit **Send question**. The old right-hand AI rail is gone; the tab is
-  full width. The patient-filtered history request starts on first open (or
-  immediately before the first ask), not during the initial Summary page load.
+- **AI Patient tab** — the fifth patient-record tab, after Encounters. It is a
+  bounded conversational workspace inside the patient page, not a second app
+  shell: gradient header with the **This patient only** scope badge, a patient
+  context strip (name + MRN), a compact action toolbar (**Summarize this
+  patient** plus the real suggested questions), one conversation scroller, and
+  a composer that is a `flex: 0 0 auto` sibling after it. The workspace height
+  is derived from `100dvh` (with a mobile/compact-topbar variant), so the tab
+  scrolls into place below the sticky topbar without making the whole patient
+  page a fixed app shell. The conversation contains an initial collapsible
+  **Your questions about this patient** history disclosure (native `<details>`,
+  closed by default) followed by the live turns; user bubbles are right-aligned
+  primary-soft cards and assistant answers stay full-width. Long answers scroll
+  to the start of the new answer, shorter answers follow the bottom; if the
+  doctor scrolls up while waiting, the answer never yanks them back down.
+  Switching tabs preserves the conversation scroll position.
+  - actions: the primary **Summarize this patient** button is compact; the
+    secondary chips include latest abnormal results, current medications,
+    change since last visit and recent encounters. On desktop they sit in one
+    horizontally scrollable row; on phones the primary keeps its width and the
+    chips use the remaining row/scroll. After the first completed answer the
+    chips collapse behind one **Suggestions** disclosure, so the toolbar is
+    normally a single ~50px row. Expanding it returns all four chips; the
+    primary action sends and chips only fill the composer.
+  - reading size/focus: assistant prose uses a fluid 17–19px scale at 1.68
+    line-height, with proportionally larger headings and 15–17px table text.
+    The normal conversation/composer column is 66rem (~1,056px) on desktop,
+    uses the available width on tablets and compact side padding on phones.
+    **Expand view** / **Collapse view** toggles a focused reading mode: page
+    header, patient header and tab strip step aside, the card uses the viewport
+    below the sticky topbar, and the column widens to 68rem. The composer
+    remains the final flex sibling and only the conversation scrolls. Changing
+    patient tabs or collapsing restores the normal patient page. The control is
+    icon-only on phones, keyboard focusable, carries
+    `aria-pressed`/`aria-controls`, and is localized.
+  - answers: body text is one comfortable reading scale (no dense tiny type),
+    with clear headings, spacing, lists, and tables that keep exact values and
+    units in a horizontally scrollable, keyboard-focusable region. The duplicate
+    model-generated **Records consulted** tail is omitted in favour of one
+    structured disclosure.
+  - sources: tool names remain separate chips under **Sources consulted**.
+    **Records consulted** is a native disclosure grouped by record type
+    (patient/encounter/clinical note/lab result/prescription) with a count
+    summary. Labels use metadata from records this page already loaded and is
+    authorized to read (patient name, encounter date/type, test name/value/date,
+    medication/dose); clinical names and dates are marked `data-no-i18n`. A
+    language switch rebuilds that metadata and re-renders completed turns so
+    locale-formatted dates follow EN/BG while clinical names/values and the
+    question/answer language stay untouched. When metadata is unavailable the
+    label falls back to a neutral type label. Raw
+    UUIDs are never shown; the internal id stays in `data-ai-record-id` and the
+    authorized link, and long lists start collapsed.
+  - links: patient references go to the patient record; encounter, lab and
+    prescription references activate the matching patient tab via
+    `#tab-encounters`, `#tab-labs` and `#tab-prescriptions` (including deep
+    links from other pages). No destination or identifier is invented.
+  - composer: the reusable microphone, spoken-language selector and send/stop
+    controls stay inside the composer. Accounts without `appointment:write` do
+    not see the microphone. Normally a compact single row (~130px total on
+    desktop, ~165px on phones with the action row wrapping): one-line textarea
+    that auto-grows to 7rem, a small label and keyboard hint, and the controls
+    aligned at the end. Long drafts scroll inside the textarea only after it
+    reaches its maximum height; the conversation shrinks and the composer stays
+    visible. Voice transcription appends to the editable draft, the microphone
+    returns to idle for another recording, and the doctor must confirm with
+    **Send voice message**; editing the transcript changes the action to **Send
+    as text**. Enter sends, Shift+Enter inserts a newline, and the send control
+    is locked while a request is in flight. A user turn sent from an unchanged
+    voice transcript keeps the microphone badge; typed or edited turns do not.
+    Voice source is current-page presentation metadata because the legacy
+    conversation API does not store a source field.
+  - mobile: below 599px the topbar is the same compact focused row used by the
+    AI Assistant page (command trigger hidden, account text hidden, sign-out
+    icon-only), the scope badge collapses to its lock icon, and the tab strip is
+    accessible by scrolling. At 320px the page has no horizontal overflow, the
+    wide answer table scrolls inside its own region and the composer stays
+    visible.
+  The old right-hand AI rail is gone; the tab is full width. The patient-filtered
+  history request starts on first open (or immediately before the first ask),
+  not during the initial Summary page load.
 - **Print / Save as PDF** — patient-header action that lazily imports
   `print-record.js`, fetches the complete demographics, summary, encounter,
   laboratory and prescription record through the authenticated API, renders a
@@ -258,10 +328,15 @@ headings 700 weight, tight leading.
   incl. the network/offline banner. It posts `{ question }` (general lookup
   mode — no `patient_id`); the AI Patient tab keeps posting
   `{ patient_id, question }` unchanged.
-  Citation links: `patient` citations always link to `patient.html?id=…`;
-  `encounter`/`lab_result`/`prescription` citations link to the patient record
-  only when the same answer cites exactly one patient (unambiguous
-  attribution), otherwise they stay plain record references — never invented.
+  Citations use the shared `ai-citations.js` disclosure on both AI surfaces:
+  tool names stay as separate chips, record references are grouped by type and
+  collapsed for long lists, and raw UUIDs are not shown. On the AI Patient tab
+  the labels resolve from the patient data already loaded and authorized
+  (patient/encounter/lab/prescription metadata); on a general AI Assistant
+  answer without that metadata they fall back to neutral type labels. Patient
+  citations link to `patient.html?id=…`; encounter/lab/prescription citations
+  link to the patient record tab only when the same answer cites exactly one
+  patient (unambiguous attribution), otherwise they stay plain — never invented.
   Questions/answers are persisted in the per-user server-side conversation
   history and rendered in the page DOM; never in web storage or logs.
 - **Landing / sign-in page** (`index.html`) — full-viewport dark hero with a

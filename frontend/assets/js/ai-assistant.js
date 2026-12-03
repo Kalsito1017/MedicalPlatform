@@ -23,13 +23,14 @@
 // accounts with patient:read; the backend re-checks every request server-side.
 // ---------------------------------------------------------------------------
 
+import * as aiCitations from './ai-citations.js?v=20261203g';
 import * as api from './api.js';
 import * as aiThreads from './ai-threads.js';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
 import * as i18n from './i18n.js';
-import * as markdown from './markdown.js';
+import * as markdown from './markdown.js?v=20261203g';
 import * as prefetch from './prefetch.js';
 import * as ui from './ui.js';
 import { createVoiceInput, formatDuration } from './voice-input.js?v=20261203b';
@@ -631,63 +632,10 @@ function chatMeta(text) {
   return ui.el('p', { class: 'chat-bubble__meta', text });
 }
 
-const CITATION_TYPE_LABELS = {
-  patient: 'Patient',
-  encounter: 'Encounter',
-  clinical_note: 'Clinical note',
-  lab_result: 'Lab result',
-  prescription: 'Prescription',
-};
-
-function citationLabel(citation) {
-  const reference = i18n.t('Record reference');
-  if (typeof citation === 'string') return `${reference}: ${citation}`;
-  if (citation && typeof citation === 'object') {
-    const type = citation.type || citation.resource_type || citation.kind;
-    const id = citation.id || citation.resource_id || citation.record_id;
-    if (type && id) {
-      const fallback = String(type).replace(/_/g, ' ');
-      const kind = i18n.t(CITATION_TYPE_LABELS[type] || `${fallback.charAt(0).toUpperCase()}${fallback.slice(1)}`);
-      return `${kind} ${id}`;
-    }
-    if (id) return `${reference}: ${id}`;
-  }
-  return reference;
-}
-
-function citationHref(citation, knownPatientId) {
-  if (!citation || typeof citation !== 'object') return null;
-  const type = citation.type || citation.resource_type || citation.kind;
-  const id = citation.id || citation.resource_id || citation.record_id;
-  if (!id) return null;
-  if (type === 'patient') return `patient.html?id=${encodeURIComponent(id)}`;
-  if (knownPatientId && ['encounter', 'lab_result', 'prescription'].includes(type)) {
-    return `patient.html?id=${encodeURIComponent(knownPatientId)}`;
-  }
-  return null;
-}
-
 function citationsBlock(citations) {
-  const patientIds = [...new Set(
-    citations
-      .filter((citation) => citation && typeof citation === 'object' && (citation.type || citation.resource_type) === 'patient')
-      .map((citation) => String(citation.id || citation.resource_id || '')),
-  )].filter(Boolean);
-  const knownPatientId = patientIds.length === 1 ? patientIds[0] : null;
-
-  return ui.el('div', { class: 'ai-citations' },
-    ui.el('p', { class: 'field-hint', text: i18n.t('Records consulted:') }),
-    ui.el('ul', { class: 'compact-list' },
-      citations.map((citation) => {
-        const href = citationHref(citation, knownPatientId);
-        return ui.el('li', {},
-          href
-            ? ui.el('a', { href, text: citationLabel(citation) })
-            : ui.el('span', { text: citationLabel(citation) }),
-        );
-      }),
-    ),
-  );
+  return aiCitations.recordsBlock(citations, {
+    open: citations.length > 0 && citations.length <= 3,
+  });
 }
 
 function copyResponseButton(answer) {
@@ -723,23 +671,15 @@ function renderAssistantMessage(container, message) {
   const bubble = chatBubble('assistant');
   bubble.prepend(ui.assistantTurnHead());
 
-  const answerNode = answer ? markdown.answerBody(answer) : null;
+  const answerNode = answer ? markdown.answerBody(answer, { recordsTail: 'omit' }) : null;
   if (answerNode) {
     answerNode.setAttribute('data-no-i18n', '');
     bubble.append(answerNode);
   } else {
     bubble.append(ui.el('p', { class: 'text-muted', text: i18n.t('The assistant returned no answer text.') }));
   }
-  if (tools.length > 0) {
-    bubble.append(
-      ui.el('div', { class: 'ai-sources' },
-        ui.el('p', { class: 'field-hint', text: i18n.t('Sources consulted:') }),
-        ui.el('ul', { class: 'chip-list' },
-          tools.map((tool) => ui.el('li', { class: 'chip', text: String(tool) })),
-        ),
-      ),
-    );
-  }
+  const sources = aiCitations.sourcesBlock(tools);
+  if (sources) bubble.append(sources);
   if (citations.length > 0) bubble.append(citationsBlock(citations));
   if (answer) {
     bubble.append(ui.el('div', { class: 'ai-message-actions' }, copyResponseButton(answer)));

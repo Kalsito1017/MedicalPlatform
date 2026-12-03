@@ -262,6 +262,53 @@ await check('patient.html: AI assistant panel is labelled and bounded', async ()
   assert(!source.includes('ai-card__pill'), 'the AI panel must not carry an informational-only pill');
 });
 
+await check('patient.html: AI Patient is one bounded scroll with the composer as a sibling', async () => {
+  const source = await readFile(path.join(frontendRoot, 'patient.html'), 'utf8');
+  for (const marker of [
+    'id="ai-chat-scroll"',
+    'class="ai-patient-chat"',
+    'class="ai-patient-chat__messages"',
+    'id="ai-response-region"',
+    '<details class="ai-history-block" id="ai-history">',
+    'id="ai-history-count"',
+    'ai-composer__hint',
+    'id="ai-expand-view"',
+    'ai-patient-expand__open',
+    'ai-patient-expand__close',
+  ]) {
+    assert(source.includes(marker), `AI Patient conversation marker missing: ${marker}`);
+  }
+  const scrollIndex = source.indexOf('id="ai-chat-scroll"');
+  const messagesIndex = source.indexOf('id="ai-response-region"');
+  const composerIndex = source.indexOf('id="ai-question-form"');
+  assert(scrollIndex > 0 && messagesIndex > scrollIndex, 'messages must live inside the conversation scroll');
+  assert(composerIndex > messagesIndex, 'composer must follow the conversation scroll');
+  assert(source.slice(scrollIndex, composerIndex).includes('id="ai-response-region"'),
+    'composer must not replace the conversation scroll');
+  assert(source.slice(messagesIndex, composerIndex).indexOf('id="ai-question-form"') === -1,
+    'composer form must be outside the message region');
+
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.ai-patient-chat {',
+    'overflow-y: auto;',
+    'overscroll-behavior: contain;',
+    '.ai-patient-chat__messages {',
+    '.ai-panel .ai-composer {',
+    'flex: 0 0 auto;',
+    'field-sizing: content;',
+    '.ai-records__summary',
+    '.ai-quick__suggestions',
+    '.ai-quick__toggle',
+    '.ai-quick__suggestions[hidden]',
+    '--ai-patient-workspace-height: calc(100dvh - 9rem)',
+    'body.ai-patient-view-expanded .ai-panel',
+    'font-size: clamp(1.0625rem',
+  ]) {
+    assert(css.includes(marker), `AI Patient layout CSS missing: ${marker}`);
+  }
+});
+
 await check('admin.js: high-impact actions carry explicit consequence copy', async () => {
   const source = await readFile(path.join(jsDir, 'admin.js'), 'utf8');
   assert(source.includes('This grants'), 'missing grant consequence sentence');

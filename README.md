@@ -168,6 +168,20 @@ citation checks and audit metadata. Legacy exchanges remain available and were
 backfilled into historical threads. Threads are private workflow data (not audit
 data) and are never stored in the browser.
 
+The **AI Patient** tab is a bounded conversational workspace inside the
+patient record: a compact one-row action toolbar whose suggestions collapse
+behind **Suggestions** after the first answer, one scrollable conversation with
+a collapsible saved-question history, a wide 66rem reading column with fluid
+17–19px Markdown/table typography, grouped and labelled source references, and a
+compact composer fixed as the final flex sibling. **Expand view** hides the
+patient header/tabs and uses the viewport below the sticky topbar with a 68rem
+column; **Collapse view** restores the record. The tab scrolls into place below
+the sticky topbar; the patient page itself is not forced into a fixed app shell.
+Conversation scroll position is preserved across tab switches, and a reader who
+scrolls up while waiting is not pulled back to the bottom. Source labels come
+only from records the page is already authorized to read; raw UUIDs are not
+shown and missing metadata falls back to a neutral record-type label.
+
 The **AI Assistant** and **AI Patient** composers also have a microphone for
 accounts with `appointment:write`. Their spoken-language selector defaults to
 the selected interface language (English or Bulgarian), which skips Whisper
@@ -176,7 +190,8 @@ auto-detection and avoids misdetecting short, accented English as Bulgarian.
 Short explicit-English recordings use a private fast base-q5_1 service
 (measured 1–3 s) while Bulgarian, Auto and longer clips stay on the large model
 for accuracy. On AI Patient the transcript is placed in the editable question
-box and is not sent until the doctor presses **Send question**. The appointment
+box and is not sent until the doctor presses **Send voice message**; editing it
+switches the action to **Send as text**. The appointment
 scheduler and direct API clients have the same explicit options. Pinned Silero
 VAD rejects silence-only recordings and trims long pauses; explicit EN/BG
 recordings of at least 8 seconds also receive a short language-specific medical

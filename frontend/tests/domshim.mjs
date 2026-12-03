@@ -36,6 +36,12 @@ class ShimNode {
     this.value = '';
     this.open = false;
     this.returnValue = '';
+    // Scroll state is inert in the shim, but page modules read/write it when
+    // following a conversation. Tests may set these numbers before dispatch.
+    this.scrollTop = 0;
+    this.scrollHeight = 0;
+    this.clientHeight = 0;
+    this.scrollToCalls = [];
     this._innerHTML = '';
     this._classSet = new Set();
     // Minimal CSSStyleDeclaration stand-in that RECORDS custom-property writes
@@ -165,6 +171,11 @@ class ShimNode {
   }
 
   /* Selection-following scroll: records { node, options } per call. */
+  scrollTo({ top = 0, behavior = 'auto' } = {}) {
+    this.scrollTop = Number(top) || 0;
+    this.scrollToCalls.push({ top: this.scrollTop, behavior });
+  }
+
   scrollIntoView(options) {
     const normalized = options === undefined ? null : options;
     this.scrollIntoViewCalls.push(normalized);

@@ -382,35 +382,56 @@ function parseBlockLines(lines) {
 // tail section becomes a native <details><summary> disclosure — the only
 // element pair this module builds with semantic open/close behaviour, and
 // built with NO attributes (CSS styles it generically).
-function foldRecordsTail(blocks) {
+function recordsTailIndex(blocks) {
+  // Only the LAST heading may start a records tail. A records-looking heading
+  // followed by another section is ordinary answer content, not a tail.
   for (let i = blocks.length - 1; i >= 0; i -= 1) {
     const node = blocks[i];
     if (node.nodeType !== 1 || (node.tagName !== 'H3' && node.tagName !== 'H4')) continue;
     const label = node.textContent.trim();
-    if (!RECORDS_LABEL.test(label)) return blocks;
-    const summary = el('summary');
-    appendInline(summary, label);
-    const details = el('details');
-    details.append(summary);
-    for (const block of blocks.slice(i + 1)) details.append(block);
-    return [...blocks.slice(0, i), details];
+    return RECORDS_LABEL.test(label) ? i : -1;
   }
-  return blocks;
+  return -1;
+}
+
+function foldRecordsTail(blocks) {
+  const index = recordsTailIndex(blocks);
+  if (index < 0) return blocks;
+  const summary = el('summary');
+  appendInline(summary, blocks[index].textContent.trim());
+  const details = el('details');
+  details.append(summary);
+  for (const block of blocks.slice(index + 1)) details.append(block);
+  return [...blocks.slice(0, index), details];
+}
+
+/** Drop the model's duplicate records tail; the UI renders structured citations. */
+function omitRecordsTail(blocks) {
+  const index = recordsTailIndex(blocks);
+  return index < 0 ? blocks : blocks.slice(0, index);
 }
 
 /* ------------------------------------------------------------- public API */
 
-/** The answer text as an array of block-level DOM nodes (see module header). */
-export function markdownBlocks(source) {
+/**
+ * The answer text as an array of block-level DOM nodes (see module header).
+ * `recordsTail: 'omit'` lets structured-citation surfaces drop the model's
+ * duplicate raw-ID tail; the default keeps the existing folded disclosure.
+ */
+export function markdownBlocks(source, { recordsTail = 'fold' } = {}) {
   const text = String(source === null || source === undefined ? '' : source).replace(/\r\n?/g, '\n');
-  return foldRecordsTail(parseBlockLines(text.split('\n')));
+  const blocks = parseBlockLines(text.split('\n'));
+  return recordsTail === 'omit' ? omitRecordsTail(blocks) : foldRecordsTail(blocks);
 }
 
 /** The answer body div (class ai-answer), or null when there is no content. */
-export function answerBody(source) {
-  const blocks = markdownBlocks(source);
+export function answerBody(source, options = {}) {
+  const blocks = markdownBlocks(source, options);
   if (blocks.length === 0) return null;
   const wrapper = el('div', 'ai-answer');
+  // Model output is shown in the language the model returned, never re-translated
+  // by the interface's mutation observer.
+  wrapper.setAttribute('data-no-i18n', '');
   for (const block of blocks) wrapper.append(block);
   return wrapper;
 }
