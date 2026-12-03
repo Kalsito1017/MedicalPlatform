@@ -68,10 +68,31 @@ voice_rate_limiter = SlidingWindowRateLimiter(
 
 @dataclass(frozen=True)
 class WhisperResult:
-    """The transcribed text plus the language whisper detected or was given."""
+    """The transcribed text plus the language and model used."""
 
     text: str
     language: str
+    model: str = ""
+
+
+def _whisper_endpoint(
+    settings: Settings, *, language: str, duration_seconds: float
+) -> tuple[str | None, str]:
+    """Select the private speech service and model label for this request.
+
+    Short explicit-English clips use the small multilingual model, which is
+    measured at 1-3 s instead of 13-20 s. Bulgarian, Auto and longer recordings
+    stay on the large model because the small model degraded Bulgarian clinical
+    terms in the benchmark.
+    """
+    fast = (
+        bool(settings.whisper_fast_base_url)
+        and language == "en"
+        and duration_seconds <= settings.voice_fast_max_duration_seconds
+    )
+    if fast:
+        return settings.whisper_fast_base_url, settings.whisper_fast_model_name
+    return settings.whisper_base_url, settings.whisper_model_name
 
 
 @dataclass(frozen=True)
@@ -506,13 +527,15 @@ async def _call_whisper(
     settings: Settings,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> WhisperResult:
-    base_url = settings.whisper_base_url
+    duration_seconds = _wav_duration_seconds(wav_path)
+    base_url, model_name = _whisper_endpoint(
+        settings, language=language, duration_seconds=duration_seconds
+    )
     if not base_url:
         raise DependencyUnavailable(
             "Speech recognition is not configured on this server. Type the appointment details instead."
         )
     headers = await _speech_headers(settings)
-    duration_seconds = _wav_duration_seconds(wav_path)
     form = {
         "language": language,
         # verbose_json carries the language selected/detected by
@@ -530,31 +553,90 @@ async def _call_whisper(
         "no_language_probabilities": "true",
         **_vad_form(settings),
     }
-    prompt = _prompt_for(settings, language, duration_seconds)
+    fast_selected = bool(
+        settings.whisper_fast_base_url
+        and base_url == settings.whisper_fast_base_url
+        and base_url != settings.whisper_base_url
+    )
+    # The fast base model is used only for short English clips where the
+    # language is already explicit. The medical prompt measured slower and did
+    # not fix its drug-name spelling, so skip it on this path.
+    prompt = None if fast_selected else _prompt_for(
+        settings, language, duration_seconds
+    )
     if prompt:
         form["prompt"] = prompt
-    try:
+
+    async def send(url: str) -> httpx.Response:
         async with httpx.AsyncClient(
             timeout=max(1.0, float(settings.whisper_timeout_seconds)),
             transport=transport,
         ) as client:
             with wav_path.open("rb") as audio:
-                response = await client.post(
-                    f"{base_url}/inference",
+                return await client.post(
+                    f"{url}/inference",
                     headers=headers,
                     data=form,
                     files={"file": ("audio.wav", audio, "audio/wav")},
                 )
-    except httpx.TimeoutException:
-        logger.warning("speech service timed out")
-        raise SpeechTimeout(
-            "Speech recognition did not respond in time. Please try again."
-        ) from None
-    except httpx.HTTPError:
-        logger.warning("speech service unreachable")
-        raise DependencyUnavailable(
-            "Speech recognition is temporarily unavailable. Type the appointment details instead."
-        ) from None
+
+    try:
+        response = await send(base_url)
+    except (httpx.TimeoutException, httpx.HTTPError) as exc:
+        if not fast_selected or not settings.whisper_base_url:
+            if isinstance(exc, httpx.TimeoutException):
+                logger.warning("speech service timed out")
+                raise SpeechTimeout(
+                    "Speech recognition did not respond in time. Please try again."
+                ) from None
+            logger.warning("speech service unreachable")
+            raise DependencyUnavailable(
+                "Speech recognition is temporarily unavailable. Type the appointment details instead."
+            ) from None
+        logger.warning("fast speech service unavailable; falling back to large")
+        fast_selected = False
+        base_url = settings.whisper_base_url
+        model_name = settings.whisper_model_name
+        fallback_prompt = _prompt_for(settings, language, duration_seconds)
+        if fallback_prompt:
+            form["prompt"] = fallback_prompt
+        try:
+            response = await send(base_url)
+        except httpx.TimeoutException:
+            logger.warning("speech service timed out")
+            raise SpeechTimeout(
+                "Speech recognition did not respond in time. Please try again."
+            ) from None
+        except httpx.HTTPError:
+            logger.warning("speech service unreachable")
+            raise DependencyUnavailable(
+                "Speech recognition is temporarily unavailable. Type the appointment details instead."
+            ) from None
+
+    if (
+        fast_selected
+        and settings.whisper_base_url
+        and response.status_code in {404, 500, 502, 503, 504}
+    ):
+        logger.warning("fast speech service rejected the request; falling back to large")
+        fast_selected = False
+        base_url = settings.whisper_base_url or base_url
+        model_name = settings.whisper_model_name
+        fallback_prompt = _prompt_for(settings, language, duration_seconds)
+        if fallback_prompt:
+            form["prompt"] = fallback_prompt
+        try:
+            response = await send(base_url)
+        except httpx.TimeoutException:
+            logger.warning("speech service timed out")
+            raise SpeechTimeout(
+                "Speech recognition did not respond in time. Please try again."
+            ) from None
+        except httpx.HTTPError:
+            logger.warning("speech service unreachable")
+            raise DependencyUnavailable(
+                "Speech recognition is temporarily unavailable. Type the appointment details instead."
+            ) from None
 
     if response.status_code == 429:
         raise RateLimited(
@@ -581,9 +663,16 @@ async def _call_whisper(
     if not isinstance(text, str):
         raise DependencyUnavailable("Speech recognition returned an unusable response.")
     cleaned = text.strip()
+    if fast_selected and cleaned:
+        # The small model frequently drops sentence casing/punctuation. Keep the
+        # text untouched otherwise; this is presentation, not a rewrite.
+        cleaned = cleaned[0].upper() + cleaned[1:]
+        if cleaned[-1] not in ".!?":
+            cleaned += "."
     return WhisperResult(
         text=cleaned,
         language=_detected_language(payload, requested=language, text=cleaned),
+        model=model_name,
     )
 
 
@@ -654,6 +743,7 @@ async def _transcribe_saved_file(
     convert_ms: float | None = None
     speech_ms: float | None = None
     detected_language: str | None = None
+    model_name = settings.whisper_model_name
     stage = "probe"
     try:
         probe_started = time.perf_counter()
@@ -694,6 +784,7 @@ async def _transcribe_saved_file(
         )
         speech_ms = (time.perf_counter() - speech_started) * 1000
         detected_language = whisper_result.language
+        model_name = whisper_result.model or settings.whisper_model_name
         if whisper_result.language not in {"en", "bg"}:
             raise ValidationFailed(
                 "Speech recognition supports Bulgarian and English only. "
@@ -702,7 +793,7 @@ async def _transcribe_saved_file(
         result = TranscriptionResult(
             text=whisper_result.text.strip(),
             language=whisper_result.language,
-            model=settings.whisper_model_name,
+            model=whisper_result.model or settings.whisper_model_name,
             duration_seconds=round(duration, 2),
         )
         stage = "done"
@@ -713,7 +804,7 @@ async def _transcribe_saved_file(
             "voice pipeline timing",
             extra={
                 "correlation_id": correlation_id,
-                "model": settings.whisper_model_name,
+                "model": model_name,
                 "language": language,
                 "detected_language": detected_language,
                 "preprocessing": settings.voice_preprocessing,

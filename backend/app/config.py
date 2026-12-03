@@ -99,6 +99,13 @@ class Settings(BaseSettings):
 
     # --- Voice transcription (optional self-hosted whisper.cpp) ---
     whisper_base_url: str | None = None
+    # Optional second private whisper.cpp service with the small multilingual
+    # model. It is used only for short, explicitly-English recordings, where
+    # measured latency drops from ~15 s to ~1-3 s. Bulgarian, Auto and longer
+    # recordings stay on the large model for accuracy.
+    whisper_fast_base_url: str | None = None
+    whisper_fast_model_name: str = "base-q5_1"
+    voice_fast_max_duration_seconds: float = 15.0
     whisper_timeout_seconds: int = 300
     # Build-time selector and the label returned by the API. When both are set
     # they must match; see _validate_whisper_model_name.
@@ -233,6 +240,15 @@ class Settings(BaseSettings):
             raise ValueError("VOICE_FFMPEG_TIMEOUT_SECONDS must be between 1 and 120 seconds.")
         return value
 
+    @field_validator("voice_fast_max_duration_seconds")
+    @classmethod
+    def _validate_voice_fast_max_duration(cls, value: float) -> float:
+        if value <= 0 or value > 60:
+            raise ValueError(
+                "VOICE_FAST_MAX_DURATION_SECONDS must be greater than 0 and at most 60."
+            )
+        return value
+
     @field_validator("voice_max_concurrent_inferences")
     @classmethod
     def _validate_voice_concurrency(cls, value: int) -> int:
@@ -304,9 +320,11 @@ class Settings(BaseSettings):
             raise ValueError("Voice prompts must be at most 1000 characters.")
         return cleaned
 
-    @field_validator("whisper_base_url")
+    @field_validator("whisper_base_url", "whisper_fast_base_url")
     @classmethod
-    def _validate_whisper_base_url(cls, value: str | None) -> str | None:
+    def _validate_whisper_base_url(
+        cls, value: str | None, info: ValidationInfo
+    ) -> str | None:
         if value is None or not value.strip():
             return None
         parsed = urlparse(value.strip())
@@ -319,8 +337,9 @@ class Settings(BaseSettings):
             or parsed.query
             or parsed.fragment
         ):
+            field = str(info.field_name or "WHISPER_BASE_URL").upper()
             raise ValueError(
-                "WHISPER_BASE_URL must be an http(s) origin without credentials, path, or query."
+                f"{field} must be an http(s) origin without credentials, path, or query."
             )
         return value.strip().rstrip("/")
 

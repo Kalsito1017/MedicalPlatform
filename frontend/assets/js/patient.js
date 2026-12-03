@@ -23,6 +23,8 @@ import * as markdown from './markdown.js';
 import * as prefetch from './prefetch.js';
 import * as toast from './toast.js';
 import * as ui from './ui.js';
+import { createVoiceInput } from './voice-input.js?v=20261203b';
+import { transcribeViaJob } from './voice-job.js';
 
 const PAGE_SIZE = 20;
 
@@ -1360,6 +1362,12 @@ function initPrintAction(user) {
 
 const QUESTION_MAX = 2000;
 const aiRequest = { controller: null };
+const patientVoice = {
+  input: null,
+  patientId: null,
+  followsInterface: true,
+};
+const VOICE_TRANSCRIPT_READY = 'Voice transcript ready. Review and edit it, then press Send question.';
 
 // Doctor-fast actions: real questions for the existing MCP tools (the
 // canonical summary maps to get_patient_summary; the chips map to the lab,
@@ -1398,7 +1406,132 @@ function syncQuestionCounter() {
       errorNode.hidden = true;
     }
   }
-  submit.disabled = length === 0 || over;
+  submit.disabled = length === 0
+    || over
+    || Boolean(aiRequest.controller)
+    || Boolean(patientVoice.input && patientVoice.input.isBusy());
+}
+
+function setPatientVoiceComposerState(voiceState) {
+  const form = document.getElementById('ai-question-form');
+  const box = document.getElementById('ai-composer-box');
+  const actions = document.getElementById('ai-composer-actions');
+  const input = document.getElementById('ai-question');
+  const active = ['requesting', 'recording', 'processing', 'error'].includes(voiceState);
+  if (form) {
+    form.classList.toggle('is-voice-mode', active);
+    form.classList.toggle('ai-composer--voice', active);
+  }
+  if (box) box.classList.toggle('is-voice-active', active);
+  if (actions) actions.hidden = active;
+  if (input) {
+    input.hidden = active;
+    input.disabled = active || Boolean(aiRequest.controller);
+  }
+  if (active) {
+    const help = document.getElementById('ai-voice-help');
+    if (help) help.hidden = true;
+  }
+  if (!active) syncQuestionCounter();
+}
+
+function initPatientVoice(user) {
+  const buttonHost = document.getElementById('ai-voice-button');
+  const surfaceHost = document.getElementById('ai-voice-surface-host');
+  const languageSelect = document.getElementById('ai-voice-language');
+  const help = document.getElementById('ai-voice-help');
+  if (!buttonHost || !surfaceHost) return;
+
+  if (!auth.hasPermission(user, 'appointment:write')) {
+    buttonHost.hidden = true;
+    surfaceHost.hidden = true;
+    if (languageSelect) languageSelect.hidden = true;
+    return;
+  }
+
+  buttonHost.hidden = false;
+  surfaceHost.hidden = false;
+  if (languageSelect) languageSelect.hidden = false;
+  let voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
+  if (languageSelect) {
+    languageSelect.value = voiceLanguage;
+    languageSelect.addEventListener('change', () => {
+      const next = ['auto', 'en', 'bg'].includes(languageSelect.value)
+        ? languageSelect.value
+        : 'auto';
+      patientVoice.followsInterface = false;
+      voiceLanguage = next;
+      if (patientVoice.input) patientVoice.input.setLanguage(next);
+    });
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('medicore:languagechange', () => {
+      if (patientVoice.followsInterface) {
+        voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
+        if (languageSelect) languageSelect.value = voiceLanguage;
+        if (patientVoice.input) patientVoice.input.setLanguage(voiceLanguage);
+      }
+      if (help && !help.hidden) help.textContent = i18n.t(VOICE_TRANSCRIPT_READY);
+    });
+  }
+
+  patientVoice.input = createVoiceInput({
+    buttonHost,
+    surfaceHost,
+    idPrefix: 'patient-voice',
+    language: voiceLanguage,
+    transcribe: ({ blob, language, signal }) => transcribeViaJob({ blob, language, signal }),
+    onRecordingStart: () => {
+      patientVoice.patientId = state.patientId;
+      if (help) help.hidden = true;
+      setAiStatus('Recording');
+    },
+    onRecordingStop: () => {
+      setAiStatus('Transcribing voice message…');
+    },
+    onTranscriptionStart: () => {
+      setAiStatus('Transcribing voice message…');
+    },
+    onTranscriptionComplete: ({ text, language }) => {
+      if (patientVoice.patientId !== state.patientId) return;
+      const transcript = typeof text === 'string' ? text.trim() : '';
+      if (!transcript) return;
+      const input = document.getElementById('ai-question');
+      if (!input) return;
+      const existing = input.value.trim();
+      input.value = existing ? `${existing} ${transcript}` : transcript;
+      syncQuestionCounter();
+      if (help) {
+        help.textContent = i18n.t(VOICE_TRANSCRIPT_READY);
+        help.hidden = false;
+      }
+      setAiStatus(VOICE_TRANSCRIPT_READY);
+      if (typeof input.focus === 'function') input.focus();
+      if (typeof input.setSelectionRange === 'function') {
+        const end = input.value.length;
+        input.setSelectionRange(end, end);
+      }
+      if (language) input.setAttribute('lang', language);
+      else input.removeAttribute('lang');
+    },
+    onStateChange: (voiceState) => {
+      setPatientVoiceComposerState(voiceState);
+    },
+    onCancel: ({ phase }) => {
+      if (help) help.hidden = true;
+      setAiStatus(
+        phase === 'requesting' || phase === 'recording'
+          ? 'Recording cancelled.'
+          : 'Voice message discarded.',
+      );
+    },
+    onError: (error) => {
+      if (help) help.hidden = true;
+      if (error && typeof error.message === 'string' && error.message.trim()) {
+        setAiStatus(i18n.t(error.message));
+      }
+    },
+  });
 }
 
 function initAiPanel(user) {
@@ -1427,6 +1560,7 @@ function initAiPanel(user) {
     return;
   }
 
+  initPatientVoice(user);
   input.addEventListener('input', syncQuestionCounter);
   input.addEventListener('keydown', onComposerKeydown);
   const send = document.getElementById('ai-submit');
@@ -1458,6 +1592,8 @@ function onComposerKeydown(event) {
 function fillComposer(question) {
   const input = document.getElementById('ai-question');
   if (!input) return;
+  const help = document.getElementById('ai-voice-help');
+  if (help) help.hidden = true;
   input.value = i18n.t(question);
   syncQuestionCounter();
   if (typeof input.focus === 'function') input.focus();
@@ -1680,10 +1816,18 @@ async function askAssistant() {
   const cancel = document.getElementById('ai-stop');
   const question = input ? input.value.trim() : '';
 
+  if (patientVoice.input && patientVoice.input.isBusy()) {
+    setAiStatus('Finish or cancel the voice recording first.');
+    return;
+  }
   if (!question || question.length > QUESTION_MAX) {
     syncQuestionCounter();
     return;
   }
+
+  const help = document.getElementById('ai-voice-help');
+  if (help) help.hidden = true;
+  if (patientVoice.input) patientVoice.input.setDisabled(true);
 
   if (aiRequest.controller) aiRequest.controller.abort();
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -1755,6 +1899,7 @@ async function askAssistant() {
       if (cancel) cancel.hidden = true;
       if (submit) submit.hidden = false;
       if (input) input.disabled = false;
+      if (patientVoice.input) patientVoice.input.setDisabled(false);
       syncQuestionCounter();
     }
   }

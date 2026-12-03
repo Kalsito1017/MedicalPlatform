@@ -301,7 +301,7 @@ await check('dashboard patient cards localize birth and sex labels', async () =>
   i18n.applyLanguage(card);
   const text = textOf(card);
   assert(text.includes('Роден(а)'), `birth label not translated: ${text}`);
-  assert(text.includes('Женски'), `sex label not translated: ${text}`);
+  assert(text.includes('Жена'), `sex label not translated: ${text}`);
   assert(!text.includes('female'), `lowercase sex leaked: ${text}`);
   i18n.setLanguage('en');
   assert(textOf(card).includes('Born'), 'birth label not restored');

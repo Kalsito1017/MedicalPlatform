@@ -244,6 +244,17 @@ await check('patient.html: AI assistant panel is labelled and bounded', async ()
   assert(source.includes('id="ai-stop"'), 'missing stop control');
   assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
   assert(source.includes('ai-stop'), 'missing stop control style hook');
+  for (const marker of [
+    'id="ai-composer-box"',
+    'id="ai-composer-actions"',
+    'id="ai-voice-button"',
+    'id="ai-voice-language"',
+    'id="ai-voice-surface-host"',
+    'id="ai-voice-help"',
+    'assets/css/voice-input.css',
+  ]) {
+    assert(source.includes(marker), `patient AI composer missing ${marker}`);
+  }
   for (const removed of ['id="ai-question-hint"', 'id="ai-keyboard-hint"', 'id="ai-char-count"']) {
     assert(!source.includes(removed), `patient AI composer must not render ${removed}`);
   }
@@ -276,10 +287,17 @@ await check('AI and scheduler voice use authenticated async job polling and safe
   }
   const assistant = stripComments(await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8'));
   const scheduler = stripComments(await readFile(path.join(jsDir, 'appointments.js'), 'utf8'));
-  assert(assistant.includes("from './voice-job.js'"), 'AI Assistant must use the shared job client');
-  assert(scheduler.includes("from './voice-job.js'"), 'scheduler must use the shared job client');
-  assert(!assistant.includes("api.postForm('/voice/transcriptions'"), 'AI must not use the synchronous voice route');
-  assert(!scheduler.includes("api.postForm('/voice/transcriptions'"), 'scheduler must not use the synchronous voice route');
+  const patient = stripComments(await readFile(path.join(jsDir, 'patient.js'), 'utf8'));
+  for (const [name, source] of [
+    ['AI Assistant', assistant],
+    ['AI Patient', patient],
+    ['scheduler', scheduler],
+  ]) {
+    assert(source.includes("from './voice-job.js'"), `${name} must use the shared job client`);
+    assert(!source.includes("api.postForm('/voice/transcriptions'"), `${name} must not use the synchronous voice route`);
+  }
+  assert(patient.includes("from './voice-input.js"), 'AI Patient must reuse the voice-input component');
+  assert(!patient.includes('MediaRecorder'), 'AI Patient must not duplicate MediaRecorder logic');
   const voiceCss = await readFile(path.join(frontendRoot, 'assets', 'css', 'voice-input.css'), 'utf8');
   assert(voiceCss.includes('.voice-input__processing-timer'), 'processing elapsed timer styling missing');
 });
@@ -305,6 +323,7 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-composer-box"',
     'id="ai-composer-actions"',
     'id="ai-voice-button"',
+    'id="ai-voice-language"',
     'id="ai-voice-surface-host"',
     'id="ai-voice-preview"',
     'assets/css/voice-input.css',
@@ -321,6 +340,27 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(!source.includes('ai-history-card'), 'the old below-chat history card must be removed');
   assert(!source.includes('ai-card__disclaimer'), 'the AI card must not carry a disclaimer block');
   assert(!source.includes('ai-card__pill'), 'the AI card must not carry an informational-only pill');
+  assert(source.includes('class="ai-viewport-page"'), 'AI page must use the fixed viewport shell');
+  const transcriptIndex = source.indexOf('id="ai-response-region"');
+  const composerIndex = source.indexOf('id="ai-question-form"');
+  assert(transcriptIndex > 0 && composerIndex > transcriptIndex, 'composer must be a sibling after the transcript, not inside it');
+
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  const layoutStart = css.indexOf('/* ------------------------------------------------ AI viewport layout');
+  assert(layoutStart > 0, 'AI viewport layout block missing');
+  const layoutCss = css.slice(layoutStart);
+  for (const marker of [
+    'height: 100dvh',
+    'grid-template-rows: minmax(0, 1fr)',
+    '.ai-viewport-page .ai-chat--page',
+    'overflow-y: auto',
+    'scroll-padding-bottom',
+    '.ai-viewport-page .ai-composer',
+    'flex: 0 0 auto',
+    'env(safe-area-inset-bottom)',
+  ]) {
+    assert(layoutCss.includes(marker), `AI viewport layout missing ${marker}`);
+  }
 });
 
 await check('voice-input component is integrated and AI-independent', async () => {
@@ -676,17 +716,8 @@ for (const file of htmlFiles) {
 
   if (file !== 'index.html' && file !== '404.html' && !LEGAL_PAGES.has(file)) {
     await check(`${file}: shared chrome ids present`, () => {
-      // ai.html replaces the legacy topbar with a unified workspace sidebar.
-      // Its mobile navigation control is the sidebar drawer toggle, so it must
-      // expose that real control instead of the retired #nav-toggle button.
-      const expected = file === 'ai.html'
-        ? CHROME_IDS.filter((id) => id !== 'nav-toggle').concat('ai-history-toggle')
-        : CHROME_IDS;
-      for (const id of expected) {
+      for (const id of CHROME_IDS) {
         assert(source.includes(`id="${id}"`), `missing chrome element #${id}`);
-      }
-      if (file === 'ai.html') {
-        assert(!source.includes('id="nav-toggle"'), 'ai.html must not render a duplicate legacy nav toggle');
       }
     });
   }
@@ -1045,14 +1076,6 @@ await check('command-menu.js only advertises real keybindings', async () => {
 for (const file of SHELL_PAGES) {
   const source = await readFile(path.join(frontendRoot, file), 'utf8');
   await check(`${file}: app shell design structure present`, () => {
-    if (file === 'ai.html') {
-      assert(source.includes('class="ai-shell"'), 'missing AI workspace shell');
-      assert(source.includes('class="ai-sidebar"'), 'missing unified AI sidebar');
-      assert(source.includes('class="ai-main"'), 'missing AI main column');
-      assert(source.includes('class="brand__mark"'), 'missing brand mark');
-      assert(source.includes('MediCore'), 'missing product brand');
-      return;
-    }
     assert(source.includes('class="app-shell"'), 'missing app shell');
     assert(source.includes('class="sidebar"'), 'missing sidebar');
     assert(source.includes('class="topbar"'), 'missing topbar');

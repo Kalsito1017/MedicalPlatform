@@ -177,6 +177,28 @@ def test_matching_whisper_model_and_name_are_accepted(monkeypatch) -> None:
     assert settings.whisper_model_name == "large-v3-turbo-q5_0"
 
 
+def test_fast_speech_endpoint_is_optional_and_normalized(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+    monkeypatch.setenv("WHISPER_FAST_BASE_URL", "http://speech-fast:8080/")
+    monkeypatch.setenv("WHISPER_FAST_MODEL_NAME", "base-q5_1")
+    monkeypatch.setenv("VOICE_FAST_MAX_DURATION_SECONDS", "12")
+
+    settings = load_settings(env_file=None)
+    assert settings.whisper_fast_base_url == "http://speech-fast:8080"
+    assert settings.whisper_fast_model_name == "base-q5_1"
+    assert settings.voice_fast_max_duration_seconds == 12.0
+
+    monkeypatch.setenv("WHISPER_FAST_BASE_URL", "")
+    settings = load_settings(env_file=None)
+    assert settings.whisper_fast_base_url is None
+
+    monkeypatch.setenv("WHISPER_FAST_BASE_URL", "http://user:secret@speech-fast:8080")
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_settings(env_file=None)
+    assert "WHISPER_FAST_BASE_URL" in str(excinfo.value)
+
+
 def test_docs_enabled_follows_environment(monkeypatch) -> None:
     monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")

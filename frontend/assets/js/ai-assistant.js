@@ -5,20 +5,21 @@
 // patient_id = general lookup mode; the AI Patient tab sends patient_id for
 // the patient-scoped mode and is unchanged). `ai-threads.js` owns the
 // owner-scoped thread API and compact sidebar rows.
-// The page is a ChatGPT-style chat surface: one unified sidebar (MediCore
-// navigation + New chat + pinned/recent threads + server search), user
-// questions on the right, readable assistant answers with source chips and
-// record citations, and a bottom composer with send/stop and the 2,000-char
-// limit. Threads are persisted server-side per user; the browser never stores
-// clinical or conversation content. Every state is explicit: loading, inline
-// stop, 503 "AI assistant unavailable", 429 with retry countdown, generic
-// errors via api.describeApiError, and permission denial.
+// The page uses the standard MediCore app shell/topbar and a separate
+// conversation-history rail beside the AI card (threads, server search,
+// pinned/recent, load-more, delete/clear). User questions appear on the right,
+// assistant answers are readable Markdown with source chips and record
+// citations, and the composer has send/stop plus the 2,000-char limit. Threads
+// are persisted server-side per user; the browser never stores clinical or
+// conversation content. Every state is explicit: loading, inline stop, 503
+// "AI assistant unavailable", 429 with retry countdown, generic errors via
+// api.describeApiError, and permission denial.
 // Composer keys: Enter sends, Shift+Enter inserts a new line; IME composition
 // Enter is ignored. A submission is locked before its first await so a double
 // click/Enter cannot create two threads or send twice.
-// The sidebar is fixed/collapsible on desktop, a drawer on tablet/phone with a
-// backdrop, Escape, focus restoration, inert when closed and scroll lock.
-// Permission gating: the nav item, sidebar and composer render only for
+// Below 900px the history rail becomes a drawer with a backdrop, Escape, focus
+// restoration, inert when closed and scroll lock.
+// Permission gating: the nav item, history rail and composer render only for
 // accounts with patient:read; the backend re-checks every request server-side.
 // ---------------------------------------------------------------------------
 
@@ -31,10 +32,11 @@ import * as i18n from './i18n.js';
 import * as markdown from './markdown.js';
 import * as prefetch from './prefetch.js';
 import * as ui from './ui.js';
-import { createVoiceInput, formatDuration } from './voice-input.js';
+import { createVoiceInput, formatDuration } from './voice-input.js?v=20261203b';
 import { transcribeViaJob } from './voice-job.js';
 
 const QUESTION_MAX = 2000;
+const VOICE_LANGUAGES = new Set(['auto', 'en', 'bg']);
 
 // Plain-text shortcuts that fill the composer. Real queries, no automation.
 const SUGGESTED_QUESTIONS = [
@@ -60,6 +62,7 @@ const state = {
   sending: false,
   messages: [],
   threads: { pinned: [], recent: [] },
+  scrollPositions: new Map(),
   searchQuery: '',
   searchTimer: null,
   searchResults: null,
@@ -150,35 +153,16 @@ function renderVoiceMeta(preview) {
   preview.meta.hidden = items.length === 0;
 }
 
-function setVoicePreviewEditing(editing, { focus = false } = {}) {
-  const preview = aiVoice.preview;
+function voicePreviewWasEdited(preview) {
+  if (!preview) return false;
+  return preview.textarea.value.trim() !== String(preview.originalText || '').trim();
+}
+
+function updateVoicePreviewSendLabel(preview) {
   if (!preview) return;
-  const next = Boolean(editing);
-  preview.editing = next;
-  preview.textarea.readOnly = !next;
-  if (next) preview.textarea.removeAttribute('readonly');
-  else preview.textarea.setAttribute('readonly', '');
-  preview.textarea.hidden = !next;
-  preview.previewText.hidden = next;
-  preview.section.classList.toggle('is-editing', next);
-  const editKey = next ? 'Save changes' : 'Edit text';
-  preview.editLabel.textContent = i18n.t(editKey);
-  preview.edit.setAttribute('aria-label', i18n.t(editKey));
-  preview.editPencil.hidden = next;
-  preview.editCheck.hidden = !next;
-  if (next) {
-    if (focus) {
-      if (typeof preview.textarea.focus === 'function') preview.textarea.focus();
-      if (typeof preview.textarea.setSelectionRange === 'function') {
-        preview.textarea.setSelectionRange(0, preview.textarea.value.length);
-      }
-    }
-    return;
-  }
-  preview.previewText.textContent = preview.textarea.value;
-  if (preview.language) preview.previewText.setAttribute('lang', preview.language);
-  else preview.previewText.removeAttribute('lang');
-  if (focus && typeof preview.edit.focus === 'function') preview.edit.focus();
+  const key = voicePreviewWasEdited(preview) ? 'Send as text' : 'Send voice message';
+  preview.sendLabel.textContent = i18n.t(key);
+  preview.send.setAttribute('aria-label', i18n.t(key));
 }
 
 function clearVoicePreview({ focus = false } = {}) {
@@ -188,12 +172,10 @@ function clearVoicePreview({ focus = false } = {}) {
   preview.host.hidden = true;
   preview.textarea.value = '';
   preview.textarea.lang = '';
-  preview.previewText.textContent = '';
-  preview.previewText.lang = '';
   preview.language = '';
   preview.model = '';
   preview.durationSeconds = null;
-  setVoicePreviewEditing(false);
+  preview.originalText = '';
   renderVoiceMeta(preview);
   preview.error.textContent = '';
   preview.error.hidden = true;
@@ -211,12 +193,9 @@ function refreshVoicePreviewLanguage() {
   if (!preview) return;
   preview.eyebrow.textContent = i18n.t('Voice message');
   preview.title.textContent = i18n.t('Voice message ready');
-  const editKey = preview.editing ? 'Save changes' : 'Edit text';
-  preview.editLabel.textContent = i18n.t(editKey);
-  preview.edit.setAttribute('aria-label', i18n.t(editKey));
   preview.transcriptLabel.textContent = i18n.t('Transcript');
-  preview.previewText.setAttribute('aria-label', i18n.t('Transcript'));
-  preview.sendLabel.textContent = i18n.t('Send voice message');
+  preview.textarea.setAttribute('aria-label', i18n.t('Transcript'));
+  updateVoicePreviewSendLabel(preview);
   preview.discard.textContent = i18n.t('Cancel');
   renderVoiceMeta(preview);
   if (preview.errorSource) {
@@ -281,27 +260,21 @@ function showVoicePreview({ text, language = '', model = '', durationSeconds = 0
   const preview = ensureVoicePreview();
   if (!preview) return;
   preview.textarea.value = text;
-  preview.previewText.textContent = text;
+  preview.originalText = text.trim();
   preview.language = language;
   preview.model = model;
   preview.durationSeconds = Number.isFinite(Number(durationSeconds))
     ? Number(durationSeconds)
     : 0;
-  if (language) {
-    preview.textarea.setAttribute('lang', language);
-    preview.previewText.setAttribute('lang', language);
-  } else {
-    preview.textarea.removeAttribute('lang');
-    preview.previewText.removeAttribute('lang');
-  }
+  if (language) preview.textarea.setAttribute('lang', language);
+  else preview.textarea.removeAttribute('lang');
   preview.section.hidden = false;
   preview.host.hidden = false;
-  setVoicePreviewEditing(false);
   renderVoiceMeta(preview);
   setVoicePreviewError('');
   updateVoicePreviewCounter();
+  updateVoicePreviewSendLabel(preview);
   if (announce) setAiStatus(i18n.t('Voice message ready'));
-  if (typeof preview.previewText.focus === 'function') preview.previewText.focus();
 }
 
 function showFailedVoicePreview(question, audioMeta) {
@@ -312,6 +285,11 @@ function showFailedVoicePreview(question, audioMeta) {
     model: audioMeta && audioMeta.model ? String(audioMeta.model) : '',
     durationSeconds: audioMeta ? Number(audioMeta.durationSeconds) || 0 : 0,
   }, { announce: false });
+  // The normal preview is entered from the voice component's `preview` state.
+  // A stopped/failed send has already reset that component to idle, so put the
+  // composer back into voice mode explicitly instead of showing both the typed
+  // textarea and the voice preview.
+  setVoiceComposerState('preview');
 }
 
 function ensureVoicePreview() {
@@ -329,17 +307,9 @@ function ensureVoicePreview() {
     class: 'ai-voice-preview__transcript',
     rows: '3',
     spellcheck: 'true',
-    readOnly: true,
-    hidden: true,
-    'data-no-i18n': '',
-    'aria-describedby': `${countId} ${errorId}`,
-  });
-  const previewText = ui.el('p', {
-    id: `${transcriptId}-preview`,
-    class: 'ai-voice-preview__text',
-    tabindex: '0',
     'data-no-i18n': '',
     'aria-label': i18n.t('Transcript'),
+    'aria-describedby': `${countId} ${errorId}`,
   });
   const meta = ui.el('p', { class: 'ai-voice-preview__meta', hidden: true });
   const count = ui.el('p', { class: 'ai-voice-preview__count', id: countId, text: i18n.t('0 / 2000 characters') });
@@ -362,16 +332,6 @@ function ensureVoicePreview() {
     id: 'ai-voice-discard',
     text: i18n.t('Cancel'),
   });
-  const edit = ui.el('button', {
-    type: 'button',
-    class: 'ai-voice-preview__edit',
-    id: 'ai-voice-edit',
-  });
-  const editLabel = ui.el('span', { text: i18n.t('Edit text') });
-  const editPencil = ui.icon('pencil');
-  const editCheck = ui.icon('check');
-  editCheck.hidden = true;
-  edit.append(editPencil, editCheck, editLabel);
 
   const eyebrow = ui.el('p', { class: 'ai-voice-preview__eyebrow', text: i18n.t('Voice message') });
   const title = ui.el('h3', { class: 'ai-voice-preview__title', id: titleId, text: i18n.t('Voice message ready') });
@@ -388,10 +348,8 @@ function ensureVoicePreview() {
         title,
         meta,
       ),
-      edit,
     ),
     transcriptLabel,
-    previewText,
     textarea,
     error,
     ui.el('div', { class: 'ai-voice-preview__foot' }, count),
@@ -401,15 +359,11 @@ function ensureVoicePreview() {
   textarea.addEventListener('input', () => {
     setVoicePreviewError('');
     updateVoicePreviewCounter();
+    updateVoicePreviewSendLabel(aiVoice.preview);
   });
   textarea.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       if (event.preventDefault) event.preventDefault();
-      const current = aiVoice.preview;
-      if (current && current.editing) {
-        setVoicePreviewEditing(false, { focus: true });
-        return;
-      }
       discardAiVoice();
       return;
     }
@@ -417,11 +371,6 @@ function ensureVoicePreview() {
       if (event.preventDefault) event.preventDefault();
       submitVoiceMessage();
     }
-  });
-  edit.addEventListener('click', () => {
-    const current = aiVoice.preview;
-    if (!current) return;
-    setVoicePreviewEditing(!current.editing, { focus: true });
   });
   discard.addEventListener('click', () => discardAiVoice());
   send.addEventListener('click', () => submitVoiceMessage());
@@ -431,24 +380,19 @@ function ensureVoicePreview() {
     host,
     section,
     textarea,
-    previewText,
     meta,
     count,
     error,
     send,
     sendLabel,
     discard,
-    edit,
-    editLabel,
-    editPencil,
-    editCheck,
     eyebrow,
     title,
     transcriptLabel,
-    editing: false,
     language: '',
     model: '',
     durationSeconds: null,
+    originalText: '',
   };
   return aiVoice.preview;
 }
@@ -456,14 +400,18 @@ function ensureVoicePreview() {
 function resetAiVoice() {
   clearVoicePreview();
   if (aiVoice.input) aiVoice.input.reset();
+  setVoiceComposerState('idle');
 }
 
 function discardAiVoice({ focus = true } = {}) {
   clearVoicePreview();
   if (aiVoice.input && aiVoice.input.isActive()) {
     aiVoice.input.cancel({ focus });
-  } else if (focus) {
-    focusComposerInput();
+  } else {
+    // A failed voice preview can be open while the voice component is already
+    // idle; restore the ordinary text composer explicitly.
+    setVoiceComposerState('idle');
+    if (focus) focusComposerInput();
   }
 }
 
@@ -493,7 +441,9 @@ async function submitVoiceMessage() {
     return;
   }
 
-  const audioMeta = {
+  const edited = voicePreviewWasEdited(preview);
+  const source = edited ? 'typed' : 'voice';
+  const audioMeta = edited ? null : {
     language: preview.language,
     model: preview.model,
     durationSeconds: preview.durationSeconds,
@@ -503,8 +453,9 @@ async function submitVoiceMessage() {
   updateAiVoiceControls();
   clearVoicePreview();
   if (aiVoice.input) aiVoice.input.reset();
+  setVoiceComposerState('idle');
   try {
-    await askAssistant(text, { source: 'voice', audioMeta });
+    await askAssistant(text, { source, audioMeta, preserveDraft: edited });
   } finally {
     aiVoice.sending = false;
     updateAiVoiceControls();
@@ -520,25 +471,51 @@ function initAiVoice(canVoice) {
   const buttonHost = document.getElementById('ai-voice-button');
   const surfaceHost = document.getElementById('ai-voice-surface-host');
   const previewHost = document.getElementById('ai-voice-preview');
+  const languageSelect = document.getElementById('ai-voice-language');
   if (!buttonHost || !surfaceHost || !previewHost) return;
   if (!canVoice) {
     buttonHost.hidden = true;
     surfaceHost.hidden = true;
     previewHost.hidden = true;
+    if (languageSelect) languageSelect.hidden = true;
     return;
   }
   buttonHost.hidden = false;
   surfaceHost.hidden = false;
   previewHost.hidden = true;
   ensureVoicePreview();
+
+  // The interface language is the default spoken language, so selecting EN
+  // sends language=en instead of paying for Whisper auto-detection. Users who
+  // speak the other language can choose it explicitly; Auto remains available.
+  let followsInterface = true;
+  let voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
+  if (languageSelect) {
+    languageSelect.hidden = false;
+    languageSelect.value = voiceLanguage;
+    languageSelect.addEventListener('change', () => {
+      const next = VOICE_LANGUAGES.has(languageSelect.value) ? languageSelect.value : 'auto';
+      followsInterface = false;
+      voiceLanguage = next;
+      if (aiVoice.input) aiVoice.input.setLanguage(next);
+    });
+  }
+
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('medicore:languagechange', refreshVoicePreviewLanguage);
+    document.addEventListener('medicore:languagechange', () => {
+      if (!followsInterface) return;
+      voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
+      if (languageSelect) languageSelect.value = voiceLanguage;
+      if (aiVoice.input) aiVoice.input.setLanguage(voiceLanguage);
+    });
   }
+
   aiVoice.input = createVoiceInput({
     buttonHost,
     surfaceHost,
     idPrefix: 'ai-voice',
-    language: 'auto',
+    language: voiceLanguage,
     transcribe: ({ blob, language, signal }) => transcribeViaJob({ blob, language, signal }),
     onRecordingStart: () => {
       aiVoice.threadId = state.selectedThreadId;
@@ -799,24 +776,11 @@ function renderUserMessage(container, message) {
 }
 
 function emptyStateNode() {
-  return ui.el('section', {
-    class: 'ai-empty',
-    id: 'ai-empty-state',
-    'aria-labelledby': 'ai-empty-heading',
-  },
-    ui.el('p', { class: 'ai-empty__eyebrow', text: i18n.t('AI Assistant') }),
-    ui.el('h2', { id: 'ai-empty-heading', text: i18n.t('How can MediCore help today?') }),
-    ui.el('p', {
-      class: 'ai-empty__text',
-      id: 'ai-empty-note',
-      text: i18n.t('Ask questions about authorized patient records, laboratory results, prescriptions and clinical workflows.'),
-    }),
-    ui.el('div', { class: 'ai-suggestions', id: 'ai-suggestions', 'aria-label': i18n.t('Suggested questions') }),
-    ui.el('p', {
-      class: 'ai-empty__notice',
-      text: i18n.t('Answers are informational and built only from records your account may read. Review every answer before clinical use.'),
-    }),
-  );
+  return ui.el('p', {
+    class: 'text-muted',
+    id: 'ai-empty-note',
+    text: i18n.t('No question asked yet. Ask a general question, or open a patient record for patient-specific questions.'),
+  });
 }
 
 function showEmptyState() {
@@ -825,6 +789,7 @@ function showEmptyState() {
   ui.clear(region);
   region.append(emptyStateNode());
   state.messages = [];
+  setSuggestionsVisible(true);
   renderSuggestedQuestions();
   setAiContext();
   scrollToBottom();
@@ -836,27 +801,52 @@ function setAiContext() {
   label.textContent = i18n.t('General lookup');
 }
 
-function scrollToBottom() {
-  const scroll = document.getElementById('ai-chat-scroll');
-  if (!scroll) return;
-  scroll.scrollTop = scroll.scrollHeight;
+function setSuggestionsVisible(visible) {
+  const suggestions = document.getElementById('ai-suggestions');
+  if (suggestions) suggestions.hidden = !visible;
 }
 
-function renderThreadMessages() {
-  const region = document.getElementById('ai-response-region');
+function chatScrollRegion() {
+  return document.getElementById('ai-response-region');
+}
+
+function scrollToBottom() {
+  const region = chatScrollRegion();
+  if (region) region.scrollTop = region.scrollHeight;
+}
+
+function rememberScrollPosition() {
+  const region = chatScrollRegion();
+  if (region && state.selectedThreadId) {
+    state.scrollPositions.set(state.selectedThreadId, region.scrollTop);
+  }
+}
+
+function renderThreadMessages({ preserveScroll = false, restoreScrollTop = null } = {}) {
+  const region = chatScrollRegion();
   if (!region) return;
+  const previous = preserveScroll ? region.scrollTop : 0;
   ui.clear(region);
   if (!Array.isArray(state.messages) || state.messages.length === 0) {
     region.append(emptyStateNode());
+    setSuggestionsVisible(true);
     renderSuggestedQuestions();
     setAiContext();
+    region.scrollTop = 0;
     return;
   }
+  setSuggestionsVisible(false);
   for (const message of state.messages) {
     if (message.role === 'user') renderUserMessage(region, message);
     else renderAssistantMessage(region, message);
   }
-  scrollToBottom();
+  if (typeof restoreScrollTop === 'number') {
+    region.scrollTop = restoreScrollTop;
+  } else if (preserveScroll) {
+    region.scrollTop = previous;
+  } else {
+    scrollToBottom();
+  }
 }
 
 function renderPendingTurn(container) {
@@ -936,13 +926,23 @@ function drawerBreakpointMatches() {
   }
 }
 
+function setBackgroundInert(active) {
+  for (const selector of ['.ai-page-card', '.page-header', '.topbar', '.sidebar']) {
+    const node = document.querySelector(selector);
+    if (!node) continue;
+    if (active) node.setAttribute('inert', '');
+    else node.removeAttribute('inert');
+  }
+}
+
 function setDrawerOpen(open, { focus = true } = {}) {
   const sidebar = document.getElementById('ai-history');
   const toggle = document.getElementById('ai-history-toggle');
   const backdrop = document.getElementById('ai-rail-backdrop');
   const close = document.getElementById('ai-history-close');
-  const main = document.getElementById('main');
+  const workspace = document.getElementById('ai-workspace');
   state.drawerOpen = Boolean(open);
+  if (workspace) workspace.classList.toggle('is-rail-open', state.drawerOpen);
   if (sidebar) {
     sidebar.classList.toggle('is-open', state.drawerOpen);
     // On tablets/phones the closed sidebar is off-canvas; keep it out of the
@@ -952,16 +952,16 @@ function setDrawerOpen(open, { focus = true } = {}) {
       if (state.drawerOpen) {
         sidebar.removeAttribute('inert');
         sidebar.setAttribute('aria-hidden', 'false');
-        if (main) main.setAttribute('inert', '');
+        setBackgroundInert(true);
       } else {
         sidebar.setAttribute('inert', '');
         sidebar.setAttribute('aria-hidden', 'true');
-        if (main) main.removeAttribute('inert');
+        setBackgroundInert(false);
       }
     } else {
       sidebar.removeAttribute('inert');
       sidebar.removeAttribute('aria-hidden');
-      if (main) main.removeAttribute('inert');
+      setBackgroundInert(false);
     }
   }
   if (toggle) toggle.setAttribute('aria-expanded', state.drawerOpen ? 'true' : 'false');
@@ -974,9 +974,7 @@ function setDrawerOpen(open, { focus = true } = {}) {
 
 function syncDrawerMode() {
   if (drawerBreakpointMatches()) {
-    // The desktop collapse state would hide the drawer's own contents; phones
-    // and tablets always use the full drawer. Do not steal focus on resize.
-    setSidebarCollapsed(false);
+    // Do not steal focus on resize.
     setDrawerOpen(state.drawerOpen, { focus: false });
     return;
   }
@@ -986,6 +984,8 @@ function syncDrawerMode() {
   if (state.drawerOpen) {
     state.drawerOpen = false;
     if (sidebar) sidebar.classList.remove('is-open');
+    const workspace = document.getElementById('ai-workspace');
+    if (workspace) workspace.classList.remove('is-rail-open');
     const backdrop = document.getElementById('ai-rail-backdrop');
     if (backdrop) backdrop.hidden = true;
     const toggle = document.getElementById('ai-history-toggle');
@@ -996,8 +996,7 @@ function syncDrawerMode() {
     sidebar.removeAttribute('inert');
     sidebar.removeAttribute('aria-hidden');
   }
-  const main = document.getElementById('main');
-  if (main) main.removeAttribute('inert');
+  setBackgroundInert(false);
 }
 
 function closeDrawer({ restoreFocus = true } = {}) {
@@ -1006,17 +1005,6 @@ function closeDrawer({ restoreFocus = true } = {}) {
   if (restoreFocus) {
     const toggle = document.getElementById('ai-history-toggle');
     if (toggle && typeof toggle.focus === 'function') toggle.focus();
-  }
-}
-
-function setSidebarCollapsed(collapsed) {
-  const shell = document.getElementById('ai-workspace');
-  const button = document.getElementById('ai-sidebar-collapse');
-  if (!shell) return;
-  shell.classList.toggle('is-sidebar-collapsed', collapsed);
-  if (button) {
-    button.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    button.setAttribute('aria-label', collapsed ? i18n.t('Expand sidebar') : i18n.t('Collapse sidebar'));
   }
 }
 
@@ -1155,6 +1143,7 @@ async function selectThread(thread) {
     closeDrawer();
     return;
   }
+  rememberScrollPosition();
   state.generation += 1;
   state.selectedThreadId = threadId;
   state.selectedThread = thread;
@@ -1171,12 +1160,17 @@ async function selectThread(thread) {
     ));
   }
   setAiContext();
+  setSuggestionsVisible(false);
   renderThreadLists();
   try {
     const page = await aiThreads.fetchThreadMessages(threadId, { limit: 100 });
     if (state.selectedThreadId !== threadId) return;
     state.messages = Array.isArray(page.items) ? page.items : [];
-    renderThreadMessages();
+    renderThreadMessages({
+      restoreScrollTop: state.scrollPositions.has(threadId)
+        ? state.scrollPositions.get(threadId)
+        : null,
+    });
     const input = document.getElementById('ai-question');
     if (input && typeof input.focus === 'function') input.focus();
   } catch (error) {
@@ -1192,6 +1186,7 @@ async function selectThread(thread) {
 
 function newChat() {
   if (state.denied) return;
+  rememberScrollPosition();
   resetAiVoice();
   state.generation += 1;
   state.selectedThreadId = null;
@@ -1229,6 +1224,7 @@ async function deleteThread(thread) {
   try {
     await aiThreads.deleteThread(thread.id);
     if (state.selectedThreadId === String(thread.id)) newChat();
+    state.scrollPositions.delete(String(thread.id));
     await refreshThreads();
     setHistoryStatus(i18n.t('Conversation deleted.'));
   } catch (error) {
@@ -1254,6 +1250,7 @@ async function clearHistory() {
     const search = document.getElementById('ai-history-search');
     if (search) search.value = '';
     newChat();
+    state.scrollPositions.clear();
     renderThreadLists();
     setHistoryStatus(i18n.t('Your question history was cleared.'));
     setAiStatus(i18n.t('Your question history was cleared.'));
@@ -1263,13 +1260,17 @@ async function clearHistory() {
   }
 }
 
-async function askAssistant(questionOverride = null, { source = 'text', audioMeta = null } = {}) {
+async function askAssistant(
+  questionOverride = null,
+  { source = 'text', audioMeta = null, preserveDraft = false } = {},
+) {
   if (state.sending) return;
   const input = document.getElementById('ai-question');
   const region = document.getElementById('ai-response-region');
   const typed = input ? input.value : '';
   const question = (typeof questionOverride === 'string' ? questionOverride : typed).trim();
   const fromVoice = source === 'voice';
+  const keepDraft = fromVoice || preserveDraft;
 
   if (!fromVoice && aiVoiceActive()) {
     setAiStatus(i18n.t('Finish or cancel the voice message first.'));
@@ -1281,7 +1282,7 @@ async function askAssistant(questionOverride = null, { source = 'text', audioMet
   }
 
   // A typed resend after a failed voice send dismisses the preserved preview.
-  if (!fromVoice) clearVoicePreview();
+  if (!keepDraft) clearVoicePreview();
 
   // Lock before the first await: a fast double Enter / double click must not
   // create two threads or send the question twice.
@@ -1335,8 +1336,8 @@ async function askAssistant(questionOverride = null, { source = 'text', audioMet
   aiRequest.last = { question, source, audioMeta };
   setSending(true);
   setAiStatus(i18n.t('Consulting the assistant…'));
-  if (input && !fromVoice) input.value = '';
-  if (!fromVoice) syncQuestionCounter();
+  if (input && !keepDraft) input.value = '';
+  if (!keepDraft) syncQuestionCounter();
 
   try {
     const payload = await api.post(
@@ -1397,7 +1398,7 @@ async function askAssistant(questionOverride = null, { source = 'text', audioMet
         if (state.generation !== generation || state.selectedThreadId !== threadId) return;
         showFailedVoicePreview(question, audioMeta);
       }, 0);
-    } else if (input) {
+    } else if (input && !preserveDraft) {
       // Keep the typed question available for a retry after stop or failure.
       input.value = question;
       syncQuestionCounter();
@@ -1446,8 +1447,6 @@ function showAiDeniedState() {
   if (sidebar) sidebar.hidden = true;
   const toggle = document.getElementById('ai-history-toggle');
   if (toggle) toggle.hidden = true;
-  const topNew = document.getElementById('ai-new-chat-top');
-  if (topNew) topNew.hidden = true;
   const workspace = document.getElementById('ai-workspace');
   if (workspace) workspace.classList.add('ai-workspace--no-rail');
   const region = document.getElementById('ai-response-region');
@@ -1481,15 +1480,10 @@ function initAiPage(user) {
     return;
   }
 
-  document.getElementById('ai-sidebar-collapse')?.addEventListener('click', () => {
-    const shell = document.getElementById('ai-workspace');
-    setSidebarCollapsed(!shell?.classList.contains('is-sidebar-collapsed'));
-  });
   document.getElementById('ai-history-toggle')?.addEventListener('click', () => setDrawerOpen(true));
   document.getElementById('ai-history-close')?.addEventListener('click', () => closeDrawer());
   document.getElementById('ai-rail-backdrop')?.addEventListener('click', () => closeDrawer());
   document.getElementById('ai-new-conversation')?.addEventListener('click', newChat);
-  document.getElementById('ai-new-chat-top')?.addEventListener('click', newChat);
   document.getElementById('ai-history-clear')?.addEventListener('click', () => {
     void clearHistory();
   });
@@ -1519,7 +1513,10 @@ function initAiPage(user) {
 
   input.addEventListener('input', () => {
     syncQuestionCounter();
-    });
+    // Once the doctor starts a draft, the suggestion strip is no longer useful
+    // and would steal height from the transcript/composer on short screens.
+    setSuggestionsVisible(!state.messages.length && !input.value.trim());
+  });
   input.addEventListener('keydown', onComposerKeydown);
   document.getElementById('ai-submit')?.addEventListener('click', () => {
     void askAssistant();
@@ -1551,7 +1548,6 @@ function initAiPage(user) {
   showEmptyState();
   renderThreadLists();
   loadThreads();
-  setSidebarCollapsed(false);
   setDrawerOpen(false);
   setAiContext();
   syncQuestionCounter();
@@ -1562,7 +1558,7 @@ function initAiPage(user) {
       return;
     }
     if (!state.selectedThreadId) showEmptyState();
-    else if (!state.sending) renderThreadMessages();
+    else if (!state.sending) renderThreadMessages({ preserveScroll: true });
     renderThreadLists();
     setAiContext();
   });

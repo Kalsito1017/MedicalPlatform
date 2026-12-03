@@ -3346,10 +3346,38 @@ a.patient-card:hover {
   outline-offset: 1px;
 }
 
-.ai-rail__note {
-  margin: 0 var(--space-3) var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
+.ai-rail__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.ai-rail .ai-thread-section {
+  margin-bottom: var(--space-2);
+}
+
+.ai-rail .ai-thread-list {
+  gap: 1px;
+}
+
+.ai-rail .ai-thread-empty {
+  padding: var(--space-2) var(--space-3);
+}
+
+.ai-workspace .ai-composer__box {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ai-workspace .ai-composer__actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.ai-page-card .ai-empty {
+  min-height: 16rem;
+  padding: var(--space-5) var(--space-4);
 }
 
 .ai-history--rail {
@@ -3507,7 +3535,7 @@ a.patient-card:hover {
   margin-left: auto;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 959px) {
   .ai-workspace {
     display: block;
     max-width: none;
@@ -3612,6 +3640,16 @@ a.patient-card:hover {
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
+.ai-panel .ai-composer__box {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ai-panel .ai-composer__actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
 .ai-composer__box:focus-within {
   border-color: var(--color-focus);
   box-shadow: 0 0 0 3px var(--color-primary-soft);
@@ -3696,7 +3734,7 @@ a.patient-card:hover {
   gap: 0.65rem;
   width: 100%;
   padding: 0.85rem 0.95rem 0.75rem;
-  color: #e7eefc;
+  color: var(--color-text);
 }
 
 .ai-voice-preview__head {
@@ -3731,7 +3769,7 @@ a.patient-card:hover {
 
 .ai-voice-preview__eyebrow {
   margin: 0 0 2px;
-  color: #67e8f9;
+  color: var(--color-cyan);
   font-size: var(--text-xs);
   font-weight: 750;
   letter-spacing: 0.08em;
@@ -3740,7 +3778,7 @@ a.patient-card:hover {
 
 .ai-voice-preview__title {
   margin: 0;
-  color: #f8fbff;
+  color: var(--color-text);
   font-size: var(--text-base);
   line-height: 1.25;
 }
@@ -3751,92 +3789,100 @@ a.patient-card:hover {
   align-items: center;
   gap: 0.35rem;
   margin: 0.25rem 0 0;
-  color: #a8c3dc;
+  color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .ai-voice-preview__meta-label {
-  color: #7dd3fc;
+  color: var(--color-cyan);
   font-weight: 650;
 }
 
 .ai-voice-preview__meta-sep {
-  color: #5e7690;
+  color: var(--color-text-muted);
 }
 
-.ai-voice-preview__text {
-  margin: 0;
-  min-height: 3.2rem;
-  padding: 0.15rem 0.05rem;
+/* The integrated voice surface keeps its dark recording/preview stage even in
+   the light theme, so the preview uses light text there. When the host shows a
+   preview without the dark stage, the token-based rules above remain readable. */
+.ai-composer__box.is-voice-active .ai-voice-preview {
+  color: #e7eefc;
+}
+.ai-composer__box.is-voice-active .ai-voice-preview__title {
   color: #f8fbff;
-  font-size: var(--text-sm);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  cursor: text;
 }
-
-.ai-voice-preview__text:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: 2px solid #67e8f9;
-  outline-offset: 3px;
+.ai-composer__box.is-voice-active .ai-voice-preview__meta {
+  color: #a8c3dc;
 }
-
-.ai-voice-preview__edit {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 0.35rem;
-  min-height: 2.25rem;
-  margin-left: auto;
-  padding: 0 0.65rem;
-  border: 1px solid rgba(148, 197, 235, 0.28);
-  border-radius: 999px;
+.ai-composer__box.is-voice-active .ai-voice-preview__meta-label,
+.ai-composer__box.is-voice-active .ai-voice-preview__eyebrow {
+  color: #7dd3fc;
+}
+.ai-composer__box.is-voice-active .ai-voice-preview__meta-sep,
+.ai-composer__box.is-voice-active .ai-voice-preview__count {
+  color: #a8c3dc;
+}
+.ai-composer__box.is-voice-active .ai-voice-preview__discard {
+  border-color: rgba(148, 197, 235, 0.28);
   background: rgba(7, 20, 38, 0.35);
   color: #b8cbe0;
-  font: inherit;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  cursor: pointer;
 }
-
-.ai-voice-preview__edit:hover {
+.ai-composer__box.is-voice-active .ai-voice-preview__discard:hover {
   border-color: rgba(103, 232, 249, 0.5);
   color: #f1f9ff;
 }
-
-.ai-voice-preview__edit:focus-visible,
-.ai-voice-preview__send:focus-visible,
-.ai-voice-preview__discard:focus-visible {
-  outline: 2px solid #67e8f9;
-  outline-offset: 3px;
+.ai-composer__box.is-voice-active .ai-voice-preview__transcript {
+  border-color: transparent;
+  background: transparent;
+  color: #f8fbff;
+}
+.ai-composer__box.is-voice-active .ai-voice-preview__transcript:hover,
+.ai-composer__box.is-voice-active .ai-voice-preview__transcript:focus-visible {
+  border-color: rgba(148, 197, 235, 0.28);
+  background: rgba(3, 12, 27, 0.38);
+}
+.ai-composer__box.is-voice-active .ai-voice-preview__transcript:focus-visible {
+  border-color: rgba(103, 232, 249, 0.75);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14);
+}
+.ai-composer__box.is-voice-active .ai-voice-preview__error,
+.ai-composer__box.is-voice-active .ai-voice-preview__count--over {
+  color: #fca5a5;
 }
 
-.ai-voice-preview__edit .icon {
-  width: 0.85rem;
-  height: 0.85rem;
+.ai-voice-preview__send:focus-visible,
+.ai-voice-preview__discard:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
 }
 
 .ai-composer__box .ai-voice-preview__transcript {
   width: 100%;
-  min-height: 5.25rem;
+  min-height: 3.2rem;
   margin: 0;
-  padding: 0.7rem 0.8rem;
-  border: 1px solid rgba(148, 197, 235, 0.28);
+  padding: 0.15rem 0.05rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: rgba(3, 12, 27, 0.68);
-  color: #f8fbff;
+  background: transparent;
+  color: var(--color-text);
   font: inherit;
   font-size: var(--text-sm);
   line-height: 1.55;
   resize: vertical;
+  cursor: text;
+}
+
+.ai-composer__box .ai-voice-preview__transcript:hover {
+  border-color: var(--color-border-subtle);
+  background: var(--color-canvas-alt);
 }
 
 .ai-composer__box .ai-voice-preview__transcript:focus-visible {
-  border-color: rgba(103, 232, 249, 0.75);
+  border-color: var(--color-focus);
+  background: var(--color-canvas-alt);
   outline: none;
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14);
+  box-shadow: var(--focus-ring);
 }
 
 .ai-composer__box .ai-voice-preview__transcript[aria-invalid='true'] {
@@ -3853,19 +3899,19 @@ a.patient-card:hover {
 
 .ai-voice-preview__count {
   margin: 0;
-  color: #a8c3dc;
+  color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .ai-voice-preview__count--over {
-  color: #fca5a5;
+  color: var(--color-danger-text);
   font-weight: 700;
 }
 
 .ai-voice-preview__error {
   margin: 0;
-  color: #fca5a5;
+  color: var(--color-danger-text);
   font-size: var(--text-sm);
 }
 
@@ -3894,14 +3940,14 @@ a.patient-card:hover {
 }
 
 .ai-voice-preview__discard {
-  border: 1px solid rgba(148, 197, 235, 0.28);
-  background: rgba(7, 20, 38, 0.35);
-  color: #b8cbe0;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-canvas-alt);
+  color: var(--color-text-muted);
 }
 
 .ai-voice-preview__discard:hover {
-  border-color: rgba(103, 232, 249, 0.5);
-  color: #f1f9ff;
+  border-color: var(--color-primary-soft-border);
+  color: var(--color-text);
 }
 
 .ai-voice-preview__send {
@@ -3965,10 +4011,6 @@ a.patient-card:hover {
 
   .ai-voice-preview {
     padding: 0.75rem 0.7rem 0.65rem;
-  }
-
-  .ai-voice-preview__edit {
-    margin-left: 0;
   }
 
   .ai-voice-preview__head {
@@ -5754,7 +5796,7 @@ h2,
   overscroll-behavior: auto;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 959px) {
   .ai-page-card .ai-chat--page {
     overflow-y: auto;
   }
@@ -10863,6 +10905,7 @@ html[lang='bg'] .legal-translation-note {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-2);
   border: 1px solid var(--color-border-strong);
@@ -10896,6 +10939,7 @@ html[lang='bg'] .legal-translation-note {
 }
 
 .ai-workspace-page .ai-composer__actions {
+  flex-wrap: nowrap;
   justify-content: flex-end;
 }
 
@@ -10903,6 +10947,24 @@ html[lang='bg'] .legal-translation-note {
   width: 2.65rem;
   height: 2.65rem;
   border-radius: 50%;
+}
+
+.ai-voice-language {
+  min-height: 2.4rem;
+  max-width: 7.5rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-canvas-alt);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.ai-voice-language:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .ai-workspace-page .voice-input__surface-host,
@@ -11058,6 +11120,227 @@ body.ai-drawer-open {
   .ai-sidebar,
   .ai-chat-scroll {
     transition: none;
+    scroll-behavior: auto;
+  }
+}
+
+/* ------------------------------------------------ AI viewport layout (2026-12-03)
+   The AI workspace fills the viewport. The transcript is the only vertical
+   scroller in the main column; the composer is its flex sibling, never inside
+   the scroll container and never position: fixed. */
+.ai-viewport-page {
+  --ai-chat-max-width: 840px;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.ai-viewport-page .app-shell {
+  height: 100dvh;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.ai-viewport-page .app-column {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ai-viewport-page .topbar {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-top: max(var(--space-2), env(safe-area-inset-top));
+  padding-bottom: var(--space-2);
+}
+
+.ai-viewport-page .topbar .user-area {
+  flex-wrap: nowrap;
+}
+
+.ai-viewport-page #main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: var(--space-5);
+  padding-bottom: var(--space-4);
+}
+
+.ai-viewport-page .page-header {
+  flex: 0 0 auto;
+  margin-bottom: var(--space-4);
+}
+
+.ai-viewport-page #page-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ai-viewport-page .ai-workspace {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+  align-items: stretch;
+}
+
+.ai-viewport-page .ai-rail {
+  height: 100%;
+  max-height: none;
+}
+
+.ai-viewport-page .ai-rail__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ai-viewport-page .ai-page-card {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ai-viewport-page .ai-card__header,
+.ai-viewport-page .ai-card__subtitle,
+.ai-viewport-page .ai-suggestions {
+  flex: 0 0 auto;
+}
+
+.ai-viewport-page .ai-suggestions {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.ai-viewport-page .ai-suggestions > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ai-viewport-page .ai-chat--page {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4)
+    max(var(--space-4), calc((100% - var(--ai-chat-max-width)) / 2))
+    var(--space-6);
+  scroll-padding-bottom: var(--space-6);
+}
+
+.ai-viewport-page .ai-composer {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: calc(var(--ai-chat-max-width) + 2 * var(--space-5));
+  margin: 0 auto;
+  padding-top: var(--space-2);
+  padding-bottom: max(var(--space-3), env(safe-area-inset-bottom));
+}
+
+.ai-viewport-page .ai-composer__box textarea {
+  max-height: 12rem;
+  field-sizing: content;
+  overflow-y: auto;
+}
+
+.ai-viewport-page .ai-composer .field {
+  margin-bottom: 0;
+}
+
+@media (min-width: 960px) {
+  .ai-viewport-page .app-shell {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .ai-viewport-page .sidebar {
+    height: 100dvh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 959px) {
+  .ai-viewport-page .sidebar {
+    position: relative;
+    z-index: 50;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    padding-top: max(var(--space-3), env(safe-area-inset-top));
+  }
+
+  .ai-viewport-page .sidebar__foot {
+    display: none;
+  }
+
+  .ai-viewport-page .site-nav.is-open {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    z-index: 60;
+    max-height: min(60dvh, 28rem);
+    overflow-y: auto;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border-subtle);
+    box-shadow: var(--shadow-3);
+  }
+
+  .ai-viewport-page .topbar {
+    gap: var(--space-1);
+    padding-left: max(var(--space-3), env(safe-area-inset-left));
+    padding-right: max(var(--space-3), env(safe-area-inset-right));
+  }
+
+  .ai-viewport-page .topbar .command-trigger {
+    display: none;
+  }
+
+  .ai-viewport-page .topbar .user-area {
+    gap: var(--space-1);
+  }
+
+  .ai-viewport-page .topbar .user-area > .btn {
+    width: 2.5rem;
+    min-width: 2.5rem;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .ai-viewport-page .topbar .user-chip__text {
+    display: none;
+  }
+
+  .ai-viewport-page .ai-workspace {
+    display: block;
+    max-width: none;
+  }
+
+  .ai-viewport-page .ai-page-card {
+    height: 100%;
+  }
+
+  .ai-viewport-page .ai-chat--page {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  .ai-viewport-page .ai-composer {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-viewport-page .ai-chat--page {
     scroll-behavior: auto;
   }
 }

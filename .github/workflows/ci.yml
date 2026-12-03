@@ -104,7 +104,7 @@ jobs:
         run: node frontend/tests/voice-input.test.mjs
 
   speech:
-    name: speech (Dockerfile + base model smoke)
+    name: speech (Dockerfile + fast model smoke)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -113,10 +113,10 @@ jobs:
       - name: Validate the speech Dockerfile
         run: docker build --check -f speech/Dockerfile .
 
-      # Build the cheapest supported model to exercise the case map, checksum
-      # verification, whisper.cpp compilation, and the runtime entrypoint.
-      - name: Build the speech image with the base model
-        run: docker build -f speech/Dockerfile --build-arg WHISPER_MODEL=base -t medicore-speech-ci .
+      # Build the small base-q5_1 model used by the fast English path to exercise
+      # the case map, checksum verification, whisper.cpp compilation and entrypoint.
+      - name: Build the speech image with the fast model
+        run: docker build -f speech/Dockerfile --build-arg WHISPER_MODEL=base-q5_1 -t medicore-speech-ci .
 
       - name: Start the speech service and wait for health
         run: |

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>AI Assistant — MediCore Clinical Platform</title>
-  <meta name="description" content="Private multi-turn AI workspace for authorized patient-record questions.">
+  <meta name="description" content="Private AI assistant for authorized patient-record questions.">
   <meta name="theme-color" content="#06101e">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg">
@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <script src="assets/js/theme-init.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css">
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261203b">
   <link rel="stylesheet" href="assets/css/voice-input.css">
   <link rel="modulepreload" href="assets/js/ui.js">
   <link rel="modulepreload" href="assets/js/api.js">
@@ -28,123 +28,137 @@
     window.__APP_CONFIG__ = window.__APP_CONFIG__ || {};
   </script>
 </head>
-<body class="ai-workspace-page">
-  <div id="page-body">
-    <div class="ai-shell" id="ai-workspace">
-      <button class="ai-sidebar-backdrop" id="ai-rail-backdrop" type="button" aria-label="Close conversations" hidden></button>
+<body class="ai-viewport-page">
 
-      <aside class="ai-sidebar" id="ai-history" aria-label="MediCore and conversations">
-        <div class="ai-sidebar__head">
-          <a class="brand ai-sidebar__brand" href="dashboard.html">
-            <span class="brand__mark" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 32 32" focusable="false"><path d="M16 7v18M7 16h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>
-            </span>
-            <span class="brand__text">
-              <span class="brand__name">MediCore</span>
-              <span class="brand__tag">Clinical Platform</span>
-            </span>
-          </a>
-          <div class="ai-sidebar__head-actions">
-            <button class="ai-sidebar__collapse" id="ai-sidebar-collapse" type="button" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="ai-history">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m14 6-6 6 6 6"/><path d="M20 4v16"/></svg>
-            </button>
-            <button class="ai-sidebar__close" id="ai-history-close" type="button" aria-label="Close conversations">Close</button>
-          </div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar__head">
+        <a class="brand" href="dashboard.html">
+          <span class="brand__mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 32 32" focusable="false"><path d="M16 7v18M7 16h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>
+          </span>
+          <span class="brand__text">
+            <span class="brand__name">MediCore</span>
+            <span class="brand__tag">Clinical Platform</span>
+          </span>
+        </a>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      </div>
+      <nav class="site-nav" id="site-nav" aria-label="Main"></nav>
+      <div class="sidebar__foot">
+        <div class="help-card">
+          <p class="help-card__head">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.7-2.5 2-2.5 3.5"/><path d="M12 16.6v.2"/></svg>
+            Need help?
+          </p>
+          <p class="help-card__text">Open the About panel or review the privacy and terms information for this deployment.</p>
+          <ul class="help-card__links">
+            <li><button type="button" class="link-button" data-open-about>About</button></li>
+            <li><a href="privacy.html">Privacy</a></li>
+            <li><a href="terms.html">Terms</a></li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+
+    <div class="app-column">
+      <header class="topbar">
+        <button class="btn btn-secondary btn-sm command-trigger" type="button" id="command-menu-button">
+          <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg>
+          Search &amp; commands
+          <kbd class="kbd" data-command-shortcut>Ctrl/&#8984; K</kbd>
+        </button>
+        <div class="user-area" id="user-area"></div>
+      </header>
+
+      <div id="global-status" class="global-status" role="status" aria-live="polite"></div>
+
+      <main id="main" class="container main">
+        <div class="page-header">
+          <h1>AI Assistant</h1>
         </div>
 
-        <div class="ai-sidebar__actions">
-          <button class="btn btn-primary ai-sidebar__new" type="button" id="ai-new-conversation">
-            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-            New chat
-          </button>
-          <button class="ai-sidebar__command" type="button" id="command-menu-button">
-            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg>
-            Search &amp; commands
-            <kbd class="kbd" data-command-shortcut>Ctrl/&#8984; K</kbd>
-          </button>
-          <label class="visually-hidden" for="ai-history-search">Search conversations</label>
-          <input class="ai-sidebar__search" id="ai-history-search" type="search" placeholder="Search conversations" autocomplete="off" maxlength="100">
-        </div>
+        <div id="page-body">
+          <section class="ai-workspace" id="ai-workspace" aria-label="AI Assistant workspace">
+            <button class="ai-rail__backdrop" id="ai-rail-backdrop" type="button" aria-label="Close conversations" hidden></button>
 
-        <nav class="site-nav ai-nav" id="site-nav" aria-label="Main"></nav>
-
-        <div class="ai-sidebar__threads">
-          <section class="ai-thread-section" id="ai-pinned-section" hidden>
-            <h2 class="ai-thread-section__title" id="ai-pinned-heading">Pinned</h2>
-            <ul class="ai-thread-list" id="ai-pinned-list"></ul>
-          </section>
-          <section class="ai-thread-section">
-            <h2 class="ai-thread-section__title" id="ai-recent-heading">Recent</h2>
-            <ul class="ai-thread-list" id="ai-history-list"></ul>
-            <button class="ai-sidebar__more" id="ai-load-more" type="button" hidden>Load more</button>
-          </section>
-        </div>
-
-        <div class="ai-sidebar__foot">
-          <button class="btn btn-secondary btn-sm ai-sidebar__clear" type="button" id="ai-history-clear">Clear history</button>
-          <div class="ai-user-area" id="user-area"></div>
-          <div class="ai-sidebar__legal">
-            <button type="button" class="link-button" data-open-about>About</button>
-            <a href="privacy.html">Privacy</a>
-            <a href="terms.html">Terms</a>
-          </div>
-        </div>
-        <div id="ai-history-status" class="visually-hidden" role="status" aria-live="polite"></div>
-      </aside>
-
-      <main class="ai-main" id="main">
-        <header class="ai-main__head">
-          <button class="ai-mobile-menu" id="ai-history-toggle" type="button" aria-expanded="false" aria-controls="ai-history" aria-label="Open conversations">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
-            <span>Conversations</span>
-          </button>
-          <div class="ai-main__title">
-            <h1 id="ai-heading">AI Assistant</h1>
-            <p class="ai-card__context" id="ai-context-label">General lookup</p>
-          </div>
-          <button class="btn btn-secondary btn-sm ai-main__new" type="button" id="ai-new-chat-top">New chat</button>
-        </header>
-
-        <div id="global-status" class="global-status" role="status" aria-live="polite"></div>
-
-        <div class="ai-chat-scroll" id="ai-chat-scroll">
-          <div class="ai-chat ai-chat--page" id="ai-response-region" role="region" aria-label="Assistant conversation" tabindex="0">
-            <section class="ai-empty" id="ai-empty-state" aria-labelledby="ai-empty-heading">
-              <p class="ai-empty__eyebrow">AI Assistant</p>
-              <h2 id="ai-empty-heading">How can MediCore help today?</h2>
-              <p class="ai-empty__text" id="ai-empty-note">Ask questions about authorized patient records, laboratory results, prescriptions and clinical workflows.</p>
-              <div class="ai-suggestions" id="ai-suggestions" aria-label="Suggested questions"></div>
-              <p class="ai-empty__notice">Answers are informational and built only from records your account may read. Review every answer before clinical use.</p>
-            </section>
-          </div>
-        </div>
-
-        <form class="ai-composer" id="ai-question-form" novalidate>
-          <div class="field">
-            <label class="visually-hidden" for="ai-question">Your question</label>
-            <div class="ai-composer__box" id="ai-composer-box">
-              <textarea id="ai-question" rows="1" aria-describedby="ai-question-error ai-composer-help" placeholder="Ask about patient records..."></textarea>
-              <div class="ai-composer__actions" id="ai-composer-actions">
-                <div class="voice-input__button-host" id="ai-voice-button"></div>
-                <button class="ai-send hit-slop" type="button" id="ai-submit" aria-label="Send question" title="Send question">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 3-9.5 9.5"/><path d="M21 3 14.5 21l-3-7.5-7.5-3z"/></svg>
-                </button>
-                <button class="ai-send ai-stop hit-slop" type="button" id="ai-stop" aria-label="Stop generating" title="Stop generating" hidden>
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>
-                </button>
+            <aside class="ai-rail" id="ai-history" aria-labelledby="ai-history-heading">
+              <div class="ai-rail__head">
+                <h2 id="ai-history-heading">Conversations</h2>
+                <button class="btn btn-ghost btn-sm ai-rail__close" type="button" id="ai-history-close" aria-label="Close conversations">Close</button>
               </div>
-              <div class="voice-input__surface-host" id="ai-voice-surface-host"></div>
-              <div class="ai-voice-preview-host" id="ai-voice-preview" hidden></div>
-            </div>
-            <p class="visually-hidden" id="ai-composer-help">Enter sends. Shift and Enter inserts a new line. Questions are limited to 2000 characters.</p>
-            <p class="field-error" id="ai-question-error" hidden></p>
-          </div>
-        </form>
-        <div id="ai-status" class="visually-hidden" role="status" aria-live="polite"></div>
+              <button class="btn btn-primary ai-rail__new" type="button" id="ai-new-conversation">New conversation</button>
+              <label class="visually-hidden" for="ai-history-search">Search conversations</label>
+              <input class="ai-rail__search" id="ai-history-search" type="search" placeholder="Search conversations" autocomplete="off" maxlength="100">
+              <div class="ai-rail__body">
+                <section class="ai-thread-section" id="ai-pinned-section" hidden>
+                  <h3 class="ai-thread-section__title" id="ai-pinned-heading">Pinned</h3>
+                  <ul class="ai-thread-list" id="ai-pinned-list"></ul>
+                </section>
+                <section class="ai-thread-section">
+                  <h3 class="ai-thread-section__title" id="ai-recent-heading">Recent</h3>
+                  <ul class="ai-thread-list" id="ai-history-list"></ul>
+                  <button class="ai-sidebar__more" id="ai-load-more" type="button" hidden>Load more</button>
+                </section>
+              </div>
+              <div class="ai-rail__foot">
+                <button class="btn btn-secondary btn-sm" type="button" id="ai-history-clear">Clear history</button>
+              </div>
+              <div id="ai-history-status" class="visually-hidden" role="status" aria-live="polite"></div>
+            </aside>
+
+            <section class="card ai-card ai-page-card" aria-labelledby="ai-heading">
+              <div class="ai-card__header">
+                <img class="ai-avatar ai-avatar--lg" src="assets/images/favicon.svg" alt="" aria-hidden="true">
+                <div class="ai-card__heading">
+                  <h2 id="ai-heading">AI Assistant</h2>
+                  <p class="ai-card__context" id="ai-context-label">General lookup</p>
+                </div>
+                <button class="btn btn-secondary btn-sm ai-history-toggle" type="button" id="ai-history-toggle" aria-expanded="false" aria-controls="ai-history">Conversations</button>
+              </div>
+              <p class="ai-card__subtitle">
+                Answers are built only from the records your account may read.
+              </p>
+
+              <div class="ai-suggestions" id="ai-suggestions" aria-label="Suggested questions"></div>
+
+              <div class="ai-chat ai-chat--page" id="ai-response-region" role="region" aria-label="Assistant conversation" tabindex="0"></div>
+
+              <form class="ai-composer" id="ai-question-form" novalidate>
+                <div class="field">
+                  <label class="visually-hidden" for="ai-question">Your question</label>
+                  <div class="ai-composer__box" id="ai-composer-box">
+                    <textarea id="ai-question" rows="3" aria-describedby="ai-question-error" placeholder="Ask about patient records..."></textarea>
+                    <div class="ai-composer__actions" id="ai-composer-actions">
+                      <div class="voice-input__button-host" id="ai-voice-button"></div>
+                      <label class="visually-hidden" for="ai-voice-language">Spoken language</label>
+                      <select class="ai-voice-language" id="ai-voice-language" aria-label="Spoken language">
+                        <option value="auto">Auto</option>
+                        <option value="en">English</option>
+                        <option value="bg">Bulgarian</option>
+                      </select>
+                      <button class="ai-send hit-slop" type="button" id="ai-submit" aria-label="Send question" title="Send question">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 3-9.5 9.5"/><path d="M21 3 14.5 21l-3-7.5-7.5-3z"/></svg>
+                      </button>
+                      <button class="ai-send ai-stop hit-slop" type="button" id="ai-stop" aria-label="Stop generating" title="Stop generating" hidden>
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>
+                      </button>
+                    </div>
+                    <div class="voice-input__surface-host" id="ai-voice-surface-host"></div>
+                    <div class="ai-voice-preview-host" id="ai-voice-preview" hidden></div>
+                  </div>
+                  <p class="field-error" id="ai-question-error" hidden></p>
+                </div>
+              </form>
+
+              <div id="ai-status" class="visually-hidden" role="status" aria-live="polite"></div>
+            </section>
+          </section>
+        </div>
       </main>
     </div>
   </div>
 
-  <script type="module" src="assets/js/ai-assistant.js?v=20261203b"></script>
+  <script type="module" src="assets/js/ai-assistant.js?v=20261203h"></script>
 </body>
 </html>

@@ -159,7 +159,11 @@ real values.**
 | `LLM_MAX_TOOL_CALLS_GENERAL` | general-lookup tool-call bound per question (clamped 1–20) | Render | `10` |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | LLM request timeout | Render | `45` |
 | `CLINIC_TIMEZONE` | IANA clinic timezone for working hours/display | Render | `Europe/Sofia` |
-| `WHISPER_BASE_URL` | private speech-service origin; empty disables voice | Render (optional) | `http://speech:8080` locally; private URL in a hosted setup |
+| `WHISPER_BASE_URL` | private large-model speech origin; empty disables voice | Render (optional) | `http://speech:8080` locally; private URL in a hosted setup |
+| `WHISPER_FAST_BASE_URL` | optional private base-q5_1 origin for short explicit-English clips; empty disables the fast path | Render (optional) | `http://speech-fast:8080` locally |
+| `WHISPER_FAST_MODEL_NAME` | model label used in API responses/log timing for the fast path | app (optional) | `base-q5_1` |
+| `WHISPER_FAST_CPUS` / `WHISPER_FAST_THREADS` | fast container CPU quota and whisper worker threads; match the host (12 measured on 16 logical CPUs) | speech-fast (optional) | `12` / `12` on this host; `8` / `8` on 8 vCPU |
+| `VOICE_FAST_MAX_DURATION_SECONDS` | maximum English recording length that uses the fast model; longer clips use large | app (optional) | `15` |
 | `WHISPER_MODEL` / `WHISPER_MODEL_NAME` | build-time model and matching API label; values must match | speech build / app (optional) | `large-v3-turbo-q8_0` (or `large-v3-turbo-q5_0` on 2 GB) |
 | `WHISPER_THREADS` | whisper worker threads; match the vCPU quota | speech (optional) | `8` on 8+ vCPU; `2`-`4` on a 2 vCPU fallback |
 | `WHISPER_NATIVE` | compile CPU kernels for the build host (`ON`) or portable baseline (`OFF`) | speech build (optional) | `ON` self-hosted; `OFF` for heterogeneous image moves |
@@ -189,12 +193,17 @@ Local Docker:
 
 ```bash
 docker compose --profile speech up --build
-# compose points the app at http://speech:8080 by default; override in the
-# repo-root .env only when using another private speech origin.
+# compose points the app at http://speech:8080 and the fast English path at
+# http://speech-fast:8080 by default; override in the repo-root .env only when
+# using other private speech origins.
 ```
 
-The `speech` service has **no published host port**; it is reachable only on the
-compose network. Without the speech profile the app still starts and the voice
+Both `speech` and `speech-fast` have **no published host port**; they are
+reachable only on the compose network. The fast service uses the small base-q5_1
+model for short explicit-English recordings and routes Bulgarian, Auto-detect,
+and longer clips to the large service. It adds roughly 0.2–0.5 GiB of
+private-memory use; on a 2 GB host run only the large service and set
+`WHISPER_FAST_BASE_URL` to an empty value. Without the speech profile the app still starts and the voice
 endpoint fails closed with `503`; manual scheduling remains available. The image
 builds whisper.cpp v1.9.5 (checksum-pinned) and bakes the model selected by
 `WHISPER_MODEL` (default `large-v3-turbo-q8_0`; about 834 MiB on disk, measured

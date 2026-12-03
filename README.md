@@ -140,12 +140,14 @@ docker compose run --rm app python /app/scripts/seed_demo_data.py
 docker compose down                     # stop; data persists in the postgres_data volume
 
 # Optional voice transcription (private whisper.cpp; no published speech port):
-# Default WHISPER_MODEL=large-v3-turbo-q8_0 downloads ~834 MiB; measured peak
-# container RSS is about 1.0-1.4 GiB. On a 2 GB host use the lower-memory
-# large-v3-turbo-q5_0 fallback and set both model env vars in .env.
+# `speech` is the large model; `speech-fast` is the small base-q5_1 model used
+# for short explicit-English clips. The default large model downloads ~834 MiB
+# and peaks around 1.0-1.4 GiB RSS; the fast service adds a small container.
+# On a 2 GB host use the large-v3-turbo-q5_0 fallback and disable speech-fast.
 docker compose --profile speech up --build
-# compose already points the app at http://speech:8080; without this profile
-# the voice endpoint returns 503 and manual scheduling still works
+# compose points the app at http://speech:8080 and http://speech-fast:8080;
+# without this profile the voice endpoint returns 503 and manual scheduling
+# still works
 
 # Check the real speech-to-text path with a synthetic/demo recording:
 cd backend
@@ -153,29 +155,41 @@ uv run python ../scripts/check_voice_transcription.py \
   --audio /tmp/voice-sample.wav --language bg --expect "Елена"
 ```
 
-The **AI Assistant** is a full-height conversational workspace with one
-unified sidebar. Conversations are real server-side **threads** owned by the
-signed-in user, with pinned/recent sections, server search, pin/unpin, delete
-one and clear all. Questions in a thread reuse a bounded window of prior turns
-(last 8 messages / 6,000 characters), while each answer still runs through the
-same tool authorization, citation checks and audit metadata. Legacy exchanges
-remain available and were backfilled into historical threads. Threads are
-private workflow data (not audit data) and are never stored in the browser.
+The **AI Assistant** uses the standard MediCore app shell and topbar, with the
+conversation history in its own rail beside the AI card. The workspace fills the
+viewport: only the transcript scrolls vertically while the composer stays
+anchored as a separate bottom sibling (not `position: fixed`), and each thread's
+scroll position is restored when switching back during the session. Conversations
+are real server-side **threads** owned by the signed-in user, with pinned/recent
+sections, server search, pin/unpin, delete one and clear all. Questions in a
+thread reuse a bounded window of prior turns (last 8 messages / 6,000
+characters), while each answer still runs through the same tool authorization,
+citation checks and audit metadata. Legacy exchanges remain available and were
+backfilled into historical threads. Threads are private workflow data (not audit
+data) and are never stored in the browser.
 
-The **AI Assistant** composer also has a microphone for accounts with
-`appointment:write`. It always uses the private whisper.cpp endpoint with
-automatic language detection; the AI composer has no spoken-language picker.
-The appointment scheduler and direct API clients can still select English or
-Bulgarian explicitly. Pinned Silero VAD rejects silence-only recordings and
-trims long pauses; explicit EN/BG recordings of at least 8 seconds from the
-scheduler or API also receive a short language-specific medical vocabulary
-prompt. Denoising is opt-in because the benchmark did not show a consistent
-gain. Voice mode replaces the textarea
+The **AI Assistant** and **AI Patient** composers also have a microphone for
+accounts with `appointment:write`. Their spoken-language selector defaults to
+the selected interface language (English or Bulgarian), which skips Whisper
+auto-detection and avoids misdetecting short, accented English as Bulgarian.
+**Auto-detect** remains available, as do explicit English/Bulgarian choices.
+Short explicit-English recordings use a private fast base-q5_1 service
+(measured 1–3 s) while Bulgarian, Auto and longer clips stay on the large model
+for accuracy. On AI Patient the transcript is placed in the editable question
+box and is not sent until the doctor presses **Send question**. The appointment
+scheduler and direct API clients have the same explicit options. Pinned Silero
+VAD rejects silence-only recordings and trims long pauses; explicit EN/BG
+recordings of at least 8 seconds also receive a short language-specific medical
+vocabulary prompt. Denoising is opt-in because the benchmark did not show a
+consistent gain. Voice mode replaces the textarea
 inside the existing composer with a 32-bar real-RMS recording stage, then opens
-a read-only **Voice message ready** preview showing the recording duration and
-detected language. **Edit text** unlocks the transcript and **Save changes**
-returns to preview. Nothing enters the typed draft or `/ai/ask` until the
-doctor explicitly presses **Send voice message**. Sending adds a
+a **Voice message ready** preview showing the recording duration and detected
+language. The transcript is directly editable in the preview — click it and
+change it in place; there is no separate Edit text/Save changes step. An
+unchanged transcript sent with **Send voice message** is stored as a voice
+message; if you edit it, the action becomes **Send as text** and the message is
+stored as text. Nothing enters the typed draft or `/ai/ask` until the doctor
+explicitly sends it. Sending adds a
 microphone-labelled user bubble with the duration and transcript, then the
 normal AI answer; recognized text keeps its spoken language. Audio never
 reaches the LLM. The browser voice paths use the authenticated short-lived

@@ -415,6 +415,11 @@ export function createVoiceInput({
       if (destroyed || current !== sequence) return;
       const text = result && typeof result.text === 'string' ? result.text.trim() : '';
       if (!text) {
+        // Re-sending the same silent clip cannot produce speech. Clear the
+        // retained blob so the error action becomes "Record again", not a
+        // pointless "Retry transcription" loop.
+        lastBlob = null;
+        lastSeconds = 0;
         setState('error', errorMessage('no_speech'), 'error');
         onError({ code: 'no_speech' });
         focusErrorAction();

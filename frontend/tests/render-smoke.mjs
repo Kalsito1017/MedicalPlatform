@@ -910,6 +910,15 @@ const AI_PAGE_IDS = [
   'ai-new-chat-top',
   'ai-chat-scroll',
   'ai-voice-button',
+  {
+    id: 'ai-voice-language',
+    tag: 'select',
+    children: [
+      { tag: 'option', attrs: { value: 'auto' }, text: 'Auto' },
+      { tag: 'option', attrs: { value: 'en' }, text: 'English' },
+      { tag: 'option', attrs: { value: 'bg' }, text: 'Bulgarian' },
+    ],
+  },
   'ai-voice-surface-host',
   'ai-voice-preview',
   'ai-status',
@@ -951,8 +960,22 @@ const AI_IDS = [
   'ai-question-form',
   'ai-question',
   'ai-question-error',
+  'ai-composer-box',
+  'ai-composer-actions',
   'ai-submit',
   'ai-stop',
+  'ai-voice-button',
+  {
+    id: 'ai-voice-language',
+    tag: 'select',
+    children: [
+      { tag: 'option', attrs: { value: 'auto' }, text: 'Auto' },
+      { tag: 'option', attrs: { value: 'en' }, text: 'English' },
+      { tag: 'option', attrs: { value: 'bg' }, text: 'Bulgarian' },
+    ],
+  },
+  'ai-voice-surface-host',
+  'ai-voice-help',
   'ai-status',
   'ai-response-region',
   'ai-quick-actions',
@@ -2249,7 +2272,10 @@ await check('AI Assistant records into the integrated composer and waits for exp
     const box = document.getElementById('ai-composer-box');
     const actions = document.getElementById('ai-composer-actions');
     const input = document.getElementById('ai-question');
+    const languageSelect = document.getElementById('ai-voice-language');
     assert(orb && surface && previewHost && box && actions, 'integrated voice composer hosts missing');
+    assert(languageSelect, 'spoken-language selector missing');
+    assertEqualLocal(languageSelect.value, 'en', 'AI voice must default to the selected EN interface language');
     assertEqualLocal(document.getElementById('ai-voice-button').hidden, false, 'microphone must be visible for appointment:write');
     assertEqualLocal(previewHost.hidden, true, 'preview must start hidden');
     assertEqualLocal(box.classList.contains('is-voice-active'), false, 'composer must start in text mode');
@@ -2274,24 +2300,22 @@ await check('AI Assistant records into the integrated composer and waits for exp
     await settle(30);
 
     assertEqualLocal(voiceCalls.length, 1, 'one transcription request expected');
-    assertEqualLocal(voiceCalls[0].get('language'), 'auto', 'AI voice must use automatic language detection');
+    assertEqualLocal(voiceCalls[0].get('language'), 'en', 'AI voice must send the selected EN language without auto-detection');
     assert(voiceCalls[0].get('file') instanceof Blob, 'audio blob missing from transcription request');
     assertEqualLocal(surface.hidden, true, 'processing surface must hide after transcription');
     assertEqualLocal(previewHost.hidden, false, 'voice preview must appear');
     const preview = previewHost.querySelector('.ai-voice-preview');
     assert(preview, 'voice preview markup missing');
     assertContains(textOf(preview), 'Voice message ready', 'preview heading missing');
-    assertContains(textOf(preview), 'Edit text', 'edit action missing');
     assertContains(textOf(preview), 'Send voice message', 'send voice message action missing');
+    assert(!textOf(preview).includes('Edit text'), 'the separate Edit text toggle must be removed');
     const transcript = document.getElementById('ai-voice-transcript');
-    const previewText = preview.querySelector('.ai-voice-preview__text');
-    assert(previewText, 'read-only transcript preview missing');
+    assert(transcript, 'editable transcript missing');
     assertEqualLocal(transcript.value, 'Which patients are on metformin?', 'transcript preview missing');
-    assertEqualLocal(transcript.readOnly, true, 'transcript must start read-only');
-    assertEqualLocal(transcript.hidden, true, 'editable textarea must start hidden');
-    assertEqualLocal(textOf(previewText), 'Which patients are on metformin?', 'recognized transcript not displayed');
-    assertEqualLocal(previewText.getAttribute('data-no-i18n'), '', 'transcript must opt out of UI translation');
-    assertEqualLocal(previewText.getAttribute('lang'), 'en', 'transcript language metadata missing');
+    assert(!transcript.readOnly, 'transcript must be directly editable');
+    assertEqualLocal(transcript.hidden, false, 'editable transcript must be visible');
+    assertEqualLocal(transcript.getAttribute('data-no-i18n'), '', 'transcript must opt out of UI translation');
+    assertEqualLocal(transcript.getAttribute('lang'), 'en', 'transcript language metadata missing');
     assertContains(textOf(preview), 'Duration 00:02', 'recording duration missing');
     assertContains(textOf(preview), 'Language English', 'detected language missing');
     const markNames = performance.getEntriesByType('mark').map((entry) => entry.name);
@@ -2315,62 +2339,97 @@ await check('AI Assistant records into the integrated composer and waits for exp
     assert(String(uploadMark.detail.mime).startsWith('audio/'), 'upload MIME missing from timing detail');
     assertEqualLocal(input.value, 'Existing draft.', 'voice transcript must not enter the ordinary composer');
 
-    await clickButton(preview, 'Edit text');
-    await settle();
-    assertEqualLocal(transcript.hidden, false, 'editing must reveal the textarea');
-    assertEqualLocal(transcript.readOnly, false, 'editing must unlock the transcript');
-    assertContains(textOf(preview), 'Save changes', 'save action missing');
-    assertEqualLocal(previewText.hidden, true, 'preview text must hide while editing');
-
     transcript.value = '';
     await transcript.dispatch('input');
-    await clickButton(preview, 'Save changes');
-    await settle();
-    assertEqualLocal(transcript.hidden, true, 'saving must return to preview mode');
-    assertEqualLocal(transcript.readOnly, true, 'saving must lock the transcript');
-    assertEqualLocal(textOf(previewText), '', 'saved empty transcript not reflected');
-    assertContains(textOf(preview), 'Edit text', 'edit action must return after saving');
-
-    await clickButton(preview, 'Send voice message');
+    await document.getElementById('ai-voice-send').dispatch('click');
     await settle(20);
     assert(!calls.some((call) => call.url.includes('/ai/ask')), 'empty voice message must not submit');
     assertContains(textOf(preview), 'Enter or edit a voice message', 'empty preview validation missing');
     assertEqualLocal(previewHost.hidden, false, 'empty preview must stay open');
 
-    await clickButton(preview, 'Edit text');
     transcript.value = 'Which patients are on metformin? Please.';
     await transcript.dispatch('input');
-    await clickButton(preview, 'Save changes');
-    await settle();
-    assertEqualLocal(
-      textOf(previewText),
-      'Which patients are on metformin? Please.',
-      'saved transcript not reflected in preview',
+    assertContains(
+      textOf(preview),
+      `${transcript.value.length} / 2000 characters`,
+      'live transcript counter missing',
     );
-    await clickButton(preview, 'Send voice message');
+    assertContains(textOf(preview), 'Send as text', 'edited transcript must switch the send action to text');
+    await clickButton(preview, 'Send as text');
     await settle(100);
 
     const askCall = calls.find((call) => call.url.includes('/ai/ask'));
     assert(askCall, 'AI ask request missing');
-    assertEqualLocal(
-      JSON.parse(askCall.init.body).question,
-      'Which patients are on metformin? Please.',
-      'edited voice transcript was not submitted',
-    );
+    const askBody = JSON.parse(askCall.init.body);
+    assertEqualLocal(askBody.question, 'Which patients are on metformin? Please.', 'edited voice transcript was not submitted');
+    assertEqualLocal(askBody.source, 'typed', 'edited transcript must be sent as a text message');
     const region = document.getElementById('ai-response-region');
     const userBubble = region.querySelector('.chat-bubble--user');
     const questionNode = userBubble && userBubble.querySelector('.chat-bubble__question');
-    assert(questionNode, 'voice user bubble missing');
-    assertContains(textOf(userBubble), 'Voice message', 'voice-origin chat marker missing');
-    assertContains(textOf(userBubble), '00:02', 'sent voice duration missing');
+    assert(questionNode, 'text user bubble missing');
+    assert(!textOf(userBubble).includes('Voice message'), 'edited transcript must not carry a voice badge');
+    assert(!textOf(userBubble).includes('00:02'), 'edited transcript must not carry voice duration');
     assertEqualLocal(questionNode.getAttribute('data-no-i18n'), '', 'sent transcript must not be translated');
-    assertEqualLocal(questionNode.getAttribute('lang'), 'en', 'sent transcript language metadata missing');
-    assertContains(textOf(region), 'Which patients are on metformin? Please.', 'voice user bubble missing');
-    assertContains(textOf(region), 'One patient is on metformin.', 'voice answer missing');
+    assertEqualLocal(questionNode.getAttribute('lang'), null, 'edited text message must not carry voice language metadata');
+    assertContains(textOf(region), 'Which patients are on metformin? Please.', 'text user bubble missing');
+    assertContains(textOf(region), 'One patient is on metformin.', 'answer missing');
     assertEqualLocal(previewHost.hidden, true, 'preview must clear after submission');
     assertEqualLocal(box.classList.contains('is-voice-active'), false, 'composer must return to text mode');
     assertEqualLocal(input.hidden, false, 'ordinary textarea must return');
     assertEqualLocal(input.value, 'Existing draft.', 'typed draft must remain independent');
+  } finally {
+    media.restore();
+  }
+});
+
+await check('AI voice language selector overrides the interface default', async () => {
+  const calls = [];
+  const voiceCalls = [];
+  const routes = voiceJobRoutes({
+    voiceCalls,
+    jobId: 'job-language',
+    status: () => ({
+      job_id: 'job-language',
+      status: 'completed',
+      transcript: {
+        text: 'Проверка на езика.',
+        language: 'bg',
+        model: 'large-v3-turbo-q8_0',
+        duration_seconds: 1.1,
+      },
+      error: null,
+    }),
+  });
+  globalThis.fetch = makeFetch({ me: AI_VOICE_DOCTOR, calls, routes, ai: AI_GENERAL_ANSWER });
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+
+    const select = document.getElementById('ai-voice-language');
+    assert(select, 'spoken-language selector missing');
+    assertEqualLocal(select.value, 'en', 'selector must default to the EN interface language');
+    assert(
+      select.querySelectorAll('option').some((option) => option.getAttribute('value') === 'auto'),
+      'Auto option must remain available',
+    );
+
+    select.value = 'bg';
+    await select.dispatch('change');
+    const orb = document.getElementById('ai-voice-orb');
+    const surface = document.getElementById('ai-voice-surface');
+    const previewHost = document.getElementById('ai-voice-preview');
+    await orb.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => !previewHost.hidden);
+    await settle(30);
+
+    assertEqualLocal(voiceCalls.length, 1, 'one transcription request expected');
+    assertEqualLocal(voiceCalls[0].get('language'), 'bg', 'selector override must reach the transcription job');
+    assertContains(textOf(previewHost), 'Language', 'detected language label missing');
+    assertContains(textOf(previewHost), 'Bulgarian', 'detected language value missing');
   } finally {
     media.restore();
   }
@@ -2389,10 +2448,12 @@ await check('AI Assistant voice Send is explicit and duplicate-safe', async () =
   });
   const baseFetch = makeFetch({ me: AI_VOICE_DOCTOR, calls, routes, ai: AI_GENERAL_ANSWER });
   let askCalls = 0;
+  let askBody = null;
   let resolveAsk = null;
   globalThis.fetch = (url, init = {}) => {
     if (String(url).includes('/ai/ask')) {
       askCalls += 1;
+      askBody = JSON.parse(init.body);
       return new Promise((resolve) => {
         resolveAsk = () => resolve(json(200, AI_GENERAL_ANSWER));
       });
@@ -2426,8 +2487,64 @@ await check('AI Assistant voice Send is explicit and duplicate-safe', async () =
     }
     await settle(40);
     const region = document.getElementById('ai-response-region');
+    assertEqualLocal(askBody.source, 'voice', 'unchanged transcript must be sent as a voice message');
     assertEqualLocal(region.querySelectorAll('.chat-bubble__voice').length, 1, 'one voice-origin message expected');
     assertEqualLocal(preview.hidden, true, 'preview must stay cleared after duplicate click');
+  } finally {
+    media.restore();
+  }
+});
+
+await check('AI Assistant no-speech error can be dismissed and typed into again', async () => {
+  const calls = [];
+  const routes = voiceJobRoutes({
+    jobId: 'job-no-speech',
+    status: () => ({
+      job_id: 'job-no-speech',
+      status: 'completed',
+      transcript: { text: '', language: 'en', model: 'base-q5_1', duration_seconds: 1.1 },
+      error: null,
+    }),
+  });
+  globalThis.fetch = makeFetch({
+    me: AI_VOICE_DOCTOR,
+    calls,
+    routes,
+    ai: AI_GENERAL_ANSWER,
+  });
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+
+    const input = document.getElementById('ai-question');
+    const surface = document.getElementById('ai-voice-surface');
+    const orb = document.getElementById('ai-voice-orb');
+    await orb.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => textOf(surface).includes('No speech detected'));
+    await settle(50);
+
+    assertContains(textOf(surface), 'No speech detected', 'no-speech error missing');
+    assertEqualLocal(input.hidden, true, 'no-speech error must not leave the textarea visible');
+    const recordAgain = buttonByText(surface, 'Record again');
+    const retry = buttonByText(surface, 'Retry transcription');
+    assert(recordAgain && !recordAgain.hidden, 'no-speech must offer Record again');
+    assert(!retry || retry.hidden, 'no-speech must not offer Retry transcription');
+
+    await clickButton(surface, 'Cancel');
+    await settle();
+    assertEqualLocal(surface.hidden, true, 'canceling the no-speech error must hide it');
+    assertEqualLocal(input.hidden, false, 'canceling the no-speech error must restore the textarea');
+    assertEqualLocal(document.getElementById('ai-composer-actions').hidden, false, 'canceling the no-speech error must restore actions');
+
+    input.value = 'Typed after the error.';
+    await input.dispatch('input');
+    await document.getElementById('ai-question-form').dispatch('submit');
+    await settle();
+    assert(calls.some((call) => call.url.includes('/ai/ask')), 'typing and sending after the error must work');
   } finally {
     media.restore();
   }
@@ -2480,11 +2597,20 @@ await check('AI Assistant keeps a failed voice transcript in the preview and pre
     assertContains(textOf(region), 'AI assistant unavailable', 'failed voice send must show the inline error');
     assertEqualLocal(region.querySelectorAll('.chat-bubble__voice').length, 0, 'failed send must not leave an optimistic voice bubble');
     assertEqualLocal(previewHost.hidden, false, 'failed send must reopen the voice preview');
-    assertContains(textOf(preview), 'Voice question that failed to send.', 'failed transcript must remain available');
+    assertEqualLocal(document.getElementById('ai-voice-transcript').value, 'Voice question that failed to send.', 'failed transcript must remain available');
     assertContains(textOf(preview), 'Send voice message', 'failed preview must allow a retry');
     const retry = buttonByText(preview, 'Send voice message');
     assertEqualLocal(retry.disabled, false, 'retry must be enabled after the request settles');
     assertEqualLocal(input.value, 'Existing draft.', 'failed voice send must not overwrite the typed draft');
+    assertEqualLocal(input.hidden, true, 'failed preview must own the composer instead of showing the textarea');
+    assertEqualLocal(document.getElementById('ai-composer-actions').hidden, true, 'failed preview must hide the normal actions');
+
+    await clickButton(preview, 'Cancel');
+    await settle();
+    assertEqualLocal(previewHost.hidden, true, 'canceling the failed preview must hide it');
+    assertEqualLocal(input.hidden, false, 'canceling the failed preview must restore the textarea');
+    assertEqualLocal(document.getElementById('ai-composer-actions').hidden, false, 'canceling the failed preview must restore the actions');
+    assertEqualLocal(input.value, 'Existing draft.', 'canceling the failed preview must preserve the typed draft');
   } finally {
     media.restore();
   }
@@ -2554,7 +2680,7 @@ await check('AI Assistant discards a late transcription after the conversation c
   }
 });
 
-await check('AI Assistant handles empty and unavailable transcriptions with retry', async () => {
+await check('AI Assistant handles empty transcriptions with Record again and service failures with retry', async () => {
   let mode = 'empty';
   const routes = voiceJobRoutes({
     jobId: 'job-mode',
@@ -2608,14 +2734,18 @@ await check('AI Assistant handles empty and unavailable transcriptions with retr
     await waitFor(() => textOf(surface).includes('No speech detected'));
     assertContains(textOf(surface), 'No speech detected', 'empty transcription error missing');
     assertEqualLocal(input.value, '', 'empty transcription must not touch the composer');
+    const recordAgain = buttonByText(surface, 'Record again');
     const retry = buttonByText(surface, 'Retry transcription');
-    assert(retry && !retry.hidden, 'empty transcription must offer retry');
+    assert(recordAgain && !recordAgain.hidden, 'empty transcription must offer Record again');
+    assert(!retry || retry.hidden, 'empty transcription must not retry the same silent clip');
 
     mode = 'success';
-    await retry.dispatch('click');
+    await recordAgain.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
     await waitFor(() => !preview.hidden);
-    assertEqualLocal(preview.hidden, false, 'retry must open the voice preview');
-    assertEqualLocal(document.getElementById('ai-voice-transcript').value, 'Recovered transcript.', 'retry transcript missing');
+    assertEqualLocal(preview.hidden, false, 'record again must open the voice preview');
+    assertEqualLocal(document.getElementById('ai-voice-transcript').value, 'Recovered transcript.', 'record again transcript missing');
     await clickButton(preview, 'Cancel');
     await settle(30);
     assertEqualLocal(preview.hidden, true, 'cancelled preview must hide');
@@ -2705,17 +2835,16 @@ await check('AI Assistant voice labels follow the active language', async () => 
       i18n.setLanguage('bg');
       await settle();
       assertContains(textOf(preview), 'Гласовото съобщение е готово', 'Bulgarian preview heading missing');
-      assertContains(textOf(preview), 'Редактирай текста', 'Bulgarian edit action missing');
       assertContains(textOf(preview), 'Изпрати гласово съобщение', 'Bulgarian send action missing');
       assertContains(textOf(preview), 'Продължителност 00:12', 'Bulgarian duration label missing');
       assertContains(textOf(preview), 'Език Английски', 'Bulgarian language label missing');
-      const previewText = preview.querySelector('.ai-voice-preview__text');
+      const transcript = document.getElementById('ai-voice-transcript');
       assertEqualLocal(
-        textOf(previewText),
+        transcript.value,
         'Which patients are on metformin?',
         'English speech must stay English under the Bulgarian interface',
       );
-      assertEqualLocal(previewText.getAttribute('lang'), 'en', 'English transcript language missing');
+      assertEqualLocal(transcript.getAttribute('lang'), 'en', 'English transcript language missing');
       await clickButton(preview, 'Изпрати гласово съобщение');
       await settle(100);
       const region = document.getElementById('ai-response-region');
@@ -3143,7 +3272,7 @@ await check('AI page thread rail selects saved answers, filters, and clears behi
   assertEqualLocal(list.querySelectorAll('.ai-thread').length, 2, 'clearing search must restore both threads');
 
   await document.getElementById('ai-new-conversation').dispatch('click');
-  assertContains(textOf(region), 'How can MediCore help today?', 'new chat must show the welcome state');
+  assertContains(textOf(region), 'No question asked yet.', 'new chat must show the empty conversation state');
   assertEqualLocal(document.getElementById('ai-question').value, '', 'new chat must clear the draft');
   assertEqualLocal(list.querySelectorAll('.ai-thread.is-active').length, 0, 'new chat must clear the selected thread');
 
@@ -3157,7 +3286,7 @@ await check('AI page thread rail selects saved answers, filters, and clears behi
   assert(calls.some((call) => call.url.endsWith('/ai/threads') && (call.init.method || 'GET') === 'DELETE'),
     'clearing must DELETE the caller thread history');
   assertContains(textOf(list), 'No conversations yet.', 'empty history note missing after clearing');
-  assertContains(textOf(region), 'How can MediCore help today?', 'clearing a viewed thread must reset the main pane');
+  assertContains(textOf(region), 'No question asked yet.', 'clearing a viewed thread must reset the main pane');
   assertContains(textOf(document.getElementById('ai-history-status')), 'cleared', 'clearing must be announced');
   assertEqualLocal(search.value, '', 'clearing history must reset the search');
 });
@@ -3204,7 +3333,7 @@ await check('AI page deletes one thread without clearing the rest', async () => 
   assertEqualLocal(list.querySelectorAll('.ai-thread').length, 1, 'only the selected thread must be removed');
   assert(!textOf(list).includes('What is the latest haemoglobin?'), 'deleted thread still in rail');
   assertContains(textOf(list), 'Which patients are on metformin?', 'remaining thread must stay');
-  assertContains(textOf(region), 'How can MediCore help today?', 'deleting the open thread must reset the main pane');
+  assertContains(textOf(region), 'No question asked yet.', 'deleting the open thread must reset the main pane');
   assertContains(textOf(document.getElementById('ai-history-status')), 'deleted', 'single delete must be announced');
 });
 
@@ -3272,7 +3401,7 @@ await check('AI page creates a thread for a new chat and deletes it from the rai
       && (call.init.method || 'GET') === 'DELETE',
   ), 'new thread must delete only its own server row');
   assertEqualLocal(list.querySelectorAll('.ai-thread').length, 0, 'deleted thread must leave the rail');
-  assertContains(textOf(document.getElementById('ai-response-region')), 'How can MediCore help today?', 'deleted thread must reset the pane');
+  assertContains(textOf(document.getElementById('ai-response-region')), 'No question asked yet.', 'deleted thread must reset the pane');
 });
 
 await check('AI page conversation rail opens and closes as a mobile drawer', async () => {
@@ -3301,6 +3430,89 @@ await check('AI page conversation rail opens and closes as a mobile drawer', asy
   await toggle.dispatch('click');
   await backdrop.dispatch('click');
   assertEqualLocal(sidebar.classList.contains('is-open'), false, 'backdrop click must close the sidebar');
+});
+
+await check('AI Patient voice fills the question box and waits for explicit Send', async () => {
+  const calls = [];
+  const voiceCalls = [];
+  const routes = voiceJobRoutes({
+    voiceCalls,
+    jobId: 'job-patient',
+    status: () => ({
+      job_id: 'job-patient',
+      status: 'completed',
+      transcript: {
+        text: 'What is the latest haemoglobin?',
+        language: 'en',
+        model: 'large-v3-turbo-q8_0',
+        duration_seconds: 2.2,
+      },
+      error: null,
+    }),
+  });
+  globalThis.fetch = makeFetch({
+    me: AI_VOICE_DOCTOR,
+    calls,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    conversations: CONVERSATIONS,
+    routes,
+    ai: AI_ANSWER,
+  });
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+    globalThis.location.search = '?id=p1';
+    await freshPage('patient.js');
+    await settle();
+    await document.getElementById('tab-ai-patient').dispatch('click');
+    await settle();
+
+    const select = document.getElementById('ai-voice-language');
+    assert(select, 'AI Patient spoken-language selector missing');
+    assertEqualLocal(select.value, 'en', 'AI Patient voice must default to the EN interface language');
+    const input = document.getElementById('ai-question');
+    input.value = 'Existing draft.';
+    await input.dispatch('input');
+
+    const orb = document.getElementById('patient-voice-orb');
+    const surface = document.getElementById('patient-voice-surface');
+    const help = document.getElementById('ai-voice-help');
+    assert(orb && surface && help, 'AI Patient voice hosts missing');
+    await orb.dispatch('click');
+    await settle(30);
+    assert(
+      document.getElementById('ai-composer-box').classList.contains('is-voice-active'),
+      'AI Patient composer must enter voice mode',
+    );
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => !help.hidden);
+    await settle(30);
+
+    assertEqualLocal(voiceCalls.length, 1, 'one AI Patient transcription request expected');
+    assertEqualLocal(voiceCalls[0].get('language'), 'en', 'AI Patient voice must send the selected language');
+    assertEqualLocal(
+      input.value,
+      'Existing draft. What is the latest haemoglobin?',
+      'voice transcript must append to the editable question box',
+    );
+    assertContains(textOf(help), 'Voice transcript ready', 'voice review note missing');
+    assert(!calls.some((call) => call.url.includes('/ai/ask')), 'voice transcript must not auto-send');
+
+    await document.getElementById('ai-submit').dispatch('click');
+    await settle();
+    const askCall = calls.find((call) => call.url.includes('/ai/ask'));
+    assert(askCall, 'AI Patient ask request missing after explicit Send');
+    const body = JSON.parse(askCall.init.body);
+    assertEqualLocal(body.patient_id, 'p1', 'AI Patient voice send must keep the patient context');
+    assertContains(body.question, 'What is the latest haemoglobin?', 'voice transcript missing from the ask');
+    assertContains(textOf(document.getElementById('ai-response-region')), 'The latest haemoglobin is 13.5 g/dL.', 'voice answer missing');
+    assertEqualLocal(help.hidden, true, 'voice review note must clear after sending');
+  } finally {
+    media.restore();
+  }
 });
 
 await check('AI panel history is filtered to the patient and grows without a reload', async () => {

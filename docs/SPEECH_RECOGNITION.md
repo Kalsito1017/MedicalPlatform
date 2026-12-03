@@ -138,9 +138,33 @@ spellings; the benchmark is not a substitute for clinical validation.
   rejected for this demo.
 - **Forced vs auto language:** forced `en`/`bg` is materially faster than
   `auto` (Q8_0 short 30-36 s vs 51 s; medium 34-43 s vs 52-55 s; long
-  51-84 s vs 64-80 s). The AI Assistant always uses `auto`; the appointment
-  scheduler and direct API clients may still select an explicit language.
-  Auto is convenient but pays the language-detection cost on every request.
+  51-84 s vs 64-80 s). The AI Assistant defaults to the selected interface
+  language, which is explicit; **Auto** remains available for bilingual use.
+  The appointment scheduler and direct API clients may also select an explicit
+  language. Auto is convenient but pays the language-detection cost on every
+  request and can misdetect short, accented English as Bulgarian.
+- **Fast English path (2026-12-03):** a second private speech service runs the
+  small multilingual `base-q5_1` model. The app routes **short explicit-English**
+  recordings (≤ `VOICE_FAST_MAX_DURATION_SECONDS`, default 15 s) to it and keeps
+  Bulgarian, Auto-detect and longer recordings on the large model. On synthetic
+  English clinical questions the base-q5_1 service measured **1.1–2.3 s** versus
+  **12.9–17.2 s** for large; a 10.2 s English question took **~3.1 s** on base-q5_1
+  (fast path skips the medical prompt; it measured slower and did not fix drug spellings) versus **22.61 s** on large. On the same six English prompts the base-q5_1 transcript
+  was semantically exact (capitalization/punctuation came from the model); one
+  long summary misspelled “lisinopril” and formatted “HbA1c” oddly, so transcript
+  review remains mandatory. On six Bulgarian clinical prompts the base-q5_1 model
+  produced materially garbled terms, which is why it is never used for Bulgarian
+  or Auto. The fast service has no published port and is optional; without it all
+  requests use the large service. English recordings longer than 15 s stay on
+  large to avoid the observed base-q5_1 degradation on longer summaries.
+  The fast container uses 12 whisper threads on this 16-logical-CPU host (12
+  CPUs allocated); on the same 10.2 s clip this reduced inference from 3.67 s
+  (8 threads) to 1.26 s. End-to-end browser previews (including the 250 ms job poll) measured
+  **1.5–3.4 s**, typically under 2.5 s; the 3.4 s run occurred while the full
+  backend test suite was loading the host. A dedicated 8 s English AI Assistant
+  recording produced its transcript in **2.33 s** (server `total_ms 1493.79`,
+  `speech_ms 1213.81`, `model=base-q5_1`) with an exact transcript. Match
+  `WHISPER_FAST_CPUS`/`WHISPER_FAST_THREADS` to the host; use 8/8 on an 8-vCPU host.
 - **No timestamps in the application response:** the backend uses
   `verbose_json` only for the language field and text; no fabricated progress or
   token counts are exposed.
@@ -277,10 +301,9 @@ browser path itself is now auto-only.
   електрокардиограма, хипертония, захарен диабет.`
 
 Prompts are sent only when an explicit EN/BG language is supplied by the
-scheduler or API **and** the decoded recording is at least 8 s. The AI
-Assistant always uses auto-detect, so it never receives a prompt. Auto-detect
-cannot receive a prompt because the spoken language is unknown before
-inference. Measured effects:
+AI selector, scheduler or API **and** the decoded recording is at least 8 s.
+Auto-detect cannot receive a prompt because the spoken language is unknown
+before inference. Measured effects:
 
 | Case | No prompt | With prompt |
 |---|---|---|
@@ -332,11 +355,14 @@ one HTTP request open past a proxy deadline.
 - The microphone is shown only for accounts with `appointment:write`, matching
   the voice endpoint's server-side permission. Nurses and read-only accounts
   do not see an apparently functional control.
-- The AI Assistant always uses **automatic language detection**. It has no
-  spoken-language picker, so the website UI language is never assumed to be the
-  spoken language. The appointment scheduler keeps its separate manual
-  transcript-language selector, and direct API clients may still send `en` or
-  `bg` explicitly.
+- The AI Assistant and AI Patient composers use a **spoken-language selector**
+  that defaults to the selected interface language (EN/BG), with explicit
+  **Auto** and the other language available. The default skips auto-detection,
+  which is faster and avoids short English clips being misdetected as Bulgarian.
+  On AI Patient the transcript is appended to the editable question box and is
+  not submitted until the doctor presses **Send question**. The appointment
+  scheduler keeps its separate manual transcript-language selector, and direct
+  API clients may still send `en`, `bg` or `auto` explicitly.
 - Recording reuses the shared `voice-recorder.js` MediaRecorder lifecycle:
   permission request, `dataavailable` collection, the final `stop` event,
   microphone-track release, a 60-second auto-stop, and in-memory-only audio.
@@ -349,12 +375,14 @@ one HTTP request open past a proxy deadline.
   processing timer, voice-message preview, and error with retry. No fabricated
   percentages are shown. Stop and Cancel are separate native controls; Cancel
   aborts polling and sends a best-effort job cancellation.
-- On success the transcript opens in a host-owned, read-only preview with a
-  microphone indicator, **Voice message ready**, the recording duration and
-  detected language, an **Edit text** action, a secondary **Cancel**, and a
-  primary **Send voice message** button. **Edit text** unlocks the textarea;
-  **Save changes** returns to the read-only preview. It is **not** inserted into
-  the ordinary text composer, and it is never submitted automatically.
+- On success the transcript opens in a host-owned preview with a microphone
+  indicator, **Voice message ready**, the recording duration and detected
+  language, a directly editable transcript textarea, a secondary **Cancel**, and
+  a primary **Send voice message** button. The transcript is always editable in
+  place; there is no Edit text/Save changes toggle. It is **not** inserted into
+  the ordinary text composer, and it is never submitted automatically. An
+  unchanged transcript sent with **Send voice message** is stored as `voice`;
+  editing it changes the action to **Send as text** and stores it as `typed`.
 - The doctor reviews or edits the text and explicitly presses **Send voice
   message**. Only then is a voice-originated user bubble added to the existing
   chat, the transcript posted through the existing `POST /api/v1/ai/ask`
@@ -396,7 +424,7 @@ import { createVoiceInput } from './voice-input.js';
 const voice = createVoiceInput({
   buttonHost: document.getElementById('voice-button'),
   surfaceHost: document.getElementById('voice-surface'),
-  language: 'auto',                 // 'auto' | 'bg' | 'en'; AI Assistant uses auto
+  language: 'en',                   // 'auto' | 'bg' | 'en'; AI Assistant defaults to the UI language
   transcribe: ({ blob, language, signal }) => api.postForm(
     '/voice/transcriptions',
     formDataFor(blob, language),
@@ -423,11 +451,12 @@ duplicate-upload prevention and a sequence token for stale results. It has no
 AI request, patient, transcript-preview or chat logic; the host supplies the
 transcription callback and owns the preview and submission.
 
-The AI Assistant always uses `language: 'auto'`, polls the owned job, validates
-the returned text through its conversation-aware callback, renders the read-only
-preview with an explicit edit/save toggle, and waits for an explicit **Send
-voice message**. The appointment scheduler retains its own dedicated large orb
-and manual language selector.
+The AI Assistant uses `language: 'en'` or `'bg'` by default from the selected
+interface language, with `'auto'` available in its selector. It polls the owned
+job, validates the returned text through its conversation-aware callback,
+renders the directly editable preview and waits for an explicit **Send voice
+message**. The appointment scheduler retains its own
+dedicated large orb and manual language selector.
 
 ## Why this shape
 
@@ -471,8 +500,8 @@ Private whisper.cpp container (CPU, Large-v3-Turbo Q8_0 multilingual)
     +--> scheduler: 202 job_id -> authenticated polling -> editable transcript
     |    -> appointment proposal/confirm
     |
-    +--> AI Assistant: 202 job_id -> authenticated polling -> read-only preview
-         -> Edit text/Save changes -> explicit Send voice message -> AI answer
+    +--> AI Assistant: 202 job_id -> authenticated polling -> editable preview
+         -> explicit Send voice message -> AI answer
 ```
 
 With `language=auto` the browser sends no language preference: whisper.cpp
@@ -570,8 +599,9 @@ Enable it locally:
 #        docker compose --profile speech up --build
 docker compose --profile speech up --build
 
-# 2. Compose already points the app at http://speech:8080 by default (override
-#    WHISPER_BASE_URL in the repo-root .env only for another private origin).
+# 2. Compose starts both private services and points the app at
+#    http://speech:8080 (large) and http://speech-fast:8080 (base-q5_1 fast
+#    English). Override the origins in the repo-root .env only when needed.
 ```
 
 The backend must be restarted after changing `WHISPER_BASE_URL`. Without the
@@ -770,12 +800,12 @@ in any configuration.
 - [x] The live app sync endpoint returned HTTP 200 with
       `model=large-v3-turbo-q8_0`, `language=en`, and the correct JFK transcript.
 - [x] Real Chromium + real backend async flow: fake microphone recording →
-      `202` job → owner-only polling → read-only preview. The pre-optimization
+      `202` job → owner-only polling → directly editable preview. The pre-optimization
       baseline was 41.9 s; after the 2026-12-01 request/decode changes the same
       short sample measured **28.2-30.3 s auto** and **14.0-16.1 s explicit
       English**, with a first-after-restart result of 13.06 s. The browser never
-      called the sync transcription route. The preview stayed read-only until
-      **Edit text** and was not auto-sent.
+      called the sync transcription route. The preview was directly editable and was
+      not auto-sent.
 - [x] Live long async job: a 59.73 s English recording returned `202` in
       0.03 s, reached `completed` in 76.3 s through owner-only polling, and the
       app temp directory was empty afterwards. This validates the proxy-deadline

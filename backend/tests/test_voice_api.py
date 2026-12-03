@@ -357,6 +357,79 @@ async def test_vad_and_language_prompt_request_contract() -> None:
 
 
 @requires_ffmpeg
+async def test_short_english_uses_fast_endpoint_and_other_modes_stay_large() -> None:
+    settings = load_settings(env_file=None)
+    settings.whisper_base_url = "http://large.test"
+    settings.whisper_fast_base_url = "http://fast.test"
+    settings.whisper_model_name = "large-v3-turbo-q8_0"
+    settings.whisper_fast_model_name = "base-q5_1"
+    settings.voice_fast_max_duration_seconds = 15.0
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"text": "Fast answer", "language": "english"})
+
+    transport = httpx.MockTransport(handler)
+    result = await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=4.0)),
+        language="en",
+        settings=settings,
+        transport=transport,
+    )
+    assert seen[0] == "http://fast.test/inference"
+    assert result.model == "base-q5_1"
+    assert result.text == "Fast answer."
+
+    for language, duration in (("bg", 4.0), ("auto", 4.0), ("en", 16.0)):
+        large_result = await transcribe_upload(
+            upload=_upload(_wav_bytes(duration=duration)),
+            language=language,
+            settings=settings,
+            transport=transport,
+        )
+        assert seen[-1] == "http://large.test/inference"
+        assert large_result.model == "large-v3-turbo-q8_0"
+
+    # An unset fast URL keeps the single-service behaviour.
+    settings.whisper_fast_base_url = None
+    result = await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=4.0)),
+        language="en",
+        settings=settings,
+        transport=transport,
+    )
+    assert seen[-1] == "http://large.test/inference"
+    assert result.model == "large-v3-turbo-q8_0"
+
+
+@requires_ffmpeg
+async def test_fast_speech_failure_falls_back_to_large() -> None:
+    settings = load_settings(env_file=None)
+    settings.whisper_base_url = "http://large.test"
+    settings.whisper_fast_base_url = "http://fast.test"
+    settings.whisper_model_name = "large-v3-turbo-q8_0"
+    settings.whisper_fast_model_name = "base-q5_1"
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if "fast.test" in str(request.url):
+            raise httpx.ConnectError("fast service unavailable", request=request)
+        return httpx.Response(200, json={"text": "Fallback answer", "language": "english"})
+
+    result = await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=4.0)),
+        language="en",
+        settings=settings,
+        transport=httpx.MockTransport(handler),
+    )
+    assert seen == ["http://fast.test/inference", "http://large.test/inference"]
+    assert result.text == "Fallback answer"
+    assert result.model == "large-v3-turbo-q8_0"
+
+
+@requires_ffmpeg
 async def test_pipeline_timing_log_excludes_transcript(
     caplog, monkeypatch
 ) -> None:

@@ -215,7 +215,7 @@ async def create_transcription_job(
     return VoiceJobCreatedOut(
         job_id=job.id,
         status="queued",
-        poll_after_ms=500,
+        poll_after_ms=250,
     )
 
 

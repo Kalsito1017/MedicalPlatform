@@ -337,6 +337,10 @@ The AI Patient tab is the **patient-scoped** mode of the AI assistant:
 - Answers include **records consulted** and citation chips.
 - The tab has loading, an inline stop control, 503 (AI disabled/unreachable), 429 (rate limited), and
   generic error states.
+- Accounts with `appointment:write` also get the microphone and spoken-language
+  selector. A completed transcript is appended to the editable question box;
+  the doctor must review/edit it and press **Send question**, so audio and
+  auto-sent transcripts never reach the LLM.
 - History is filtered to this patient and stored server-side, never in the browser.
 
 #### Patient actions
@@ -663,10 +667,11 @@ sequenceDiagram
 - Each successful question is also written to the caller’s legacy exchange
   history in the same request lifecycle. Legacy rows were backfilled into
   historical threads by migration `c3d4e5f6a7b8`; nothing was deleted.
-- The sidebar groups **Pinned** and **Recent** threads, supports server-side
-  title/message search (`q`), loads more recent threads with a bounded page, and
-  marks the selected thread. Pin/unpin and single-thread delete persist
-  server-side; every mutation re-checks ownership (a foreign id is `404`).
+- The conversation-history rail groups **Pinned** and **Recent** threads,
+  supports server-side title/message search (`q`), loads more recent threads
+  with a bounded page, and marks the selected thread. Pin/unpin and single-thread
+  delete persist server-side; every mutation re-checks ownership (a foreign id
+  is `404`).
 - “Clear history” removes all own threads and legacy exchanges after
   confirmation. History is never stored in the browser and never logged with
   content.
@@ -676,13 +681,17 @@ sequenceDiagram
 ### 9.6 UI behavior
 
 - Suggested questions fill the composer; they are not auto-sent.
-- The microphone (accounts with `appointment:write`) records through the
-  existing private transcription endpoint. Voice mode replaces the textarea
-  inside the existing composer with a live timer, 32-bar real-RMS waveform,
+- The microphone (accounts with `appointment:write`) is available in both the
+  AI Assistant and AI Patient composers and records through the existing private
+  transcription endpoint. Voice mode replaces the textarea inside the existing
+  composer with a live timer, 32-bar real-RMS waveform,
   Cancel/Stop controls and the **Transcribing voice message…** state with an
-  elapsed processing timer. The AI composer always uses automatic language
-  detection and has no spoken-language picker; the scheduler and API can still
-  select English/Bulgarian explicitly. The AI path uses the authenticated
+  elapsed processing timer. The AI composer's spoken-language selector defaults
+  to the selected interface language (EN or BG), which skips Whisper's slower
+  auto-detection; **Auto** and explicit English/Bulgarian remain available.
+  Short explicit-English clips use the optional private base-model service
+  (measured 1–3 s); Bulgarian, Auto and longer clips stay on the large model.
+  The scheduler and API can still select English/Bulgarian explicitly. The AI path uses the authenticated
   short-lived job workflow and owner-only polling so long recordings are not
   tied to one HTTP request. The backend requests one greedy candidate, no
   timestamps, and no redundant language-probability pass; full audio context is
@@ -690,13 +699,14 @@ sequenceDiagram
   clips and trims long pauses. Explicit EN/BG recordings of at least 8 seconds
   from the scheduler or API add a short language-specific medical prompt;
   Auto-detect sends no prompt. No denoising filter is enabled by default because
-  the benchmark did not show a consistent gain. A successful result opens
-  a read-only **Voice message ready** preview with the recording duration and
-  detected language; **Edit text**
-  unlocks the transcript and **Save changes** returns it to preview mode. It
-  does not touch the typed draft. The doctor reviews/edits and presses **Send
-  voice message**, which adds a microphone-labelled user bubble with the
-  duration and transcript, then posts the text to the existing AI endpoint.
+  the benchmark did not show a consistent gain. A successful result opens a
+  **Voice message ready** preview with the recording duration and detected
+  language. The transcript textarea is directly editable in place; there is no
+  separate Edit text/Save changes step. It does not touch the typed draft. An
+  unchanged transcript sent with **Send voice message** is stored as a voice
+  message with a microphone-labelled user bubble; if the doctor edits it, the
+  action becomes **Send as text** and the message is stored as text. Either way
+  the reviewed text is posted to the existing AI endpoint.
   If that send stops or fails, the transcript reopens in the preview for a
   retry and any typed draft is left untouched. Recognized text keeps its
   original language, so English speech stays English under the Bulgarian
@@ -705,10 +715,10 @@ sequenceDiagram
 - `Enter` sends; `Shift+Enter` inserts a new line; IME composition Enter is
   ignored. A rapid double submit is locked before the first network call, so it
   cannot create two threads or send the question twice.
-- Desktop keeps the unified sidebar fixed and collapsible; tablet condenses it;
-  phone opens it as an off-canvas drawer with backdrop, Escape, focus
-  restoration, `inert` when closed and scroll lock. The same sidebar contains
-  the real permission-filtered navigation, so there is no duplicate rail.
+- The page uses the standard MediCore navigation sidebar and topbar; language,
+  theme and profile controls stay in the topbar. Desktop shows the conversation
+  rail beside the AI card; below 900px the rail becomes an off-canvas drawer with
+  backdrop, Escape, focus restoration, `inert` when closed and scroll lock.
 - Assistant answers carry a **Copy** control with copied/failure feedback and
   refresh-safe thread history; user bubbles stay right-aligned, answers
   full-width and readable.

@@ -164,10 +164,12 @@ headings 700 weight, tight leading.
 - **AI Patient tab** — the fifth patient-record tab, after Encounters. It
   carries the gradient header ("AI Patient"), a patient context line
   (name + MRN), chat bubbles (user right/gray, assistant left/white with
-  source chips, citations and timestamp), patient-filtered history, and the composer with send button. The old
-  right-hand AI rail is gone; the tab is full width. The patient-filtered
-  history request starts on first open (or immediately before the first ask),
-  not during the initial Summary page load.
+  source chips, citations and timestamp), patient-filtered history, and the composer with send button. Accounts
+  with `appointment:write` also get the reusable microphone and spoken-language
+  selector; a transcript is appended to the editable question box and waits for
+  an explicit **Send question**. The old right-hand AI rail is gone; the tab is
+  full width. The patient-filtered history request starts on first open (or
+  immediately before the first ask), not during the initial Summary page load.
 - **Print / Save as PDF** — patient-header action that lazily imports
   `print-record.js`, fetches the complete demographics, summary, encounter,
   laboratory and prescription record through the authenticated API, renders a
@@ -176,45 +178,58 @@ headings 700 weight, tight leading.
   interface is unaffected. Any section load failure blocks printing and offers
   a retry.
 - **AI Assistant page** (`ai.html`, nav item "AI Assistant" with the sparkles
-  icon, shown only with `patient:read`) — a full-height ChatGPT-inspired
-  workspace with **one** unified sidebar (MediCore navigation + AI controls),
-  replacing the global topbar and the old duplicate conversation rail:
-  - sidebar: brand, **New chat**, **Search & commands**, server-backed thread
-    search, the real permission-filtered `#site-nav`, **Pinned** and **Recent**
-    thread sections, **Load more** pagination, per-thread pin/unpin and delete,
-    **Clear history**, account chip, language/theme controls and legal links.
-    Threads are real owner-scoped server conversations; titles come from the
-    first question, timestamps are relative, and the selected thread is marked
-    `aria-current` and visually active. Empty, loading, error+retry, and
-    no-search-results states are explicit.
-  - desktop: fixed sidebar with a collapse control (icons remain); tablet:
-    compact collapsible sidebar; phone: off-canvas drawer with Conversations
-    toggle, backdrop, Escape close, focus restoration, `inert` when closed and
-    body scroll lock.
-  - main pane: fixed page header (**General lookup** context, New chat),
-    scrollable transcript (`#ai-response-region`), and bottom-anchored composer.
-    User messages are right-aligned bubbles; assistant answers are full-width
-    readable Markdown with heading hierarchy, lists, tables in keyboard-focusable
-    scroll regions, source chips, record-citation links, and a **Copy** action
-    with success/failure feedback. Pending answers show the heart loader and
-    **Stop**; 503, 429 and generic errors stay inline. Suggested questions fill
-    the composer and are never auto-sent.
+  icon, shown only with `patient:read`) — the standard MediCore app shell and
+  topbar, with the AI workspace in the main column:
+  - shell: the normal permission-filtered navigation sidebar and topbar. The
+    topbar keeps **Search & commands** and the real `#user-area` account chip
+    with language, theme and profile controls.
+  - main column: page header plus a two-pane workspace. The left rail is the
+    conversation history: **Conversations**, **New conversation**, server-backed
+    search, **Recent** threads (and pinned threads when present), per-thread
+    pin/unpin and delete, **Load more**, and **Clear history**. Threads are
+    owner-scoped server conversations; titles come from the first question and
+    timestamps are relative. Empty, loading, error+retry and no-search-results
+    states are explicit.
+  - right pane: gradient AI card with **General lookup** context, suggested
+    questions, transcript (`#ai-response-region`) and the composer. User messages
+    are right-aligned bubbles; assistant answers are readable Markdown with
+    heading hierarchy, lists, tables in keyboard-focusable scroll regions, source
+    chips, record-citation links and a **Copy** action with feedback. Pending
+    answers show the heart loader and **Stop**; 503, 429 and generic errors stay
+    inline. Suggested questions fill the composer and are never auto-sent.
+  - viewport layout: the page body/app shell is exactly `100dvh` with no page
+    scroll. The main column is a flex column; the AI card is a flex column with
+    fixed header/subtitle/suggested-chips, a `flex: 1; min-height: 0` transcript
+    that is the **only** vertical scroller in the chat, and a composer that is a
+    separate `flex: 0 0 auto` sibling after it. The composer is centered at the
+    same 840px maximum content width as the transcript and the chat has bottom
+    padding so the last message can scroll clear of it. The standard sidebar and
+    the conversation rail have their own overflow scrolling. Each thread's
+    in-memory scroll position is saved when switching away and restored when
+    returning; the transcript scrolls to bottom for new answers.
+  - below 959px the history rail becomes an off-canvas drawer with a
+    Conversations toggle, backdrop, Escape close, focus restoration, `inert`
+    when closed and body scroll lock. The standard topbar stays one compact row
+    (horizontal overflow only if needed); the standard nav opens as an overlay
+    so it cannot push the composer out of view.
   - thread switching aborts/cancels in-flight generation and voice work; each
     thread is loaded from `GET /ai/threads/{id}/messages`, so refresh preserves
-    the conversation. New chat creates the thread on the first send. The patient
-    AI tab remains on the legacy exchange history and is not mixed into general
-    threads.
+    the conversation. New conversation creates the thread on the first send. The
+    patient AI tab remains on the legacy exchange history and is not mixed into
+    general threads.
   Composer: microphone (for `appointment:write`) and send/stop. The microphone
   keeps the compact gradient orb in the action row; in
   voice mode the same composer surface replaces the textarea/actions with a
   deep-navy recording stage: large timer, 32-bar real-RMS waveform, separate
   Cancel and large Stop controls, then a scanning **Transcribing voice
-  message…** state. The AI composer always uses whisper auto-detection and has
-  no spoken-language picker; the appointment scheduler keeps its separate
-  manual selector. The speech image carries the pinned Silero v6.2.0 VAD model;
-  request-controlled VAD prevents silence-only hallucinations and trims long
-  pauses. Explicit EN/BG recordings of at least 8 s from the scheduler or API
-  receive a short language-specific medical prompt; Auto sends none. Denoising
+  message…** state. The AI composer's spoken-language selector defaults to the
+  selected interface language (EN or BG), with **Auto** and explicit
+  English/Bulgarian overrides; explicit languages skip whisper auto-detection.
+  The appointment scheduler keeps its separate manual selector. The speech
+  image carries the pinned Silero v6.2.0 VAD model; request-controlled VAD
+  prevents silence-only hallucinations and trims long pauses. Explicit EN/BG
+  recordings of at least 8 s receive a short language-specific medical prompt;
+  Auto sends none. Denoising
   is opt-in and disabled by default. Transcription uses the authenticated
   short-lived job workflow
   (`POST /voice/transcriptions/jobs` + owner-only polling), so a long
@@ -223,13 +238,13 @@ headings 700 weight, tight leading.
   fabricated percentages); Cancel aborts polling and sends a best-effort job
   DELETE. Browser `performance.mark`/`measure` entries record recording,
   upload, wait, and stop-to-preview timings without logging transcript content.
-  A successful transcript opens a host-owned read-only preview (Voice message
-  ready / duration / detected language / Edit text / Cancel / Send voice
-  message) inside that same composer. **Edit text** unlocks the textarea and
-  **Save changes** returns to preview. Nothing is inserted into the ordinary
-  draft or submitted until the doctor presses **Send voice message**; the
-  resulting chat bubble carries a microphone **Voice message** label, the
-  duration and the transcript. Transcripts keep their recognized language and
+  A successful transcript opens a host-owned preview (Voice message ready /
+  duration / detected language / directly editable transcript / Cancel / Send
+  voice message) inside that same composer. The transcript textarea is always
+  editable in place — there is no Edit text/Save changes toggle. Nothing is
+  inserted into the ordinary draft or submitted until the doctor presses
+  **Send voice message**; the resulting chat bubble carries a microphone
+  **Voice message** label, the duration and the transcript. Transcripts keep their recognized language and
   are marked `data-no-i18n`, so English speech stays English under the
   Bulgarian interface. Voice-origin labels are current-page presentation
   metadata because the conversation API has no source field.

@@ -277,6 +277,50 @@ await check('voice-input cancel discards, permission errors are explicit, and re
   }
 });
 
+await check('voice-input no-speech offers Record again instead of retrying the same silent clip', async () => {
+  const media = installFakeMedia();
+  const restore = installMediaGlobals(media);
+  try {
+    const document = installDom();
+    fixture(document, ['voice-button', 'voice-surface']);
+    let transcribeCalls = 0;
+    const voice = createVoiceInput({
+      buttonHost: document.getElementById('voice-button'),
+      surfaceHost: document.getElementById('voice-surface'),
+      transcribe: async () => {
+        transcribeCalls += 1;
+        return { text: '', language: 'en', model: 'base-q5_1' };
+      },
+    });
+    const surface = document.getElementById('voice-input-surface');
+    const status = document.getElementById('voice-surface').querySelector('.voice-input__status');
+
+    await voice.start();
+    await settle(30);
+    voice.stop();
+    await settle(80);
+
+    assert(voice.getState() === 'error', 'empty transcription must enter error');
+    assertContainsLocal(textOf(surface), 'No speech detected', 'no-speech error text missing');
+    const buttons = surface.querySelector('.voice-input__view.voice-input__error').querySelectorAll('button');
+    const recordAgain = buttons.find((button) => textOf(button) === 'Record again');
+    const retry = buttons.find((button) => textOf(button) === 'Retry transcription');
+    assert(recordAgain && !recordAgain.hidden, 'no-speech must offer Record again');
+    assert(!retry || retry.hidden, 'no-speech must not offer pointless Retry transcription');
+    assert(transcribeCalls === 1, 'no-speech must not auto-retry the same audio');
+
+    await recordAgain.dispatch('click');
+    await settle(30);
+    assert(['requesting', 'recording'].includes(voice.getState()), 'Record again must start a new recording');
+    assertContainsLocal(textOf(status), 'Recording', 'recording status missing after Record again');
+    voice.cancel();
+    await settle(20);
+    voice.destroy();
+  } finally {
+    restore();
+  }
+});
+
 await check('voice-input processing can be cancelled and stale results are ignored', async () => {
   const media = installFakeMedia();
   const restore = installMediaGlobals(media);
