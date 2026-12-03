@@ -16,7 +16,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr, ValidationError, field_validator, model_validator
+from pydantic import SecretStr, ValidationError, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Log record fields whose values must never appear in logs.
@@ -99,8 +99,11 @@ class Settings(BaseSettings):
 
     # --- Voice transcription (optional self-hosted whisper.cpp) ---
     whisper_base_url: str | None = None
-    whisper_timeout_seconds: int = 45
-    whisper_model_name: str = "base"
+    whisper_timeout_seconds: int = 300
+    # Build-time selector and the label returned by the API. When both are set
+    # they must match; see _validate_whisper_model_name.
+    whisper_model: str | None = None
+    whisper_model_name: str = "large-v3-turbo-q8_0"
     whisper_auth_mode: Literal["none", "bearer", "gcp_iam"] = "none"
     whisper_bearer_token: SecretStr | None = None
     whisper_audience: str | None = None
@@ -110,6 +113,46 @@ class Settings(BaseSettings):
     voice_max_upload_bytes: int = 4 * 1024 * 1024
     voice_max_duration_seconds: int = 60
     voice_ffmpeg_timeout_seconds: int = 30
+    # One CPU-heavy inference at a time by default; the app rejects a second
+    # request/job instead of oversubscribing CPU and RAM.
+    voice_max_concurrent_inferences: int = 1
+    # Completed/transient job data lives only in memory and is removed after
+    # this short TTL. Audio is kept in a private temp directory only while the
+    # job runs.
+    voice_job_ttl_seconds: int = 600
+    # Conservative optional preprocessing. The synthetic benchmark found no
+    # stable gain that justified enabling a filter globally, so the default
+    # remains the original conversion. Supported values are benchmarked in
+    # docs/SPEECH_RECOGNITION.md; arnndn remains benchmark-only because it had
+    # no consistent win and needs an extra model.
+    voice_preprocessing: Literal["none", "highpass", "afftdn"] = "none"
+    voice_highpass_hz: int = 80
+    voice_afftdn_noise_reduction: float = 12.0
+    voice_afftdn_noise_floor: float = -40.0
+    # Silero VAD is request-controlled; the speech image must contain the
+    # pinned ggml-silero-v6.2.0 model. Conservative defaults preserve quiet
+    # consonants and word edges while rejecting silence-only clips.
+    voice_vad_enabled: bool = True
+    voice_vad_threshold: float = 0.35
+    voice_vad_min_speech_ms: int = 250
+    voice_vad_min_silence_ms: int = 500
+    voice_vad_speech_pad_ms: int = 300
+    voice_vad_samples_overlap: float = 0.15
+    # Language-specific prompts are used only for an explicitly selected
+    # language and recordings at least this long. Auto-detect never receives a
+    # prompt because the spoken language is not known before inference.
+    voice_prompt_enabled: bool = True
+    voice_prompt_min_duration_seconds: float = 8.0
+    voice_prompt_en: str = (
+        "Clinical conversation. Medical history, diagnosis, blood pressure, "
+        "hemoglobin, creatinine, potassium, sodium, glucose, ultrasound, "
+        "electrocardiogram, hypertension, diabetes."
+    )
+    voice_prompt_bg: str = (
+        "Медицински разговор. Анамнеза, диагноза, артериално налягане, "
+        "хемоглобин, креатинин, калий, натрий, глюкоза, ехография, "
+        "електрокардиограма, хипертония, захарен диабет."
+    )
 
     # --- Staff-message attachments ---
     # Stored in PostgreSQL with the message; the exact-route body allowance is
@@ -176,12 +219,90 @@ class Settings(BaseSettings):
             )
         return value
 
-    @field_validator("whisper_timeout_seconds", "voice_ffmpeg_timeout_seconds")
+    @field_validator("whisper_timeout_seconds")
     @classmethod
-    def _validate_voice_timeouts(cls, value: int) -> int:
-        if not 1 <= value <= 120:
-            raise ValueError("Voice timeouts must be between 1 and 120 seconds.")
+    def _validate_whisper_timeout(cls, value: int) -> int:
+        if not 1 <= value <= 600:
+            raise ValueError("WHISPER_TIMEOUT_SECONDS must be between 1 and 600 seconds.")
         return value
+
+    @field_validator("voice_ffmpeg_timeout_seconds")
+    @classmethod
+    def _validate_ffmpeg_timeout(cls, value: int) -> int:
+        if not 1 <= value <= 120:
+            raise ValueError("VOICE_FFMPEG_TIMEOUT_SECONDS must be between 1 and 120 seconds.")
+        return value
+
+    @field_validator("voice_max_concurrent_inferences")
+    @classmethod
+    def _validate_voice_concurrency(cls, value: int) -> int:
+        if not 1 <= value <= 4:
+            raise ValueError("VOICE_MAX_CONCURRENT_INFERENCES must be between 1 and 4.")
+        return value
+
+    @field_validator("voice_job_ttl_seconds")
+    @classmethod
+    def _validate_voice_job_ttl(cls, value: int) -> int:
+        if not 60 <= value <= 3600:
+            raise ValueError("VOICE_JOB_TTL_SECONDS must be between 60 and 3600 seconds.")
+        return value
+
+    @field_validator("voice_highpass_hz")
+    @classmethod
+    def _validate_voice_highpass(cls, value: int) -> int:
+        if not 20 <= value <= 500:
+            raise ValueError("VOICE_HIGHPASS_HZ must be between 20 and 500.")
+        return value
+
+    @field_validator("voice_afftdn_noise_reduction")
+    @classmethod
+    def _validate_voice_afftdn_nr(cls, value: float) -> float:
+        if not 0.01 <= value <= 97:
+            raise ValueError("VOICE_AFFTDN_NOISE_REDUCTION must be between 0.01 and 97.")
+        return value
+
+    @field_validator("voice_afftdn_noise_floor")
+    @classmethod
+    def _validate_voice_afftdn_nf(cls, value: float) -> float:
+        if not -80 <= value <= -20:
+            raise ValueError("VOICE_AFFTDN_NOISE_FLOOR must be between -80 and -20.")
+        return value
+
+    @field_validator("voice_vad_threshold", "voice_vad_samples_overlap")
+    @classmethod
+    def _validate_unit_interval(cls, value: float) -> float:
+        if not 0 <= value <= 1:
+            raise ValueError("VAD threshold and overlap must be between 0 and 1.")
+        return value
+
+    @field_validator("voice_vad_min_speech_ms", "voice_vad_min_silence_ms")
+    @classmethod
+    def _validate_vad_duration(cls, value: int) -> int:
+        if not 0 <= value <= 5000:
+            raise ValueError("VAD speech/silence durations must be between 0 and 5000 ms.")
+        return value
+
+    @field_validator("voice_vad_speech_pad_ms")
+    @classmethod
+    def _validate_vad_pad(cls, value: int) -> int:
+        if not 0 <= value <= 1000:
+            raise ValueError("VOICE_VAD_SPEECH_PAD_MS must be between 0 and 1000.")
+        return value
+
+    @field_validator("voice_prompt_min_duration_seconds")
+    @classmethod
+    def _validate_prompt_min_duration(cls, value: float) -> float:
+        if not 0 <= value <= 60:
+            raise ValueError("VOICE_PROMPT_MIN_DURATION_SECONDS must be between 0 and 60.")
+        return value
+
+    @field_validator("voice_prompt_en", "voice_prompt_bg")
+    @classmethod
+    def _validate_prompt_text(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if len(cleaned) > 1000:
+            raise ValueError("Voice prompts must be at most 1000 characters.")
+        return cleaned
 
     @field_validator("whisper_base_url")
     @classmethod
@@ -202,6 +323,18 @@ class Settings(BaseSettings):
                 "WHISPER_BASE_URL must be an http(s) origin without credentials, path, or query."
             )
         return value.strip().rstrip("/")
+
+    @field_validator("whisper_model_name")
+    @classmethod
+    def _validate_whisper_model_name(
+        cls, value: str, info: ValidationInfo
+    ) -> str:
+        selected = info.data.get("whisper_model")
+        if selected and value != selected:
+            raise ValueError(
+                "WHISPER_MODEL and WHISPER_MODEL_NAME must match."
+            )
+        return value
 
     @model_validator(mode="after")
     def _validate_whisper_auth(self) -> "Settings":

@@ -198,6 +198,10 @@ export const ICONS = {
   x: `${SVG_OPEN}<path d="M6 6 18 18"/><path d="M18 6 6 18"/></svg>`,
   plus: `${SVG_OPEN}<path d="M12 5v14"/><path d="M5 12h14"/></svg>`,
   send: `${SVG_OPEN}<path d="m21 3-9.5 9.5"/><path d="M21 3 14.5 21l-3-7.5-7.5-3z"/></svg>`,
+  mic: `${SVG_OPEN}<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg>`,
+  stop: `${SVG_OPEN}<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/></svg>`,
+  pencil: `${SVG_OPEN}<path d="m4 20 4.4-1 10.1-10.1a2.1 2.1 0 0 0-3-3L5.4 16z"/><path d="m13.8 6.6 3.6 3.6"/></svg>`,
+  pin: `${SVG_OPEN}<path d="m15 4 5 5-3 1-4 4-1 4-5-5 4-1 4-4z"/><path d="m9 15-5 5"/></svg>`,
   paperclip: `${SVG_OPEN}<path d="m20.5 11.5-8.4 8.4a5 5 0 0 1-7.1-7.1l9-9a3.4 3.4 0 0 1 4.8 4.8l-8.9 8.9a1.8 1.8 0 0 1-2.5-2.5l8.2-8.2"/></svg>`,
   file: `${SVG_OPEN}<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>`,
   download: `${SVG_OPEN}<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>`,
@@ -347,16 +351,11 @@ export function avatar(name, { size = '', label = '', photo = null } = {}) {
 
 /**
  * A <kbd> chip for a real keyboard shortcut (e.g. "⌘K", "Enter"). Used in
- * search/command affordances, the AI composer hints, and the command menu
- * footer. `keys` accepts one label or an array rendered as "Shift+Enter".
+ * search/command affordances and the command-menu footer. `keys` accepts one
+ * label or an array rendered as "Shift+Enter".
  */
 export function kbdChip(...keys) {
   return el('kbd', { class: 'kbd', text: keys.flat().filter(Boolean).join('+') });
-}
-
-/** A shortcut hint line: kbdChip('Enter') + ' to send' entries as children. */
-export function shortcutHint(...children) {
-  return el('p', { class: 'ai-keyboard-hint' }, children.flat());
 }
 
 /* ---------------------------------------------------- motion + transitions */
@@ -1182,6 +1181,23 @@ export function wireFooterDialogs(root) {
   for (const button of scope.querySelectorAll('[data-open-about]')) {
     button.addEventListener('click', openAbout);
   }
+}
+
+/**
+ * Mounts the language and theme switchers into one right-aligned group.
+ * Public headers keep both controls in a shared actions container so they stay
+ * adjacent on wide screens; a missing container is created for older markup.
+ */
+export function mountHeaderSwitchers(header, actionsClass) {
+  if (!header || typeof document === 'undefined' || !actionsClass) return null;
+  let actions = header.querySelector(`.${actionsClass}`);
+  if (!actions) {
+    actions = el('div', { class: actionsClass });
+    header.append(actions);
+  }
+  if (!actions.querySelector('.language-switcher')) i18n.mountSwitcher(actions);
+  if (!actions.querySelector('.theme-switcher')) theme.mountSwitcher(actions);
+  return actions;
 }
 
 /* -------------------------------------------------------------- app chrome */

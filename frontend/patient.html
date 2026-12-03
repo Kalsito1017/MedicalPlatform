@@ -279,21 +279,16 @@
                       <label for="ai-question">Your question about this patient</label>
                       <div class="ai-composer__box">
                         <textarea id="ai-question" rows="2"
-                                  aria-describedby="ai-question-hint ai-keyboard-hint ai-char-count"
+                                  aria-describedby="ai-question-error"
                                   placeholder="Ask a question about this patient..."></textarea>
                         <button class="ai-send hit-slop" type="button" id="ai-submit" aria-label="Send question" title="Send question">
                           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 3-9.5 9.5"/><path d="M21 3 14.5 21l-3-7.5-7.5-3z"/></svg>
                         </button>
+                        <button class="ai-send ai-stop hit-slop" type="button" id="ai-stop" aria-label="Stop generating" title="Stop generating" hidden>
+                          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>
+                        </button>
                       </div>
-                      <p class="field-hint" id="ai-question-hint">Up to 2000 characters. Questions and answers are stored in
-                        this account&rsquo;s server-side history &mdash; never in this browser &mdash; and can be cleared
-                        from the AI Assistant page.</p>
-                      <p class="field-hint ai-keyboard-hint" id="ai-keyboard-hint"><kbd class="kbd">Enter</kbd> to send &middot; <kbd class="kbd">Shift</kbd>+<kbd class="kbd">Enter</kbd> for a new line.</p>
-                      <p class="char-counter" id="ai-char-count">0 / 2000 characters</p>
                       <p class="field-error" id="ai-question-error" hidden></p>
-                    </div>
-                    <div class="form-actions">
-                      <button class="btn btn-secondary" type="button" id="ai-cancel" hidden>Cancel request</button>
                     </div>
                   </form>
                   <div id="ai-status" class="visually-hidden" role="status" aria-live="polite"></div>

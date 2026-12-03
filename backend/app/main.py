@@ -42,7 +42,11 @@ from app.config import (
 )
 from app.db.base import dispose_engine
 from app.errors import AppError, RateLimited
-from app.services.voice import VOICE_TRANSCRIPTION_PATH
+from app.services.voice import (
+    VOICE_TRANSCRIPTION_JOB_PATH,
+    VOICE_TRANSCRIPTION_PATH,
+    VoiceJobManager,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -433,10 +437,12 @@ def frontend_response(request: Request) -> Response | None:
 
     - Existing files are served with explicit media types (extension-less paths
       map to ``<name>.html``, so ``/dashboard`` == ``/dashboard.html``).
-    - Unknown extension-less paths serve the custom ``404.html`` page with a
-      real 404 status for browser navigations (``Accept: text/html``) only. API
-      and JSON clients keep the frozen ``404 not_found`` envelope.
-    - Unknown paths with a file extension (assets) are never shadowed: 404.
+    - Unknown page paths (extension-less or ``.html``/``.htm``) serve the custom
+      ``404.html`` page with a real 404 status for browser navigations
+      (``Accept: text/html``) only. API and JSON clients keep the frozen
+      ``404 not_found`` envelope.
+    - Unknown paths with any other file extension (assets) are never shadowed:
+      404.
     - Traversal outside the frontend directory and API/health/docs paths never
       resolve to files.
     """
@@ -461,10 +467,13 @@ def frontend_response(request: Request) -> Response | None:
 
     if target.is_file():
         return _file_response(target)
-    if not target.suffix:
-        html_alias = target.with_suffix(".html")
-        if html_alias.is_file():
-            return _file_response(html_alias)
+    # A typo such as /dashbord.html is still a page navigation, not an asset.
+    is_page_path = not target.suffix or target.suffix.lower() in {".html", ".htm"}
+    if is_page_path:
+        if not target.suffix:
+            html_alias = target.with_suffix(".html")
+            if html_alias.is_file():
+                return _file_response(html_alias)
         not_found_page = root / "404.html"
         if _wants_html_navigation(request) and not_found_page.is_file():
             return _file_response(not_found_page, status_code=404)
@@ -648,6 +657,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the FastAPI application. Raises ConfigurationError on bad config."""
     settings = settings or get_settings()
     setup_logging(settings.log_level)
+    voice_guard = asyncio.Semaphore(settings.voice_max_concurrent_inferences)
+    voice_jobs = VoiceJobManager(settings, voice_guard)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -657,6 +668,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             _record_startup_event()
         )
         yield
+        await voice_jobs.shutdown()
         startup_event.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await startup_event
@@ -673,6 +685,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.voice_inference_semaphore = voice_guard
+    app.state.voice_jobs = voice_jobs
     frontend_dir = settings.resolved_frontend_dir
     app.state.frontend_dir = frontend_dir
     hashes = inline_script_hashes(frontend_dir)
@@ -694,6 +708,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_bytes=settings.request_max_body_bytes,
         route_limits={
             ("POST", VOICE_TRANSCRIPTION_PATH): settings.voice_max_upload_bytes,
+            (
+                "POST",
+                VOICE_TRANSCRIPTION_JOB_PATH,
+            ): settings.voice_max_upload_bytes,
             (
                 "POST",
                 "/api/v1/messages/attachments",

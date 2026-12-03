@@ -104,7 +104,7 @@ These are enforced in code and tests, not by convention:
 | PostgreSQL | Five schemas: `admin`, `patients`, `laboratory`, `medications`, `scheduling` | migrations + seed |
 | Internal MCP server | Seven narrow read-only tools for the AI | `backend/app/mcp/` |
 | LLM provider abstraction | The only code that talks to the model API | `backend/app/llm/` |
-| Private speech service | whisper.cpp Base multilingual, CPU-only | `speech/` |
+| Private speech service | whisper.cpp Large-v3-Turbo Q8_0 multilingual, CPU-only (Q5_0 fallback) | `speech/` |
 | Print/PDF | Dedicated A4 print stylesheet and record renderer | `frontend/assets/js/print-record.js`, `print.css` |
 
 ---
@@ -335,7 +335,7 @@ The AI Patient tab is the **patient-scoped** mode of the AI assistant:
 - Only three tools are allowed in this mode: patient summary, lab results, and recent
   prescriptions, each bound to the verified patient ID.
 - Answers include **records consulted** and citation chips.
-- The tab has loading, cancel, 503 (AI disabled/unreachable), 429 (rate limited), and
+- The tab has loading, an inline stop control, 503 (AI disabled/unreachable), 429 (rate limited), and
   generic error states.
 - History is filtered to this patient and stored server-side, never in the browser.
 
@@ -510,7 +510,7 @@ sequenceDiagram
 - The voice card defaults to **Auto-detect**.
 - The voice upload route has an exact 4 MiB allowance (hard cap 8 MiB); all other
   routes stay at the global 1 MiB limit.
-- whisper.cpp Base multilingual detects Bulgarian or English.
+- whisper.cpp Large-v3-Turbo Q8_0 multilingual detects Bulgarian or English.
 - The backend requests `verbose_json` and reads `language`,
   `detected_language`, and `language_probabilities`.
 - The response reports `en` or `bg`; the UI shows the detected language.
@@ -651,21 +651,69 @@ sequenceDiagram
 - If the LLM is disabled or unreachable, the endpoint returns `503` and the rest of the
   app continues to work.
 
-### 9.5 Conversation history
+### 9.5 Threads and history
 
-- Each successful question is stored server-side in the caller’s private history.
-- The left rail lists conversations newest first, with client-side search.
-- Selecting a conversation shows the full saved answer and citations.
-- “Clear history” requires confirmation and clears the caller’s history only.
-- History is never stored in the browser and never logged with content.
-- The patient-scoped tab filters history to the current patient.
+- The general AI Assistant uses real multi-turn **threads** (`admin.ai_thread` +
+  `admin.ai_message`), additive to the legacy per-exchange history. Each thread
+  is owner-scoped and carries an optional patient context; the AI Assistant
+  workspace only lists general threads.
+- The first question creates the thread and supplies its title; each later
+  question in that thread receives the last 8 messages / 6,000 characters of
+  context, marked in the system prompt as untrusted prior conversation.
+- Each successful question is also written to the caller’s legacy exchange
+  history in the same request lifecycle. Legacy rows were backfilled into
+  historical threads by migration `c3d4e5f6a7b8`; nothing was deleted.
+- The sidebar groups **Pinned** and **Recent** threads, supports server-side
+  title/message search (`q`), loads more recent threads with a bounded page, and
+  marks the selected thread. Pin/unpin and single-thread delete persist
+  server-side; every mutation re-checks ownership (a foreign id is `404`).
+- “Clear history” removes all own threads and legacy exchanges after
+  confirmation. History is never stored in the browser and never logged with
+  content.
+- The patient AI tab keeps the patient-filtered legacy exchange history; it does
+  not share or merge patient contexts with general threads.
 
 ### 9.6 UI behavior
 
 - Suggested questions fill the composer; they are not auto-sent.
-- Composer limit: 2,000 characters, with a live counter.
-- `Enter` sends; `Shift+Enter` inserts a new line.
-- Cancel stops the request.
+- The microphone (accounts with `appointment:write`) records through the
+  existing private transcription endpoint. Voice mode replaces the textarea
+  inside the existing composer with a live timer, 32-bar real-RMS waveform,
+  Cancel/Stop controls and the **Transcribing voice message…** state with an
+  elapsed processing timer. The AI composer always uses automatic language
+  detection and has no spoken-language picker; the scheduler and API can still
+  select English/Bulgarian explicitly. The AI path uses the authenticated
+  short-lived job workflow and owner-only polling so long recordings are not
+  tied to one HTTP request. The backend requests one greedy candidate, no
+  timestamps, and no redundant language-probability pass; full audio context is
+  preserved for Bulgarian accuracy. Pinned Silero VAD rejects silence-only
+  clips and trims long pauses. Explicit EN/BG recordings of at least 8 seconds
+  from the scheduler or API add a short language-specific medical prompt;
+  Auto-detect sends no prompt. No denoising filter is enabled by default because
+  the benchmark did not show a consistent gain. A successful result opens
+  a read-only **Voice message ready** preview with the recording duration and
+  detected language; **Edit text**
+  unlocks the transcript and **Save changes** returns it to preview mode. It
+  does not touch the typed draft. The doctor reviews/edits and presses **Send
+  voice message**, which adds a microphone-labelled user bubble with the
+  duration and transcript, then posts the text to the existing AI endpoint.
+  If that send stops or fails, the transcript reopens in the preview for a
+  retry and any typed draft is left untouched. Recognized text keeps its
+  original language, so English speech stays English under the Bulgarian
+  interface. Audio never reaches the LLM.
+- Composer limit: 2,000 characters, enforced with an inline error when exceeded.
+- `Enter` sends; `Shift+Enter` inserts a new line; IME composition Enter is
+  ignored. A rapid double submit is locked before the first network call, so it
+  cannot create two threads or send the question twice.
+- Desktop keeps the unified sidebar fixed and collapsible; tablet condenses it;
+  phone opens it as an off-canvas drawer with backdrop, Escape, focus
+  restoration, `inert` when closed and scroll lock. The same sidebar contains
+  the real permission-filtered navigation, so there is no duplicate rail.
+- Assistant answers carry a **Copy** control with copied/failure feedback and
+  refresh-safe thread history; user bubbles stay right-aligned, answers
+  full-width and readable.
+- The inline stop button aborts the in-flight request. `/ai/ask` is not
+  streamed, so the server may still finish and save the answer to history.
 - 503, 429 with retry countdown, network, and generic error states are explicit.
 - Answers render through the safe Markdown renderer: headings, lists, tables, bold,
   and citations; hostile HTML is rendered as text.
@@ -731,9 +779,13 @@ accounts with `analytics:read` (Clinical Admin).
 
 ### 12.1 Filters
 
-- Presets: Last 7 days, Last 30 days, Last 90 days, This year.
-- Custom start/end dates (inclusive UTC dates, maximum 366 days).
-- One summary request per filter change; charts do not fan out per section.
+- Two-month date-range picker with presets: Today, Yesterday, Last 7 Days,
+  Last 30 Days, This Month, and Last Month.
+- Custom start/end dates selected from the two month grids (inclusive UTC
+  dates, maximum 366 days). Apply commits; Cancel reverts; the clear control
+  restores the 30-day default.
+- One summary request per applied filter change; charts do not fan out per
+  section.
 - Stale-while-revalidate caching keyed by path + date range.
 
 ### 12.2 Sections
@@ -1007,8 +1059,10 @@ erDiagram
 | Appointments | `POST /api/v1/appointments/transcription-corrections` | `appointment:write` |
 | Voice | `POST /api/v1/voice/transcriptions` | `appointment:write` |
 | AI | `POST /api/v1/ai/ask` | `patient:read` |
-| AI | `GET /api/v1/ai/conversations` | `patient:read` |
-| AI | `DELETE /api/v1/ai/conversations` | `patient:read` |
+| AI | `GET/POST /api/v1/ai/threads` | `patient:read` |
+| AI | `GET/PATCH/DELETE /api/v1/ai/threads/{id}` | `patient:read` |
+| AI | `GET /api/v1/ai/threads/{id}/messages` | `patient:read` |
+| AI | `GET/DELETE /api/v1/ai/conversations` | `patient:read` |
 | Messages | `GET /api/v1/messages` | `message:read` |
 | Messages | `POST /api/v1/messages` | `message:write` |
 | Messages | `POST /api/v1/messages/attachments` | `message:write` |

@@ -48,6 +48,7 @@ const JS = new URL('../assets/js/', import.meta.url).href;
 // Shared module for date expectations: Intl output varies slightly across ICU
 // versions (e.g. "Sept" vs "Sep"), so assertions compare against ui.formatDate.
 const ui = await import(JS + 'ui.js');
+const i18n = await import(JS + 'i18n.js');
 // The in-memory response cache survives across module instances; every scenario
 // boots a fresh document (= a fresh page load), so it starts cold exactly like
 // a real navigation. The SWR scenario loads twice within one scenario.
@@ -75,6 +76,15 @@ function assertContains(text, needle, message) {
   assert(text.includes(needle), `${message} — expected to find ${JSON.stringify(needle)} in output`);
 }
 
+async function waitFor(condition, timeout = 1200) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    if (condition()) return true;
+    await settle(20);
+  }
+  return false;
+}
+
 const DOCTOR = {
   id: 'u1',
   email: 'doctor@example.com',
@@ -86,6 +96,10 @@ const DOCTOR = {
 const PATIENT_WRITER = {
   ...DOCTOR,
   permissions: [...DOCTOR.permissions, 'patient:write'],
+};
+const AI_VOICE_DOCTOR = {
+  ...DOCTOR,
+  permissions: [...DOCTOR.permissions, 'appointment:write'],
 };
 const PATIENT_NURSE = {
   ...DOCTOR,
@@ -466,6 +480,89 @@ const CONVERSATIONS = {
 };
 const EMPTY_CONVERSATIONS = { items: [], total: 0, limit: 20, offset: 0 };
 
+const THREADS = {
+  items: [
+    {
+      id: 'thread-1',
+      patient_id: null,
+      title: 'What is the latest haemoglobin?',
+      pinned: false,
+      message_count: 2,
+      created_at: minutesAgo(5),
+      updated_at: minutesAgo(5),
+    },
+    {
+      id: 'thread-2',
+      patient_id: null,
+      title: 'Which patients are on metformin?',
+      pinned: false,
+      message_count: 2,
+      created_at: minutesAgo(90),
+      updated_at: minutesAgo(90),
+    },
+  ],
+  total: 2,
+  limit: 20,
+  offset: 0,
+};
+const EMPTY_THREADS = { items: [], total: 0, limit: 20, offset: 0 };
+const THREAD_MESSAGES = {
+  'thread-1': {
+    items: [
+      {
+        id: 'msg-1a',
+        role: 'user',
+        content: 'What is the latest haemoglobin?',
+        source: 'typed',
+        used_tools: [],
+        citations: [],
+        model: null,
+        created_at: minutesAgo(6),
+      },
+      {
+        id: 'msg-1b',
+        role: 'assistant',
+        content: 'The latest haemoglobin is 13.5 g/dL.\n\nIt is within the recorded reference range.',
+        source: 'typed',
+        used_tools: ['get_patient_lab_results'],
+        citations: [{ type: 'patient', id: 'p1' }, { type: 'lab_result', id: 'LAB-0001' }],
+        model: 'model-1',
+        created_at: minutesAgo(5),
+      },
+    ],
+    total: 2,
+    limit: 100,
+    offset: 0,
+  },
+  'thread-2': {
+    items: [
+      {
+        id: 'msg-2a',
+        role: 'user',
+        content: 'Which patients are on metformin?',
+        source: 'typed',
+        used_tools: [],
+        citations: [],
+        model: null,
+        created_at: minutesAgo(91),
+      },
+      {
+        id: 'msg-2b',
+        role: 'assistant',
+        content: 'One patient is on metformin.',
+        source: 'typed',
+        used_tools: ['find_patients_by_medication'],
+        citations: [],
+        model: 'model-1',
+        created_at: minutesAgo(90),
+      },
+    ],
+    total: 2,
+    limit: 100,
+    offset: 0,
+  },
+};
+
 /* -------------------------------------------- analytics fixtures (wave U) */
 
 // Mirrors the documented GET /analytics/summary payload exactly
@@ -770,11 +867,14 @@ const ANALYTICS_IDS = [
   'analytics-status',
   'analytics-error-region',
   'analytics-filter-form',
-  'analytics-range',
-  'analytics-start',
-  'analytics-end',
-  'analytics-custom',
-  'analytics-reset',
+  'analytics-range-trigger',
+  'analytics-range-label',
+  'analytics-range-popover',
+  'analytics-range-presets',
+  'analytics-range-calendar',
+  'analytics-range-apply',
+  'analytics-range-cancel',
+  'analytics-range-clear',
   'analytics-range-error',
   'analytics-filter-summary',
   'kpi-region',
@@ -797,12 +897,22 @@ const AI_PAGE_IDS = [
   'ai-response-region',
   'ai-question-form',
   'ai-question',
-  'ai-char-count',
   'ai-question-error',
   'ai-submit',
-  'ai-cancel',
+  'ai-stop',
+  'ai-composer-box',
+  'ai-composer-actions',
+  'ai-pinned-section',
+  'ai-pinned-list',
+  'ai-recent-heading',
+  'ai-load-more',
+  'ai-sidebar-collapse',
+  'ai-new-chat-top',
+  'ai-chat-scroll',
+  'ai-voice-button',
+  'ai-voice-surface-host',
+  'ai-voice-preview',
   'ai-status',
-  'ai-patient-link',
   'ai-empty-note',
   'ai-context-label',
   'ai-history',
@@ -840,10 +950,9 @@ const AI_IDS = [
   'ai-patient-context',
   'ai-question-form',
   'ai-question',
-  'ai-char-count',
   'ai-question-error',
   'ai-submit',
-  'ai-cancel',
+  'ai-stop',
   'ai-status',
   'ai-response-region',
   'ai-quick-actions',
@@ -985,7 +1094,7 @@ const PATIENT_DIAGNOSES = {
   offset: 0,
 };
 
-function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIENT_DIAGNOSES, labs, trend = LAB_TRENDS, prescriptions, encounters = ENCOUNTERS, staff, audit, ai, conversations, analytics, messages, messageRecipients, messageCounts, routes = [], calls = [] }) {
+function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIENT_DIAGNOSES, labs, trend = LAB_TRENDS, prescriptions, encounters = ENCOUNTERS, staff, audit, ai, conversations, threads, threadMessages = THREAD_MESSAGES, analytics, messages, messageRecipients, messageCounts, routes = [], calls = [] }) {
   // A payload carrying a numeric `status` (and no `ok` flag) is an error
   // response: { status, code?, message?, retryAfter? }. A non-200 success
   // carries `ok: true` (e.g. { status: 204, ok: true }).
@@ -1060,6 +1169,63 @@ function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIEN
     if (path.endsWith('/ai/ask') && method === 'POST') {
       if (ai === undefined) throw new Error(`unstubbed request: ${method} ${url}`);
       return respond(ai);
+    }
+    if (path.endsWith('/ai/threads') && method === 'GET') {
+      const page = threads || EMPTY_THREADS;
+      const params = new URLSearchParams(url.split('?')[1] || '');
+      let items = Array.isArray(page.items) ? page.items.slice() : [];
+      if (params.get('pinned') === 'true') items = items.filter((item) => item.pinned);
+      if (params.get('pinned') === 'false') items = items.filter((item) => !item.pinned);
+      const query = (params.get('q') || '').toLowerCase();
+      if (query) items = items.filter((item) => String(item.title || '').toLowerCase().includes(query));
+      return respond({ ...page, items, total: items.length });
+    }
+    if (path.endsWith('/ai/threads') && method === 'POST') {
+      const created = {
+        id: 'thread-new',
+        patient_id: null,
+        title: 'New thread',
+        pinned: false,
+        message_count: 0,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      if (threads) {
+        threads.items = [created, ...(threads.items || [])];
+        threads.total = (threads.total || 0) + 1;
+      }
+      return json(201, created);
+    }
+    if (/\/ai\/threads\/[^/]+\/messages$/.test(path) && method === 'GET') {
+      const id = path.match(/\/ai\/threads\/([^/]+)\/messages$/)[1];
+      return respond(threadMessages[id] || { items: [], total: 0, limit: 100, offset: 0 });
+    }
+    if (/\/ai\/threads\/[^/]+$/.test(path) && method === 'GET') {
+      const id = path.match(/\/ai\/threads\/([^/]+)$/)[1];
+      const found = threads && threads.items.find((item) => item.id === id);
+      return respond(found || { status: 404, message: 'Thread not found.' });
+    }
+    if (/\/ai\/threads\/[^/]+$/.test(path) && method === 'PATCH') {
+      const id = path.match(/\/ai\/threads\/([^/]+)$/)[1];
+      const found = threads && threads.items.find((item) => item.id === id);
+      const patch = typeof init.body === 'string' ? JSON.parse(init.body) : {};
+      if (found && typeof patch.pinned === 'boolean') found.pinned = patch.pinned;
+      return respond(found ? { ...found } : { status: 404, message: 'Thread not found.' });
+    }
+    if (/\/ai\/threads\/[^/]+$/.test(path) && method === 'DELETE') {
+      const id = path.match(/\/ai\/threads\/([^/]+)$/)[1];
+      if (threads) {
+        threads.items = (threads.items || []).filter((item) => item.id !== id);
+        threads.total = Math.max(0, (threads.total || 0) - 1);
+      }
+      return json(204, null);
+    }
+    if (path.endsWith('/ai/threads') && method === 'DELETE') {
+      if (threads) {
+        threads.items = [];
+        threads.total = 0;
+      }
+      return json(204, null);
     }
     if (path.endsWith('/ai/conversations') && method === 'GET') {
       return respond(conversations === undefined ? EMPTY_CONVERSATIONS : conversations);
@@ -1815,7 +1981,7 @@ await check('AI panel enforces the 2000-character question limit', async () => {
   const submit = document.getElementById('ai-submit');
   input.value = 'x'.repeat(2001);
   await input.dispatch('input');
-  assertContains(textOf(document.getElementById('ai-char-count')), '2001 / 2000 characters', 'counter must show the length');
+  assertContains(textOf(document.getElementById('ai-question-error')), '2000', 'over-limit error missing');
   assertEqualLocal(submit.disabled, true, 'submit must disable over the limit');
   assertEqualLocal(input.getAttribute('aria-invalid'), 'true', 'textarea must be marked invalid over the limit');
   await document.getElementById('ai-question-form').dispatch('submit');
@@ -1832,7 +1998,7 @@ await check('AI panel enforces the 2000-character question limit', async () => {
   assertEqualLocal(JSON.parse(askCall.init.body).question.length, 2000, 'question length wrong');
 });
 
-await check('AI panel shows a loading state and supports cancelling the request', async () => {
+await check('AI panel shows a loading state and supports stopping the generation', async () => {
   const baseFetch = makeFetch({ patient: PATIENT, summary: SUMMARY, labs: LABS, prescriptions: PRESCRIPTIONS });
   globalThis.fetch = async (url, init = {}) => {
     if (url.includes('/ai/ask')) {
@@ -1866,13 +2032,15 @@ await check('AI panel shows a loading state and supports cancelling the request'
   assert(pendingAnswer.querySelector('.heart-loader__img'), 'the pending answer must show the heart loader');
   assert(pendingAnswer.querySelector('.heart-loader--lg'), 'the answer region takes the lg heart');
   assertEqualLocal(pendingAnswer.querySelector('.ai-avatar'), null, 'loading state must not show the assistant plus avatar');
-  assertEqualLocal(document.getElementById('ai-cancel').hidden, false, 'cancel button must show while loading');
+  assertEqualLocal(document.getElementById('ai-stop').hidden, false, 'stop button must show while loading');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, true, 'send button must hide while loading');
 
-  await document.getElementById('ai-cancel').dispatch('click');
+  await document.getElementById('ai-stop').dispatch('click');
   await settle();
-  assertContains(textOf(document.getElementById('ai-response-region')), 'Request cancelled', 'cancel outcome missing');
-  assertContains(textOf(document.getElementById('ai-status')), 'Request cancelled', 'cancel not announced');
+  assertContains(textOf(document.getElementById('ai-response-region')), 'Request stopped', 'stop outcome missing');
+  assertContains(textOf(document.getElementById('ai-status')), 'Request stopped', 'stop not announced');
   assertEqualLocal(document.getElementById('ai-submit').disabled, false, 'submit must re-enable after cancel');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send button must return after cancel');
 });
 
 await check('AI panel is not interactive without permission to view patients', async () => {
@@ -1940,6 +2108,633 @@ await check('AI page sends a general question and renders bubbles, chips, and li
 
   const hrefs = document.getElementById('ai-response-region').querySelectorAll('a').map((a) => a.getAttribute('href'));
   assert(hrefs.includes('patient.html?id=p1'), 'patient citation link missing');
+});
+
+await check('AI page fills suggestion chips in the active language', async () => {
+  i18n.setLanguage('bg');
+  try {
+    globalThis.fetch = makeFetch({ me: DOCTOR, ai: AI_GENERAL_ANSWER });
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+    const firstChip = document.getElementById('ai-suggestions').querySelector('button');
+    assert(firstChip, 'suggestion chip missing');
+    await firstChip.dispatch('click');
+    const expected = i18n.t('Which patients have abnormal potassium results?');
+    assertEqualLocal(expected, 'Кои пациенти имат резултати за калий извън нормата?', 'Bulgarian suggestion missing');
+    assertEqualLocal(document.getElementById('ai-question').value, expected, 'suggestion must fill the composer in Bulgarian');
+  } finally {
+    i18n.setLanguage('en');
+  }
+});
+
+function installAiVoiceMedia() {
+  let stoppedTracks = 0;
+  let permissionDenied = false;
+  const stream = {
+    getTracks() {
+      return [{ stop() { stoppedTracks += 1; } }];
+    },
+  };
+  const fakeNavigator = {
+    mediaDevices: {
+      async getUserMedia() {
+        if (permissionDenied) {
+          const error = new Error('Permission denied');
+          error.name = 'NotAllowedError';
+          throw error;
+        }
+        return stream;
+      },
+    },
+  };
+  class FakeMediaRecorder {
+    static isTypeSupported() { return true; }
+    constructor(_stream, options = {}) {
+      this.mimeType = options.mimeType || 'audio/webm';
+      this.state = 'inactive';
+      this.listeners = {};
+    }
+    addEventListener(type, handler) {
+      (this.listeners[type] = this.listeners[type] || []).push(handler);
+    }
+    emit(type, event = {}) {
+      for (const handler of this.listeners[type] || []) handler(event);
+    }
+    start() { this.state = 'recording'; }
+    stop() {
+      if (this.state !== 'recording') return;
+      this.state = 'inactive';
+      this.emit('dataavailable', {
+        data: new Blob(['ai-voice-test-'.repeat(80)], { type: this.mimeType }),
+      });
+      setTimeout(() => this.emit('stop'), 0);
+    }
+  }
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const originalRecorder = globalThis.MediaRecorder;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: fakeNavigator,
+    configurable: true,
+    writable: true,
+  });
+  globalThis.MediaRecorder = FakeMediaRecorder;
+  return {
+    get stoppedTracks() { return stoppedTracks; },
+    set permissionDenied(value) { permissionDenied = value; },
+    restore() {
+      if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+      if (originalRecorder === undefined) delete globalThis.MediaRecorder;
+      else globalThis.MediaRecorder = originalRecorder;
+    },
+  };
+}
+
+
+function voiceJobRoutes({ voiceCalls = null, jobId = 'job-voice-1', status = null } = {}) {
+  return [
+    {
+      method: 'POST',
+      match: '/api/v1/voice/transcriptions/jobs',
+      response: ({ formData }) => {
+        if (voiceCalls) voiceCalls.push(formData);
+        return {
+          status: 202,
+          ok: true,
+          body: { job_id: jobId, status: 'queued', poll_after_ms: 100 },
+        };
+      },
+    },
+    {
+      method: 'GET',
+      match: `/api/v1/voice/transcriptions/jobs/${jobId}`,
+      response: () => (typeof status === 'function' ? status() : status),
+    },
+    {
+      method: 'DELETE',
+      match: `/api/v1/voice/transcriptions/jobs/${jobId}`,
+      response: { status: 204, ok: true },
+    },
+  ];
+}
+
+await check('AI Assistant records into the integrated composer and waits for explicit voice Send', async () => {
+  const calls = [];
+  const voiceCalls = [];
+  const routes = voiceJobRoutes({
+    voiceCalls,
+    jobId: 'job-main',
+    status: () => ({
+      job_id: 'job-main',
+      status: 'completed',
+      transcript: {
+        text: 'Which patients are on metformin?',
+        language: 'en',
+        model: 'large-v3-turbo-q8_0',
+        duration_seconds: 2.4,
+      },
+      error: null,
+    }),
+  });
+  globalThis.fetch = makeFetch({ me: AI_VOICE_DOCTOR, calls, routes, ai: AI_GENERAL_ANSWER });
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+
+    const orb = document.getElementById('ai-voice-orb');
+    const surface = document.getElementById('ai-voice-surface');
+    const previewHost = document.getElementById('ai-voice-preview');
+    const box = document.getElementById('ai-composer-box');
+    const actions = document.getElementById('ai-composer-actions');
+    const input = document.getElementById('ai-question');
+    assert(orb && surface && previewHost && box && actions, 'integrated voice composer hosts missing');
+    assertEqualLocal(document.getElementById('ai-voice-button').hidden, false, 'microphone must be visible for appointment:write');
+    assertEqualLocal(previewHost.hidden, true, 'preview must start hidden');
+    assertEqualLocal(box.classList.contains('is-voice-active'), false, 'composer must start in text mode');
+
+    input.value = 'Existing draft.';
+    await input.dispatch('input');
+    await orb.dispatch('click');
+    await settle(30);
+
+    assertEqualLocal(box.classList.contains('is-voice-active'), true, 'composer must enter voice mode');
+    assertEqualLocal(actions.hidden, true, 'ordinary send actions must be replaced');
+    assertEqualLocal(input.hidden, true, 'ordinary textarea must be replaced during recording');
+    assertEqualLocal(surface.hidden, false, 'voice surface must fill the composer');
+    assertContains(textOf(surface), 'Recording', 'recording hierarchy missing');
+    assertContains(textOf(surface), 'Stop recording', 'large stop control missing');
+    assertContains(textOf(surface), 'Cancel recording', 'cancel control missing');
+    assertEqualLocal(input.value, 'Existing draft.', 'recording must not touch the text draft');
+    assert(buttonByText(surface, 'Stop recording'), 'stop control not found');
+
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => !previewHost.hidden);
+    await settle(30);
+
+    assertEqualLocal(voiceCalls.length, 1, 'one transcription request expected');
+    assertEqualLocal(voiceCalls[0].get('language'), 'auto', 'AI voice must use automatic language detection');
+    assert(voiceCalls[0].get('file') instanceof Blob, 'audio blob missing from transcription request');
+    assertEqualLocal(surface.hidden, true, 'processing surface must hide after transcription');
+    assertEqualLocal(previewHost.hidden, false, 'voice preview must appear');
+    const preview = previewHost.querySelector('.ai-voice-preview');
+    assert(preview, 'voice preview markup missing');
+    assertContains(textOf(preview), 'Voice message ready', 'preview heading missing');
+    assertContains(textOf(preview), 'Edit text', 'edit action missing');
+    assertContains(textOf(preview), 'Send voice message', 'send voice message action missing');
+    const transcript = document.getElementById('ai-voice-transcript');
+    const previewText = preview.querySelector('.ai-voice-preview__text');
+    assert(previewText, 'read-only transcript preview missing');
+    assertEqualLocal(transcript.value, 'Which patients are on metformin?', 'transcript preview missing');
+    assertEqualLocal(transcript.readOnly, true, 'transcript must start read-only');
+    assertEqualLocal(transcript.hidden, true, 'editable textarea must start hidden');
+    assertEqualLocal(textOf(previewText), 'Which patients are on metformin?', 'recognized transcript not displayed');
+    assertEqualLocal(previewText.getAttribute('data-no-i18n'), '', 'transcript must opt out of UI translation');
+    assertEqualLocal(previewText.getAttribute('lang'), 'en', 'transcript language metadata missing');
+    assertContains(textOf(preview), 'Duration 00:02', 'recording duration missing');
+    assertContains(textOf(preview), 'Language English', 'detected language missing');
+    const markNames = performance.getEntriesByType('mark').map((entry) => entry.name);
+    for (const name of [
+      'voice:recording-start',
+      'voice:recording-stop',
+      'voice:upload-start',
+      'voice:upload-complete',
+      'voice:transcription-ready',
+      'voice:preview-ready',
+    ]) {
+      assert(markNames.includes(name), `voice timing mark missing: ${name}`);
+    }
+    const measureNames = performance.getEntriesByType('measure').map((entry) => entry.name);
+    for (const name of ['voice:upload', 'voice:transcription-wait', 'voice:stop-to-preview']) {
+      assert(measureNames.includes(name), `voice timing measure missing: ${name}`);
+    }
+    const uploadMark = performance.getEntriesByName('voice:upload-start').at(-1);
+    assert(uploadMark && uploadMark.detail, 'upload timing detail missing');
+    assert(uploadMark.detail.bytes > 0, 'upload blob size missing from timing detail');
+    assert(String(uploadMark.detail.mime).startsWith('audio/'), 'upload MIME missing from timing detail');
+    assertEqualLocal(input.value, 'Existing draft.', 'voice transcript must not enter the ordinary composer');
+
+    await clickButton(preview, 'Edit text');
+    await settle();
+    assertEqualLocal(transcript.hidden, false, 'editing must reveal the textarea');
+    assertEqualLocal(transcript.readOnly, false, 'editing must unlock the transcript');
+    assertContains(textOf(preview), 'Save changes', 'save action missing');
+    assertEqualLocal(previewText.hidden, true, 'preview text must hide while editing');
+
+    transcript.value = '';
+    await transcript.dispatch('input');
+    await clickButton(preview, 'Save changes');
+    await settle();
+    assertEqualLocal(transcript.hidden, true, 'saving must return to preview mode');
+    assertEqualLocal(transcript.readOnly, true, 'saving must lock the transcript');
+    assertEqualLocal(textOf(previewText), '', 'saved empty transcript not reflected');
+    assertContains(textOf(preview), 'Edit text', 'edit action must return after saving');
+
+    await clickButton(preview, 'Send voice message');
+    await settle(20);
+    assert(!calls.some((call) => call.url.includes('/ai/ask')), 'empty voice message must not submit');
+    assertContains(textOf(preview), 'Enter or edit a voice message', 'empty preview validation missing');
+    assertEqualLocal(previewHost.hidden, false, 'empty preview must stay open');
+
+    await clickButton(preview, 'Edit text');
+    transcript.value = 'Which patients are on metformin? Please.';
+    await transcript.dispatch('input');
+    await clickButton(preview, 'Save changes');
+    await settle();
+    assertEqualLocal(
+      textOf(previewText),
+      'Which patients are on metformin? Please.',
+      'saved transcript not reflected in preview',
+    );
+    await clickButton(preview, 'Send voice message');
+    await settle(100);
+
+    const askCall = calls.find((call) => call.url.includes('/ai/ask'));
+    assert(askCall, 'AI ask request missing');
+    assertEqualLocal(
+      JSON.parse(askCall.init.body).question,
+      'Which patients are on metformin? Please.',
+      'edited voice transcript was not submitted',
+    );
+    const region = document.getElementById('ai-response-region');
+    const userBubble = region.querySelector('.chat-bubble--user');
+    const questionNode = userBubble && userBubble.querySelector('.chat-bubble__question');
+    assert(questionNode, 'voice user bubble missing');
+    assertContains(textOf(userBubble), 'Voice message', 'voice-origin chat marker missing');
+    assertContains(textOf(userBubble), '00:02', 'sent voice duration missing');
+    assertEqualLocal(questionNode.getAttribute('data-no-i18n'), '', 'sent transcript must not be translated');
+    assertEqualLocal(questionNode.getAttribute('lang'), 'en', 'sent transcript language metadata missing');
+    assertContains(textOf(region), 'Which patients are on metformin? Please.', 'voice user bubble missing');
+    assertContains(textOf(region), 'One patient is on metformin.', 'voice answer missing');
+    assertEqualLocal(previewHost.hidden, true, 'preview must clear after submission');
+    assertEqualLocal(box.classList.contains('is-voice-active'), false, 'composer must return to text mode');
+    assertEqualLocal(input.hidden, false, 'ordinary textarea must return');
+    assertEqualLocal(input.value, 'Existing draft.', 'typed draft must remain independent');
+  } finally {
+    media.restore();
+  }
+});
+
+await check('AI Assistant voice Send is explicit and duplicate-safe', async () => {
+  const calls = [];
+  const routes = voiceJobRoutes({
+    jobId: 'job-duplicate',
+    status: () => ({
+      job_id: 'job-duplicate',
+      status: 'completed',
+      transcript: { text: 'Voice question.', language: 'en', model: 'large-v3-turbo-q8_0' },
+      error: null,
+    }),
+  });
+  const baseFetch = makeFetch({ me: AI_VOICE_DOCTOR, calls, routes, ai: AI_GENERAL_ANSWER });
+  let askCalls = 0;
+  let resolveAsk = null;
+  globalThis.fetch = (url, init = {}) => {
+    if (String(url).includes('/ai/ask')) {
+      askCalls += 1;
+      return new Promise((resolve) => {
+        resolveAsk = () => resolve(json(200, AI_GENERAL_ANSWER));
+      });
+    }
+    return baseFetch(url, init);
+  };
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+    const orb = document.getElementById('ai-voice-orb');
+    const surface = document.getElementById('ai-voice-surface');
+    const preview = document.getElementById('ai-voice-preview');
+    await orb.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => !preview.hidden);
+    await settle(30);
+    const send = buttonByText(preview, 'Send voice message');
+    assert(send, 'send voice message button missing');
+    const first = send.dispatch('click');
+    try {
+      await waitFor(() => askCalls === 1);
+      await send.dispatch('click');
+      await settle(20);
+      assertEqualLocal(askCalls, 1, 'duplicate voice submission must call the AI endpoint once');
+    } finally {
+      if (resolveAsk) resolveAsk();
+      await first.catch(() => {});
+    }
+    await settle(40);
+    const region = document.getElementById('ai-response-region');
+    assertEqualLocal(region.querySelectorAll('.chat-bubble__voice').length, 1, 'one voice-origin message expected');
+    assertEqualLocal(preview.hidden, true, 'preview must stay cleared after duplicate click');
+  } finally {
+    media.restore();
+  }
+});
+
+await check('AI Assistant keeps a failed voice transcript in the preview and preserves the typed draft', async () => {
+  const calls = [];
+  const routes = voiceJobRoutes({
+    jobId: 'job-failed',
+    status: () => ({
+      job_id: 'job-failed',
+      status: 'completed',
+      transcript: {
+        text: 'Voice question that failed to send.',
+        language: 'en',
+        model: 'large-v3-turbo-q8_0',
+        duration_seconds: 1.7,
+      },
+      error: null,
+    }),
+  });
+  globalThis.fetch = makeFetch({
+    me: AI_VOICE_DOCTOR,
+    calls,
+    routes,
+    ai: { status: 503, code: 'dependency_unavailable', message: 'The AI assistant is unavailable.' },
+  });
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+
+    const input = document.getElementById('ai-question');
+    input.value = 'Existing draft.';
+    await input.dispatch('input');
+    const orb = document.getElementById('ai-voice-orb');
+    const surface = document.getElementById('ai-voice-surface');
+    const previewHost = document.getElementById('ai-voice-preview');
+    await orb.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => !previewHost.hidden);
+    await settle(30);
+    const preview = previewHost.querySelector('.ai-voice-preview');
+    await clickButton(preview, 'Send voice message');
+    await settle(120);
+
+    const region = document.getElementById('ai-response-region');
+    assertContains(textOf(region), 'AI assistant unavailable', 'failed voice send must show the inline error');
+    assertEqualLocal(region.querySelectorAll('.chat-bubble__voice').length, 0, 'failed send must not leave an optimistic voice bubble');
+    assertEqualLocal(previewHost.hidden, false, 'failed send must reopen the voice preview');
+    assertContains(textOf(preview), 'Voice question that failed to send.', 'failed transcript must remain available');
+    assertContains(textOf(preview), 'Send voice message', 'failed preview must allow a retry');
+    const retry = buttonByText(preview, 'Send voice message');
+    assertEqualLocal(retry.disabled, false, 'retry must be enabled after the request settles');
+    assertEqualLocal(input.value, 'Existing draft.', 'failed voice send must not overwrite the typed draft');
+  } finally {
+    media.restore();
+  }
+});
+
+await check('AI Assistant discards a late transcription after the conversation changes', async () => {
+  const calls = [];
+  let resolveStatus;
+  const statusResponse = new Promise((resolve) => {
+    resolveStatus = () => resolve(json(200, {
+      job_id: 'job-stale',
+      status: 'completed',
+      transcript: {
+        text: 'Late transcript that must not appear.',
+        language: 'en',
+        model: 'large-v3-turbo-q8_0',
+        duration_seconds: 1.2,
+      },
+      error: null,
+    }));
+  });
+  let jobDeleted = false;
+  const baseFetch = makeFetch({ me: AI_VOICE_DOCTOR, calls, ai: AI_GENERAL_ANSWER });
+  globalThis.fetch = async (url, init = {}) => {
+    const method = (init.method || 'GET').toUpperCase();
+    const path = String(url).split('?')[0];
+    if (path.endsWith('/voice/transcriptions/jobs') && method === 'POST') {
+      return json(202, { job_id: 'job-stale', status: 'queued', poll_after_ms: 100 });
+    }
+    if (path.endsWith('/voice/transcriptions/jobs/job-stale') && method === 'GET') {
+      return statusResponse;
+    }
+    if (path.endsWith('/voice/transcriptions/jobs/job-stale') && method === 'DELETE') {
+      jobDeleted = true;
+      return json(204, null);
+    }
+    return baseFetch(url, init);
+  };
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+    const orb = document.getElementById('ai-voice-orb');
+    const surface = document.getElementById('ai-voice-surface');
+    const preview = document.getElementById('ai-voice-preview');
+    const input = document.getElementById('ai-question');
+    await orb.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await settle(60);
+    assertEqualLocal(surface.dataset.state, 'processing', 'processing state missing');
+    assertContains(textOf(surface), 'Transcribing voice message', 'transcribing label missing');
+
+    await document.getElementById('ai-new-conversation').dispatch('click');
+    await settle(20);
+    assertEqualLocal(input.value, '', 'new conversation must clear the composer');
+    assertEqualLocal(preview.hidden, true, 'conversation change must clear the voice preview');
+    assertEqualLocal(jobDeleted, true, 'conversation change must cancel the remote transcription job');
+    resolveStatus();
+    await settle(80);
+    assertEqualLocal(preview.hidden, true, 'late transcript must not open a preview');
+    assertEqualLocal(input.value, '', 'late transcript must not enter the new conversation');
+    assertEqualLocal(orb.getAttribute('aria-pressed'), 'false', 'late response must leave the microphone idle');
+  } finally {
+    media.restore();
+  }
+});
+
+await check('AI Assistant handles empty and unavailable transcriptions with retry', async () => {
+  let mode = 'empty';
+  const routes = voiceJobRoutes({
+    jobId: 'job-mode',
+    status: () => {
+      if (mode === 'empty') {
+        return {
+          job_id: 'job-mode',
+          status: 'completed',
+          transcript: { text: '', language: 'en', model: 'large-v3-turbo-q8_0', duration_seconds: 1.0 },
+          error: null,
+        };
+      }
+      if (mode === 'unavailable') {
+        return {
+          job_id: 'job-mode',
+          status: 'failed',
+          transcript: null,
+          error: { code: 'dependency_unavailable', message: 'Speech service unavailable.' },
+        };
+      }
+      if (mode === 'rate') {
+        return {
+          job_id: 'job-mode',
+          status: 'failed',
+          transcript: null,
+          error: { code: 'rate_limited', message: 'Too many transcription requests.', retry_after: 7 },
+        };
+      }
+      return {
+        job_id: 'job-mode',
+        status: 'completed',
+        transcript: { text: 'Recovered transcript.', language: 'en', model: 'large-v3-turbo-q8_0', duration_seconds: 1.0 },
+        error: null,
+      };
+    },
+  });
+  globalThis.fetch = makeFetch({ me: AI_VOICE_DOCTOR, routes, ai: AI_GENERAL_ANSWER });
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+    const orb = document.getElementById('ai-voice-orb');
+    const surface = document.getElementById('ai-voice-surface');
+    const preview = document.getElementById('ai-voice-preview');
+    const input = document.getElementById('ai-question');
+
+    await orb.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => textOf(surface).includes('No speech detected'));
+    assertContains(textOf(surface), 'No speech detected', 'empty transcription error missing');
+    assertEqualLocal(input.value, '', 'empty transcription must not touch the composer');
+    const retry = buttonByText(surface, 'Retry transcription');
+    assert(retry && !retry.hidden, 'empty transcription must offer retry');
+
+    mode = 'success';
+    await retry.dispatch('click');
+    await waitFor(() => !preview.hidden);
+    assertEqualLocal(preview.hidden, false, 'retry must open the voice preview');
+    assertEqualLocal(document.getElementById('ai-voice-transcript').value, 'Recovered transcript.', 'retry transcript missing');
+    await clickButton(preview, 'Cancel');
+    await settle(30);
+    assertEqualLocal(preview.hidden, true, 'cancelled preview must hide');
+
+    mode = 'unavailable';
+    await orb.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => textOf(surface).includes('Speech service unavailable'));
+    assertContains(textOf(surface), 'Speech service unavailable', 'service error missing');
+    const serviceRetry = buttonByText(surface, 'Retry transcription');
+    assert(serviceRetry && !serviceRetry.hidden, 'service error must offer retry');
+
+    mode = 'success';
+    await serviceRetry.dispatch('click');
+    await waitFor(() => !preview.hidden);
+    assertEqualLocal(preview.hidden, false, 'service retry must open the preview');
+    await clickButton(preview, 'Cancel');
+    await settle(30);
+
+    mode = 'rate';
+    await orb.dispatch('click');
+    await settle(30);
+    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await waitFor(() => textOf(surface).includes('Too many transcription requests'));
+    assertContains(textOf(surface), 'Too many transcription requests', 'rate-limit message missing');
+    assertContains(textOf(surface), 'Retry after 7s', 'rate-limit retry hint missing');
+    const rateRetry = buttonByText(surface, 'Retry transcription');
+    assert(rateRetry && !rateRetry.hidden, 'rate-limit error must offer retry');
+    await buttonByText(surface, 'Cancel').dispatch('click');
+    await settle(20);
+    assertEqualLocal(preview.hidden, true, 'rate-limit cancel must close the voice composer');
+  } finally {
+    media.restore();
+  }
+});
+
+await check('AI Assistant microphone is hidden without appointment:write', async () => {
+  globalThis.fetch = makeFetch({ me: PATIENT_NURSE, ai: AI_GENERAL_ANSWER });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+  assertEqualLocal(document.getElementById('ai-voice-button').hidden, true, 'microphone host must be hidden for a nurse');
+  assertEqualLocal(document.getElementById('ai-voice-surface-host').hidden, true, 'voice surface host must be hidden for a nurse');
+  assertEqualLocal(document.getElementById('ai-voice-preview').hidden, true, 'voice preview must be hidden for a nurse');
+  assertEqualLocal(document.getElementById('ai-voice-orb'), null, 'no microphone control must render for a nurse');
+  await document.getElementById('ai-new-conversation').dispatch('click');
+  await settle();
+  assertEqualLocal(document.getElementById('ai-voice-button').hidden, true, 'new conversation must not reveal the microphone for a nurse');
+  assertEqualLocal(document.getElementById('ai-voice-orb'), null, 'new conversation must not render a microphone for a nurse');
+});
+
+await check('AI Assistant voice labels follow the active language', async () => {
+  i18n.setLanguage('bg');
+  try {
+    const routes = voiceJobRoutes({
+      jobId: 'job-bg',
+      status: () => ({
+        job_id: 'job-bg',
+        status: 'completed',
+        transcript: {
+          text: 'Which patients are on metformin?',
+          language: 'en',
+          model: 'large-v3-turbo-q8_0',
+          duration_seconds: 12.4,
+        },
+        error: null,
+      }),
+    });
+    globalThis.fetch = makeFetch({ me: AI_VOICE_DOCTOR, routes, ai: AI_GENERAL_ANSWER });
+    const media = installAiVoiceMedia();
+    try {
+      const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+      await freshPage('ai-assistant.js');
+      await settle();
+      const orb = document.getElementById('ai-voice-orb');
+      const surface = document.getElementById('ai-voice-surface');
+      const preview = document.getElementById('ai-voice-preview');
+      assertEqualLocal(orb.getAttribute('aria-label'), 'Запиши гласово съобщение', 'Bulgarian microphone label missing');
+      await orb.dispatch('click');
+      await settle(30);
+      assertContains(textOf(surface), 'Запис', 'Bulgarian recording label missing');
+      await buttonByText(surface, 'Спри записа').dispatch('click');
+      await waitFor(() => !preview.hidden);
+      i18n.setLanguage('en');
+      await settle();
+      i18n.setLanguage('bg');
+      await settle();
+      assertContains(textOf(preview), 'Гласовото съобщение е готово', 'Bulgarian preview heading missing');
+      assertContains(textOf(preview), 'Редактирай текста', 'Bulgarian edit action missing');
+      assertContains(textOf(preview), 'Изпрати гласово съобщение', 'Bulgarian send action missing');
+      assertContains(textOf(preview), 'Продължителност 00:12', 'Bulgarian duration label missing');
+      assertContains(textOf(preview), 'Език Английски', 'Bulgarian language label missing');
+      const previewText = preview.querySelector('.ai-voice-preview__text');
+      assertEqualLocal(
+        textOf(previewText),
+        'Which patients are on metformin?',
+        'English speech must stay English under the Bulgarian interface',
+      );
+      assertEqualLocal(previewText.getAttribute('lang'), 'en', 'English transcript language missing');
+      await clickButton(preview, 'Изпрати гласово съобщение');
+      await settle(100);
+      const region = document.getElementById('ai-response-region');
+      const questionNode = region.querySelector('.chat-bubble__question');
+      assert(questionNode, 'Bulgarian voice user bubble missing');
+      assertEqualLocal(
+        textOf(questionNode),
+        'Which patients are on metformin?',
+        'sent English transcript must not be translated',
+      );
+      assertEqualLocal(questionNode.getAttribute('lang'), 'en', 'sent English transcript language missing');
+      assertContains(textOf(region), 'Гласово съобщение', 'Bulgarian voice-origin label missing');
+      assertContains(textOf(region), 'One patient is on metformin.', 'voice answer missing');
+    } finally {
+      media.restore();
+    }
+  } finally {
+    i18n.setLanguage('en');
+  }
 });
 
 await check('AI page keeps record citations plain when the patient is ambiguous', async () => {
@@ -2049,7 +2844,7 @@ await check('AI page rate limits with a retry countdown on 429', async () => {
   assertEqualLocal(region.querySelector('.state-panel--error'), null, '429 must not render as a crash');
 });
 
-await check('AI page shows a loading state and supports cancelling the request', async () => {
+await check('AI page shows a loading state and supports stopping the generation', async () => {
   const baseFetch = makeFetch({ me: DOCTOR });
   globalThis.fetch = async (url, init = {}) => {
     if (url.includes('/ai/ask')) {
@@ -2080,13 +2875,15 @@ await check('AI page shows a loading state and supports cancelling the request',
   assert(pendingAnswer.querySelector('.heart-loader__img'), 'the pending answer must show the heart loader');
   assert(pendingAnswer.querySelector('.heart-loader--lg'), 'the answer region takes the lg heart');
   assertEqualLocal(pendingAnswer.querySelector('.ai-avatar'), null, 'loading state must not show the assistant plus avatar');
-  assertEqualLocal(document.getElementById('ai-cancel').hidden, false, 'cancel button must show while loading');
+  assertEqualLocal(document.getElementById('ai-stop').hidden, false, 'stop button must show while loading');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, true, 'send button must hide while loading');
 
-  await document.getElementById('ai-cancel').dispatch('click');
+  await document.getElementById('ai-stop').dispatch('click');
   await settle();
-  assertContains(textOf(document.getElementById('ai-response-region')), 'Request cancelled', 'cancel outcome missing');
-  assertContains(textOf(document.getElementById('ai-status')), 'Request cancelled', 'cancel not announced');
+  assertContains(textOf(document.getElementById('ai-response-region')), 'Request stopped', 'stop outcome missing');
+  assertContains(textOf(document.getElementById('ai-status')), 'Request stopped', 'stop not announced');
   assertEqualLocal(document.getElementById('ai-submit').disabled, false, 'submit must re-enable after cancel');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send button must return after cancel');
 });
 
 await check('AI page network failure renders the offline banner with retry', async () => {
@@ -2125,6 +2922,54 @@ await check('AI page is gated without patient:read: nav hidden and denial shown'
     'only available to accounts that can view patient data',
     'permission denial note missing',
   );
+
+  // A language switch must preserve the denial, not resurrect the welcome
+  // suggestions or the composer for an account without patient:read.
+  try {
+    i18n.setLanguage('bg');
+    i18n.applyLanguage();
+    await settle();
+    const region = document.getElementById('ai-response-region');
+    assertContains(textOf(region), 'AI асистентът е достъпен само', 'Bulgarian denial note missing after language switch');
+    assert(!region.querySelector('.ai-suggestions'), 'denied page must not render suggestions after a language switch');
+    assertEqualLocal(document.getElementById('ai-question-form').hidden, true, 'composer must stay hidden after a language switch');
+  } finally {
+    i18n.setLanguage('en');
+  }
+});
+
+await check('AI page prevents a rapid double submit from creating two threads', async () => {
+  const calls = [];
+  const threads = { items: [], total: 0, limit: 20, offset: 0 };
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads,
+    threadMessages: {},
+    ai: AI_GENERAL_ANSWER,
+  });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'Which patients are on metformin?';
+  await input.dispatch('input');
+  const form = document.getElementById('ai-question-form');
+  await Promise.all([form.dispatch('submit'), form.dispatch('submit')]);
+  await settle();
+
+  const threadCreates = calls.filter(
+    (call) => call.url.endsWith('/ai/threads') && (call.init.method || 'GET') === 'POST',
+  );
+  const asks = calls.filter(
+    (call) => call.url.endsWith('/ai/ask') && (call.init.method || 'GET') === 'POST',
+  );
+  assertEqualLocal(threadCreates.length, 1, 'double submit must create exactly one thread');
+  assertEqualLocal(asks.length, 1, 'double submit must send exactly one question');
+  const region = document.getElementById('ai-response-region');
+  assertEqualLocal(region.querySelectorAll('.chat-bubble--user').length, 1, 'double submit must render one user bubble');
+  assertEqualLocal(region.querySelectorAll('.chat-bubble--assistant').length, 1, 'double submit must render one answer');
 });
 
 /* ------------------------------- AI composer keys + conversation history */
@@ -2210,98 +3055,252 @@ await check('AI panel send button sends and compose is disabled while in flight'
   assertEqualLocal(send.disabled, false, 'the send button must re-enable when the request finishes');
 });
 
-await check('AI page conversation rail selects saved answers, filters, and clears behind a confirm dialog', async () => {
+await check('AI page loading title follows the Bulgarian interface', async () => {
+  try {
+    const baseFetch = makeFetch({ me: DOCTOR });
+    globalThis.fetch = async (url, init = {}) => {
+      if (url.includes('/ai/ask')) {
+        return new Promise((resolve, reject) => {
+          if (init.signal) {
+            init.signal.addEventListener('abort', () => {
+              const error = new Error('The request was aborted.');
+              error.name = 'AbortError';
+              reject(error);
+            });
+          }
+        });
+      }
+      return baseFetch(url, init);
+    };
+    const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+    await freshPage('ai-assistant.js');
+    await settle();
+    i18n.setLanguage('bg');
+    i18n.applyLanguage();
+    await settle();
+
+    const input = document.getElementById('ai-question');
+    input.value = 'Which patients have the most recent lab results?';
+    await input.dispatch('input');
+    await document.getElementById('ai-question-form').dispatch('submit');
+    await settle();
+    i18n.applyLanguage();
+
+    const pending = textOf(document.getElementById('ai-response-region'));
+    assertContains(pending, 'Асистентът обмисля', 'Bulgarian loading title missing');
+    assert(!pending.includes('Consulting the assistant'), 'English loading title leaked into BG');
+    await document.getElementById('ai-stop').dispatch('click');
+    await settle();
+  } finally {
+    i18n.setLanguage('en');
+  }
+});
+
+await check('AI page thread rail selects saved answers, filters, and clears behind a confirm dialog', async () => {
   const calls = [];
-  globalThis.fetch = makeFetch({ calls, me: DOCTOR, conversations: CONVERSATIONS });
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads: { ...THREADS, items: THREADS.items.map((item) => ({ ...item })) },
+    threadMessages: THREAD_MESSAGES,
+  });
   const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
   await freshPage('ai-assistant.js');
   await settle();
 
   const list = document.getElementById('ai-history-list');
-  const railItems = list.querySelectorAll('.ai-rail__item');
-  assertEqualLocal(railItems.length, 2, 'both conversations must render in the rail');
+  const railItems = list.querySelectorAll('.ai-thread');
+  assertEqualLocal(railItems.length, 2, 'both recent threads must render in the rail');
   const railText = textOf(list);
-  assertContains(railText, 'What is the latest haemoglobin?', 'newest question missing');
-  assertContains(railText, 'Which patients are on metformin?', 'older question missing');
-  assertContains(railText, 'Patient', 'patient mode badge missing');
-  assertContains(railText, 'General', 'general mode badge missing');
+  assertContains(railText, 'What is the latest haemoglobin?', 'newest thread missing');
+  assertContains(railText, 'Which patients are on metformin?', 'older thread missing');
   assertContains(railText, 'minutes ago', 'relative timestamp missing');
-  assertContains(railText, 'get_patient_lab_results', 'tool name missing from the rail');
-  assertEqualLocal(list.querySelectorAll('.ai-history__detail').length, 0, 'the rail must not render inline details');
 
-  const firstButton = list.querySelectorAll('.ai-rail__conversation')[0];
+  const firstButton = list.querySelectorAll('.ai-thread__select')[0];
   await firstButton.dispatch('click');
+  await settle();
   const region = document.getElementById('ai-response-region');
   assertContains(textOf(region), 'What is the latest haemoglobin?', 'selected question missing from the main pane');
   assertContains(textOf(region), 'The latest haemoglobin is 13.5 g/dL.', 'selected answer missing');
   assertContains(textOf(region), 'Records consulted', 'selected citations label missing');
   assertContains(textOf(region), 'Lab result LAB-0001', 'selected citation missing');
-  assert(!textOf(region).includes('AI-generated'), 'selected turn must not carry an AI-generated label');
-  assert(!textOf(region).includes('Model:'), 'selected turn must not carry a model line');
   assert(region.querySelectorAll('a').map((a) => a.getAttribute('href')).includes('patient.html?id=p1'),
     'patient citations must link to the record');
-  const activeButton = list.querySelectorAll('.ai-rail__conversation')[0];
-  assertEqualLocal(activeButton.getAttribute('aria-current'), 'true', 'selected conversation must be marked current');
-  assert(list.querySelector('.ai-rail__item.is-active'), 'selected conversation must have an active style hook');
+  const activeButton = list.querySelectorAll('.ai-thread__select')[0];
+  assertEqualLocal(activeButton.getAttribute('aria-current'), 'true', 'selected thread must be marked current');
+  assert(list.querySelector('.ai-thread.is-active'), 'selected thread must have an active style hook');
 
-  // Client-side rail search filters the loaded, bounded history page.
   const search = document.getElementById('ai-history-search');
   search.value = 'haemoglobin';
   await search.dispatch('input');
-  assertEqualLocal(list.querySelectorAll('.ai-rail__item').length, 1, 'rail search must filter to the matching conversation');
-  assertContains(textOf(list), 'What is the latest haemoglobin?', 'matching conversation missing after search');
-  assert(!textOf(list).includes('Which patients are on metformin?'), 'non-matching conversation must be filtered out');
+  await settle(320);
+  assertEqualLocal(list.querySelectorAll('.ai-thread').length, 1, 'search must filter to the matching thread');
+  assertContains(textOf(list), 'What is the latest haemoglobin?', 'matching thread missing after search');
+  assert(!textOf(list).includes('Which patients are on metformin?'), 'non-matching thread must be filtered out');
   search.value = '';
   await search.dispatch('input');
-  assertEqualLocal(list.querySelectorAll('.ai-rail__item').length, 2, 'clearing search must restore both conversations');
+  await settle(320);
+  assertEqualLocal(list.querySelectorAll('.ai-thread').length, 2, 'clearing search must restore both threads');
 
-  // New conversation resets the main pane without deleting history.
   await document.getElementById('ai-new-conversation').dispatch('click');
-  assertContains(textOf(region), 'No question asked yet', 'new conversation must show the empty composer state');
-  assertEqualLocal(document.getElementById('ai-question').value, '', 'new conversation must clear the draft');
-  assertEqualLocal(list.querySelectorAll('.ai-rail__item.is-active').length, 0, 'new conversation must clear the selected rail item');
+  assertContains(textOf(region), 'How can MediCore help today?', 'new chat must show the welcome state');
+  assertEqualLocal(document.getElementById('ai-question').value, '', 'new chat must clear the draft');
+  assertEqualLocal(list.querySelectorAll('.ai-thread.is-active').length, 0, 'new chat must clear the selected thread');
 
-  // Select a saved conversation again, then clear all history.
-  await list.querySelectorAll('.ai-rail__conversation')[0].dispatch('click');
+  await list.querySelectorAll('.ai-thread__select')[0].dispatch('click');
+  await settle();
   await document.getElementById('ai-history-clear').dispatch('click');
   const dialog = document.getElementById('app-dialog');
   assert(dialog, 'the confirm dialog must open');
   await clickButton(dialog, 'Clear history');
   await settle();
-  assert(calls.some((call) => call.url.endsWith('/ai/conversations') && (call.init.method || 'GET') === 'DELETE'),
-    'clearing must DELETE the caller history');
-  assertContains(textOf(list), 'No questions yet.', 'empty history note missing after clearing');
-  assertContains(textOf(region), 'No question asked yet', 'clearing a viewed saved conversation must reset the main pane');
-  assertContains(textOf(document.getElementById('ai-status')), 'cleared', 'clearing must be announced');
-  assertEqualLocal(search.value, '', 'clearing history must reset the rail search');
+  assert(calls.some((call) => call.url.endsWith('/ai/threads') && (call.init.method || 'GET') === 'DELETE'),
+    'clearing must DELETE the caller thread history');
+  assertContains(textOf(list), 'No conversations yet.', 'empty history note missing after clearing');
+  assertContains(textOf(region), 'How can MediCore help today?', 'clearing a viewed thread must reset the main pane');
+  assertContains(textOf(document.getElementById('ai-history-status')), 'cleared', 'clearing must be announced');
+  assertEqualLocal(search.value, '', 'clearing history must reset the search');
 });
 
-await check('AI page conversation rail opens and closes as a mobile drawer', async () => {
-  globalThis.fetch = makeFetch({ me: DOCTOR, conversations: CONVERSATIONS });
+await check('AI page deletes one thread without clearing the rest', async () => {
+  const calls = [];
+  const threads = { ...THREADS, items: THREADS.items.map((item) => ({ ...item })) };
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads,
+    threadMessages: THREAD_MESSAGES,
+  });
   const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
   await freshPage('ai-assistant.js');
   await settle();
 
-  const workspace = document.getElementById('ai-workspace');
+  const list = document.getElementById('ai-history-list');
+  assertEqualLocal(list.querySelectorAll('.ai-thread__delete').length, 2, 'each thread must have a delete control');
+
+  await list.querySelectorAll('.ai-thread__select')[0].dispatch('click');
+  await settle();
+  const region = document.getElementById('ai-response-region');
+  assertContains(textOf(region), 'The latest haemoglobin is 13.5 g/dL.', 'selected thread missing before delete');
+
+  await list.querySelectorAll('.ai-thread__delete')[0].dispatch('click');
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog, 'single-thread delete must ask for confirmation');
+  assertContains(textOf(document.getElementById('app-dialog-title')), 'Delete this conversation?', 'delete title missing');
+  assertContains(textOf(document.getElementById('app-dialog-body')), 'Other conversations are kept', 'delete safety copy missing');
+  await clickButton(dialog, 'Delete conversation');
+  await settle();
+
+  const singleDelete = calls.find(
+    (call) => /\/ai\/threads\/thread-1$/.test(call.url)
+      && (call.init.method || 'GET') === 'DELETE',
+  );
+  assert(singleDelete, 'deleting one thread must call the single-thread endpoint');
+  assert(!calls.some(
+    (call) => call.url.endsWith('/ai/threads')
+      && (call.init.method || 'GET') === 'DELETE',
+  ), 'deleting one thread must not clear all history');
+
+  assertEqualLocal(list.querySelectorAll('.ai-thread').length, 1, 'only the selected thread must be removed');
+  assert(!textOf(list).includes('What is the latest haemoglobin?'), 'deleted thread still in rail');
+  assertContains(textOf(list), 'Which patients are on metformin?', 'remaining thread must stay');
+  assertContains(textOf(region), 'How can MediCore help today?', 'deleting the open thread must reset the main pane');
+  assertContains(textOf(document.getElementById('ai-history-status')), 'deleted', 'single delete must be announced');
+});
+
+await check('AI page pins and unpins a thread in the sidebar', async () => {
+  const calls = [];
+  const threads = {
+    ...THREADS,
+    items: THREADS.items.map((item) => ({ ...item })),
+  };
+  threads.items[0].pinned = false;
+  threads.items[1].pinned = false;
+  globalThis.fetch = makeFetch({ calls, me: DOCTOR, threads });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const pinnedList = document.getElementById('ai-pinned-list');
+  const recentList = document.getElementById('ai-history-list');
+  assertEqualLocal(pinnedList.querySelectorAll('.ai-thread').length, 0, 'pinned section must start empty');
+  assertEqualLocal(recentList.querySelectorAll('.ai-thread').length, 2, 'both threads must start in recent');
+
+  await recentList.querySelectorAll('.ai-thread__pin')[0].dispatch('click');
+  await settle();
+  assertEqualLocal(pinnedList.querySelectorAll('.ai-thread').length, 1, 'pin must move the thread to Pinned');
+  assertEqualLocal(recentList.querySelectorAll('.ai-thread').length, 1, 'pinned thread must leave Recent');
+
+  await pinnedList.querySelectorAll('.ai-thread__pin')[0].dispatch('click');
+  await settle();
+  assertEqualLocal(pinnedList.querySelectorAll('.ai-thread').length, 0, 'unpin must clear Pinned');
+  assertEqualLocal(recentList.querySelectorAll('.ai-thread').length, 2, 'unpinned thread must return to Recent');
+});
+
+await check('AI page creates a thread for a new chat and deletes it from the rail', async () => {
+  const calls = [];
+  const threads = { items: [], total: 0, limit: 20, offset: 0 };
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads,
+    threadMessages: {},
+    ai: AI_GENERAL_ANSWER,
+  });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'Which patients are on metformin?';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  assert(calls.some(
+    (call) => call.url.endsWith('/ai/threads') && (call.init.method || 'GET') === 'POST',
+  ), 'first message must create a server-side thread');
+  const list = document.getElementById('ai-history-list');
+  const deleteButton = list.querySelector('.ai-thread__delete');
+  assert(deleteButton, 'new thread must expose a delete control');
+  await deleteButton.dispatch('click');
+  await clickButton(document.getElementById('app-dialog'), 'Delete conversation');
+  await settle();
+
+  assert(calls.some(
+    (call) => call.url.endsWith('/ai/threads/thread-new')
+      && (call.init.method || 'GET') === 'DELETE',
+  ), 'new thread must delete only its own server row');
+  assertEqualLocal(list.querySelectorAll('.ai-thread').length, 0, 'deleted thread must leave the rail');
+  assertContains(textOf(document.getElementById('ai-response-region')), 'How can MediCore help today?', 'deleted thread must reset the pane');
+});
+
+await check('AI page conversation rail opens and closes as a mobile drawer', async () => {
+  globalThis.fetch = makeFetch({ me: DOCTOR });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const sidebar = document.getElementById('ai-history');
   const toggle = document.getElementById('ai-history-toggle');
   const backdrop = document.getElementById('ai-rail-backdrop');
   const close = document.getElementById('ai-history-close');
-  assertEqualLocal(workspace.classList.contains('is-rail-open'), false, 'rail must start closed');
-  assertEqualLocal(backdrop.hidden, true, 'rail backdrop must start hidden');
+  assertEqualLocal(sidebar.classList.contains('is-open'), false, 'sidebar must start closed');
+  assertEqualLocal(backdrop.hidden, true, 'backdrop must start hidden');
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'toggle must start collapsed');
 
   await toggle.dispatch('click');
-  assertEqualLocal(workspace.classList.contains('is-rail-open'), true, 'toggle must open the rail');
-  assertEqualLocal(backdrop.hidden, false, 'opening the rail must show the backdrop');
+  assertEqualLocal(sidebar.classList.contains('is-open'), true, 'toggle must open the sidebar');
+  assertEqualLocal(backdrop.hidden, false, 'opening the sidebar must show the backdrop');
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'toggle must report expanded');
 
   await close.dispatch('click');
-  assertEqualLocal(workspace.classList.contains('is-rail-open'), false, 'close button must close the rail');
-  assertEqualLocal(backdrop.hidden, true, 'closing the rail must hide the backdrop');
+  assertEqualLocal(sidebar.classList.contains('is-open'), false, 'close button must close the sidebar');
+  assertEqualLocal(backdrop.hidden, true, 'closing the sidebar must hide the backdrop');
 
   await toggle.dispatch('click');
   await backdrop.dispatch('click');
-  assertEqualLocal(workspace.classList.contains('is-rail-open'), false, 'backdrop click must close the rail');
+  assertEqualLocal(sidebar.classList.contains('is-open'), false, 'backdrop click must close the sidebar');
 });
 
 await check('AI panel history is filtered to the patient and grows without a reload', async () => {
@@ -2867,18 +3866,23 @@ await check('dashboard renders welcome, role badges, quick actions, and recent p
   const topPhoto = topAvatar.querySelector('img');
   assert(topPhoto, 'doctor top-bar avatar must contain a local image');
   assertContains(topPhoto.getAttribute('src'), 'assets/images/staff/doctor-', 'seeded doctor top-bar photo must be the dedicated demo image');
-  const profileHead = document.getElementById('page-body').querySelector('.profile-card__head');
-  const profileAvatar = profileHead && profileHead.querySelector('.avatar--photo');
-  assert(profileAvatar, 'doctor dashboard profile card must show the demo picture');
-  const profilePhoto = profileAvatar && profileAvatar.querySelector('img');
-  assert(profilePhoto, 'doctor dashboard profile picture must contain an image');
+  assertEqualLocal(
+    document.getElementById('page-body').querySelectorAll('.profile-card__head').length,
+    0,
+    'dashboard must not render the Your session profile card',
+  );
   assertContains(textOf(document.getElementById('welcome-heading')), 'Welcome back, Dr Ada Example', 'welcome heading missing');
   const body = textOf(document.getElementById('page-body'));
   assertContains(body, 'Quick actions', 'quick actions heading missing');
   assertContains(body, 'Recent patients', 'recent patients heading missing');
   assertContains(body, 'MRN-0001', 'recent patient card missing');
   assertContains(body, 'MRN-0002', 'second patient card missing');
-  assertContains(body, 'Doctor', 'role badge missing');
+  assert(!body.includes('Your session'), 'Your session profile card must be removed');
+  assertEqualLocal(
+    document.getElementById('page-body').querySelectorAll('.badge--role').length,
+    0,
+    'dashboard must not render a role badge above Quick actions',
+  );
   assertEqualLocal(
     document.getElementById('page-body').querySelectorAll('.card--notice').length,
     0,
@@ -3055,13 +4059,32 @@ await check('landing header receives the three-mode theme switcher', async () =>
   ]);
   await freshPage('login.js');
   await settle();
-  const switcher = document.getElementById('landing-header').querySelector('.theme-switcher');
-  assert(switcher, 'landing theme switcher missing');
+  const header = document.getElementById('landing-header');
+  const actions = header.querySelector('.landing-header__actions');
+  assert(actions, 'landing actions container was not created');
+  const language = actions.querySelector('.language-switcher');
+  assert(language, 'landing language switcher must sit in the actions group');
+  assertEqualLocal(language.querySelectorAll('.language-switcher__btn').length, 2, 'landing language switcher must expose EN and BG');
+  const switcher = actions.querySelector('.theme-switcher');
+  assert(switcher, 'landing theme switcher must sit in the actions group');
   assertEqualLocal(switcher.querySelectorAll('.theme-switcher__btn').length, 3, 'landing switcher must expose three modes');
   for (const button of switcher.querySelectorAll('.theme-switcher__btn')) {
     assert(button.getAttribute('aria-label'), 'landing theme button needs an accessible label');
     assert(button.getAttribute('title'), 'landing theme button needs a tooltip');
   }
+});
+
+await check('404 header groups the language and theme switchers', async () => {
+  const document = bootDom([
+    { id: 'error-header', tag: 'header', class: 'error-header' },
+  ]);
+  await freshPage('error-page.js');
+  await settle();
+  const header = document.getElementById('error-header');
+  const actions = header.querySelector('.error-header__actions');
+  assert(actions, '404 actions container was not created');
+  assert(actions.querySelector('.language-switcher'), '404 language switcher must sit in the actions group');
+  assert(actions.querySelector('.theme-switcher'), '404 theme switcher must sit in the actions group');
 });
 
 await check('login validates fields inline before calling the API', async () => {
@@ -4328,57 +5351,71 @@ await check('analytics page renders range-aware KPIs and every aggregate section
   }
 });
 
-await check('analytics date filter requests the selected UTC range exactly once', async () => {
+await check('analytics two-month range picker applies presets and custom ranges', async () => {
   const calls = [];
   globalThis.fetch = makeFetch({ me: CLIN_ADMIN, calls, analytics: ANALYTICS_SUMMARY });
   const document = bootDom([...CHROME_IDS, ...ANALYTICS_IDS]);
   await freshPage('analytics.js');
   await settle();
 
-  const range = document.getElementById('analytics-range');
-  range.value = '7';
-  await range.dispatch('change');
-  assertContains(textOf(document.getElementById('analytics-period-label')), '7 days', 'period label did not update immediately');
-  await settle();
-  let analyticsCalls = calls.filter((call) => call.url.includes('/analytics/summary'));
-  assertEqualLocal(analyticsCalls.length, 2, 'a preset change must add exactly one request');
-  const sevenDayUrl = new URL(analyticsCalls[1].url, 'http://testserver');
-  const sevenStart = Date.parse(`${sevenDayUrl.searchParams.get('start')}T00:00:00Z`);
-  const sevenEnd = Date.parse(`${sevenDayUrl.searchParams.get('end')}T00:00:00Z`);
-  assertEqualLocal((sevenEnd - sevenStart) / 86400000 + 1, 7, 'seven-day range mismatch');
+  const trigger = document.getElementById('analytics-range-trigger');
+  const popover = document.getElementById('analytics-range-popover');
+  const apply = document.getElementById('analytics-range-apply');
+  const cancel = document.getElementById('analytics-range-cancel');
+  const label = document.getElementById('analytics-range-label');
+  const analyticsCalls = () => calls.filter((call) => call.url.includes('/analytics/summary'));
 
-  range.value = 'custom';
-  await range.dispatch('change');
-  assertEqualLocal(document.getElementById('analytics-custom').hidden, false, 'custom inputs must be revealed');
-  document.getElementById('analytics-start').value = '2026-09-01';
-  document.getElementById('analytics-end').value = '2026-09-10';
-  await document.getElementById('analytics-filter-form').dispatch('submit');
-  await settle();
-  analyticsCalls = calls.filter((call) => call.url.includes('/analytics/summary'));
-  assertEqualLocal(analyticsCalls.length, 3, 'custom apply must add exactly one request');
-  assertContains(analyticsCalls[2].url, 'start=2026-09-01', 'custom start missing');
-  assertContains(analyticsCalls[2].url, 'end=2026-09-10', 'custom end missing');
+  assertEqualLocal(popover.hidden, true, 'range picker must start closed');
+  assertContains(textOf(label), '2026', 'initial range label missing');
+  await trigger.dispatch('click');
+  assertEqualLocal(popover.hidden, false, 'range picker did not open');
+  assertEqualLocal(trigger.getAttribute('aria-expanded'), 'true', 'trigger must expose expanded state');
+  assertEqualLocal(document.getElementById('analytics-range-presets').querySelectorAll('button').length, 6, 'preset list incomplete');
+  assertEqualLocal(document.getElementById('analytics-range-calendar').querySelectorAll('.date-range__month').length, 2, 'two month grids required');
 
-  const beforeInvalid = calls.filter((call) => call.url.includes('/analytics/summary')).length;
-  document.getElementById('analytics-start').value = '2026-09-20';
-  document.getElementById('analytics-end').value = '2026-09-10';
-  await document.getElementById('analytics-filter-form').dispatch('submit');
+  await clickButton(document.getElementById('analytics-range-presets'), 'Last 7 Days');
+  await apply.dispatch('click');
   await settle();
-  assertContains(textOf(document.getElementById('analytics-range-error')), 'on or after', 'invalid range error missing');
-  assertEqualLocal(
-    calls.filter((call) => call.url.includes('/analytics/summary')).length,
-    beforeInvalid,
-    'an invalid range must not fetch',
-  );
+  assertEqualLocal(popover.hidden, true, 'apply must close the picker');
+  assertEqualLocal(trigger.getAttribute('aria-expanded'), 'false', 'apply must collapse the trigger');
+  let last = new URL(analyticsCalls().at(-1).url, 'http://testserver');
+  const sevenStart = Date.parse(`${last.searchParams.get('start')}T00:00:00Z`);
+  const sevenEnd = Date.parse(`${last.searchParams.get('end')}T00:00:00Z`);
+  assertEqualLocal((sevenEnd - sevenStart) / 86400000 + 1, 7, 'seven-day preset range mismatch');
 
-  await document.getElementById('analytics-reset').dispatch('click');
+  const beforeCancel = analyticsCalls().length;
+  await trigger.dispatch('click');
+  await clickButton(document.getElementById('analytics-range-presets'), 'Yesterday');
+  await cancel.dispatch('click');
   await settle();
-  assertEqualLocal(range.value, '30', 'reset must restore the default preset');
-  analyticsCalls = calls.filter((call) => call.url.includes('/analytics/summary'));
-  const resetUrl = new URL(analyticsCalls[analyticsCalls.length - 1].url, 'http://testserver');
-  const resetStart = Date.parse(`${resetUrl.searchParams.get('start')}T00:00:00Z`);
-  const resetEnd = Date.parse(`${resetUrl.searchParams.get('end')}T00:00:00Z`);
-  assertEqualLocal((resetEnd - resetStart) / 86400000 + 1, 30, 'reset must request the default 30-day range');
+  assertEqualLocal(analyticsCalls().length, beforeCancel, 'cancel must not apply or fetch');
+  assertEqualLocal(popover.hidden, true, 'cancel must close the picker');
+
+  await trigger.dispatch('click');
+  const days = document
+    .getElementById('analytics-range-calendar')
+    .querySelectorAll('[data-date]');
+  const startDay = days.find((node) => node.dataset.date === '2026-11-01');
+  assert(startDay, 'custom range start day missing');
+  await startDay.dispatch('click');
+  const endDay = document
+    .getElementById('analytics-range-calendar')
+    .querySelectorAll('[data-date]')
+    .find((node) => node.dataset.date === '2026-11-10');
+  assert(endDay, 'custom range end day missing');
+  await endDay.dispatch('click');
+  await apply.dispatch('click');
+  await settle();
+  last = new URL(analyticsCalls().at(-1).url, 'http://testserver');
+  assertEqualLocal(last.searchParams.get('start'), '2026-11-01', 'custom range start wrong');
+  assertEqualLocal(last.searchParams.get('end'), '2026-11-10', 'custom range end wrong');
+
+  await document.getElementById('analytics-range-clear').dispatch('click');
+  await settle();
+  last = new URL(analyticsCalls().at(-1).url, 'http://testserver');
+  const resetStart = Date.parse(`${last.searchParams.get('start')}T00:00:00Z`);
+  const resetEnd = Date.parse(`${last.searchParams.get('end')}T00:00:00Z`);
+  assertEqualLocal((resetEnd - resetStart) / 86400000 + 1, 30, 'clear must restore the 30-day default');
 });
 
 await check('analytics empty states are honest when a period has no activity', async () => {
@@ -5170,7 +6207,10 @@ await check('appointments page renders the month calendar and role-aware nav', a
   assertContains(textOf(document.getElementById('site-nav')), 'Appointments', 'nav item missing');
   assertContains(textOf(document.getElementById('appointments-context')), 'Europe/Sofia', 'clinic timezone missing');
   assertContains(textOf(document.getElementById('appointments-calendar')), 'Ann Test', 'appointment missing from month view');
-  assertContains(textOf(document.getElementById('appointments-range')), 'Nov', 'month label missing');
+  const currentMonth = new Intl.DateTimeFormat('en-GB', {
+    month: 'short', timeZone: 'Europe/Sofia',
+  }).format(new Date());
+  assertContains(textOf(document.getElementById('appointments-range')), currentMonth, 'month label missing');
   assert(document.getElementById('appointments-calendar').querySelector('.calendar-grid'), 'month grid missing');
   assert(!document.getElementById('appointment-new').hidden, 'new appointment must be visible for a writer');
   assert(!document.getElementById('voice-region').hidden, 'voice panel must be visible for a writer');
@@ -5227,7 +6267,7 @@ await check('appointments year view and explicit month/year navigation', async (
   );
   assertEqualLocal(textOf(prev), 'Previous year', 'year previous label');
   assertEqualLocal(textOf(next), 'Next year', 'year next label');
-  assertContains(textOf(document.getElementById('appointments-range')), '2026', 'year range label missing');
+  assert(/\b\d{4}\b/.test(textOf(document.getElementById('appointments-range'))), 'year range label missing');
 
   const yearRange = textOf(document.getElementById('appointments-range'));
   await next.dispatch('click');
@@ -5988,19 +7028,21 @@ await check('voice listener runs idle, listening, processing, success, error, ca
     globalThis.cancelAnimationFrame = () => {};
 
     const routes = [
-      {
-        method: 'POST',
-        match: '/api/v1/voice/transcriptions',
-        response: ({ formData }) => {
-          voiceCalls.push(formData);
-          return {
+      ...voiceJobRoutes({
+        voiceCalls,
+        jobId: 'job-scheduler-listener',
+        status: () => ({
+          job_id: 'job-scheduler-listener',
+          status: 'completed',
+          transcript: {
             text: 'Book a follow-up for Elena Georgievah. M-R-N-0-0-0-1.',
             language: 'en',
-            model: 'base',
+            model: 'large-v3-turbo-q8_0',
             duration_seconds: 2.4,
-          };
-        },
-      },
+          },
+          error: null,
+        }),
+      }),
       {
         method: 'POST',
         match: '/api/v1/appointments/patient-suggestions',
@@ -6032,6 +7074,26 @@ await check('voice listener runs idle, listening, processing, success, error, ca
           };
         },
       },
+      {
+        method: 'POST',
+        match: '/api/v1/appointments/interpret',
+        response: () => ({
+          ...APPT_PROPOSAL,
+          patient: null,
+          patient_candidates: [],
+          patient_query: 'Elena Georgievah',
+        }),
+      },
+      {
+        method: 'GET',
+        match: '/api/v1/patients',
+        response: {
+          items: [{ id: 'p2', display_name: 'Елена Георгиева', mrn: 'MRN-0001' }],
+          total: 1,
+          limit: 20,
+          offset: 0,
+        },
+      },
       ...appointmentRoutes([]),
     ];
     globalThis.fetch = makeFetch({ me: APPT_DOCTOR, calls, routes });
@@ -6057,20 +7119,31 @@ await check('voice listener runs idle, listening, processing, success, error, ca
     assertEqualLocal(waveform.dataset.level, '4', 'waveform must respond to microphone input');
 
     await orb.dispatch('click');
-    await settle(80);
+    await waitFor(() => document.getElementById('voice-transcript').value.includes('follow-up'));
+    await settle(40);
     assertEqualLocal(voiceCalls.length, 1, 'stopping must submit exactly one transcription request');
     assertEqualLocal(voiceCalls[0].get('file').type.startsWith('audio/'), true, 'audio upload type missing');
     assertEqualLocal(voiceCalls[0].get('language'), 'auto', 'auto-detect language not sent');
     assertEqualLocal(document.getElementById('voice-transcript').value, 'Book a follow-up for Elena Georgievah. M-R-N-0-0-0-1.', 'transcript not returned to workflow');
     assertEqualLocal(listener.dataset.state, 'success', 'success state missing');
-    assertContains(textOf(status), 'Transcription ready', 'success label missing');
-    assertContains(textOf(status), 'English', 'detected language missing');
+    assertContains(textOf(status), 'Proposal ready for review', `auto proposal label missing: ${textOf(status)}`);
     assertEqualLocal(stoppedTracks.count >= 1, true, 'microphone tracks must be released after recording');
     assertEqualLocal(suggestionCalls.length, 1, 'patient suggestion request missing');
     assertEqualLocal(suggestionCalls[0].text, 'Book a follow-up for Elena Georgievah. M-R-N-0-0-0-1.', 'suggestion text not sent');
     assertEqualLocal(correctionCalls.length, 1, 'transcription correction request missing');
     assertEqualLocal(correctionCalls[0].language, 'en', 'correction language not sent');
     assertEqualLocal(correctionCalls[0].text, 'Book a follow-up for Elena Georgievah. M-R-N-0-0-0-1.', 'correction text not sent');
+    const autoDialog = document.getElementById('app-dialog');
+    assert(autoDialog && autoDialog.open, 'voice flow must open the appointment modal');
+    assertContains(textOf(autoDialog.querySelector('#app-dialog-body')), 'Original request', 'original request missing from appointment modal');
+    assertContains(textOf(autoDialog.querySelector('#app-dialog-body')), 'Did you mean:', 'patient Did-you-mean field missing from modal');
+    const didYouMean = buttonByText(autoDialog.querySelector('#app-dialog-body'), 'Елена Георгиева · MRN-0001');
+    assert(didYouMean, 'patient Did-you-mean suggestion missing');
+    await didYouMean.dispatch('click');
+    await settle();
+    assertContains(textOf(autoDialog.querySelector('#app-dialog-body')), 'Елена Георгиева', 'Did-you-mean patient was not selected');
+    await clickButton(autoDialog.querySelector('#app-dialog-actions'), 'Cancel');
+    await settle();
     const suggestionsHost = document.getElementById('voice-suggestions');
     assertEqualLocal(suggestionsHost.hidden, false, 'Did-you-mean suggestions must be visible');
     assertContains(textOf(suggestionsHost), 'Did you mean', 'suggestion heading missing');
@@ -6113,6 +7186,128 @@ await check('voice listener runs idle, listening, processing, success, error, ca
     else globalThis.requestAnimationFrame = originalRaf;
     if (originalCancelRaf === undefined) delete globalThis.cancelAnimationFrame;
     else globalThis.cancelAnimationFrame = originalCancelRaf;
+  }
+});
+
+await check('voice flow waits for corrections, then opens the appointment modal', async () => {
+  const calls = [];
+  const voiceCalls = [];
+  const correctionCalls = [];
+  const stream = { getTracks() { return [{ stop() {} }]; } };
+  const fakeNavigator = {
+    mediaDevices: {
+      async getUserMedia() { return stream; },
+    },
+  };
+  class FakeMediaRecorder {
+    static isTypeSupported() { return true; }
+    constructor(_stream, options = {}) {
+      this.mimeType = options.mimeType || 'audio/webm';
+      this.state = 'inactive';
+      this.listeners = {};
+    }
+    addEventListener(type, handler) {
+      (this.listeners[type] = this.listeners[type] || []).push(handler);
+    }
+    emit(type, event = {}) {
+      for (const handler of this.listeners[type] || []) handler(event);
+    }
+    start() { this.state = 'recording'; }
+    stop() {
+      if (this.state !== 'recording') return;
+      this.state = 'inactive';
+      this.emit('dataavailable', {
+        data: new Blob(['voice-correction-flow-test-'.repeat(80)], { type: this.mimeType }),
+      });
+      setTimeout(() => this.emit('stop'), 0);
+    }
+  }
+
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const originalRecorder = globalThis.MediaRecorder;
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: fakeNavigator,
+      configurable: true,
+      writable: true,
+    });
+    globalThis.MediaRecorder = FakeMediaRecorder;
+
+    const routes = [
+      ...voiceJobRoutes({
+        voiceCalls,
+        jobId: 'job-scheduler-correction',
+        status: () => ({
+          job_id: 'job-scheduler-correction',
+          status: 'completed',
+          transcript: {
+            text: 'Book a follow-up for Elena Georgievah tomorrow at 10:00.',
+            language: 'en',
+            model: 'large-v3-turbo-q8_0',
+            duration_seconds: 2.4,
+          },
+          error: null,
+        }),
+      }),
+      {
+        method: 'POST',
+        match: '/api/v1/appointments/patient-suggestions',
+        response: () => ({ items: [] }),
+      },
+      {
+        method: 'POST',
+        match: '/api/v1/appointments/transcription-corrections',
+        response: ({ body }) => {
+          correctionCalls.push(body);
+          return {
+            language: body.language,
+            has_suggestions: true,
+            analysis_available: true,
+            model: 'fake-correction-model',
+            suggestions: [
+              {
+                original_text: 'follow-up',
+                suggested_text: 'Follow-up Visit',
+                reason: 'Possible appointment-type mismatch',
+                confidence: 'medium',
+                category: 'appointment_type',
+              },
+            ],
+          };
+        },
+      },
+      ...appointmentRoutes([]),
+    ];
+    globalThis.fetch = makeFetch({ me: APPT_DOCTOR, calls, routes });
+    const document = bootDom([...CHROME_IDS, ...APPT_IDS]);
+    await freshPage('appointments.js');
+    await settle();
+
+    const orb = document.getElementById('voice-record');
+    await orb.dispatch('click');
+    await settle(40);
+    await orb.dispatch('click');
+    await waitFor(() => textOf(document.getElementById('voice-suggestions')).includes('Did you mean'));
+
+    assertEqualLocal(voiceCalls.length, 1, 'voice transcription not requested');
+    assertEqualLocal(correctionCalls.length, 1, 'correction request missing');
+    const dialog = document.getElementById('app-dialog');
+    assert(!(dialog && dialog.open), 'appointment modal must wait until corrections are resolved');
+    const host = document.getElementById('voice-suggestions');
+    assertContains(textOf(host), 'Follow-up Visit', 'correction suggestion missing');
+
+    await clickButton(host, 'Keep original');
+    await waitFor(() => {
+      const current = document.getElementById('app-dialog');
+      return current && current.open;
+    });
+    const openedDialog = document.getElementById('app-dialog');
+    assert(openedDialog && openedDialog.open, 'appointment modal did not open after corrections were resolved');
+    assertContains(textOf(openedDialog.querySelector('#app-dialog-body')), 'Original request', 'original request missing after auto-open');
+  } finally {
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    if (originalRecorder === undefined) delete globalThis.MediaRecorder;
+    else globalThis.MediaRecorder = originalRecorder;
   }
 });
 
@@ -6169,10 +7364,10 @@ await check('transcription corrections can be checked, accepted, rejected, undon
   assertContains(textOf(host), 'Check transcription', 'manual transcription check action missing');
 
   await clickButton(host, 'Check transcription');
-  await settle(40);
+  await waitFor(() => textOf(host).includes('Did you mean'));
   assertEqualLocal(correctionCalls.length, 1, 'correction endpoint not called');
   assertEqualLocal(correctionCalls[0].language, 'en', 'correction language not sent');
-  assertContains(textOf(host), 'Did you mean', 'correction heading missing');
+  assertContains(textOf(host), 'Did you mean', `correction heading missing: ${textOf(host)}`);
   assertContains(textOf(host), 'follow-up', 'original correction phrase missing');
   assertContains(textOf(host), 'Follow-up Visit', 'suggested correction phrase missing');
   assertContains(textOf(host), 'Keep original', 'keep-original action missing');
@@ -6242,7 +7437,7 @@ await check('transcription correction failure is non-blocking and retryable', as
   await transcript.dispatch('input');
   await settle(30);
   await clickButton(host, 'Check transcription');
-  await settle(40);
+  await waitFor(() => textOf(host).includes('Unable to check transcription'));
 
   assertContains(textOf(host), 'Unable to check transcription. You can still edit it manually.', 'correction failure state missing');
   assertContains(textOf(host), 'Retry check', 'retry action missing');
@@ -6281,7 +7476,7 @@ await check('transcription correction empty state is honest', async () => {
   await transcript.dispatch('input');
   await settle(30);
   await clickButton(host, 'Check transcription');
-  await settle(40);
+  await waitFor(() => textOf(host).includes('No obvious transcription issues detected'));
 
   assertContains(textOf(host), 'No obvious transcription issues detected.', 'empty correction state missing');
   assertEqualLocal(document.getElementById('voice-interpret').disabled, false, 'empty correction state must not block proposal');

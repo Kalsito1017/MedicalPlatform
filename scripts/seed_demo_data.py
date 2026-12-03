@@ -76,6 +76,13 @@ dates — the trade-off above), and only fills practitioner columns left NULL.
 
 Usage:
     cd backend && uv run python ../scripts/seed_demo_data.py
+    cd backend && uv run python ../scripts/seed_demo_data.py --future-appointments 30
+    cd backend && uv run python ../scripts/seed_demo_data.py \
+        --future-appointments 30 --refresh-future-appointments
+
+`--future-appointments N` adds up to N future synthetic appointments for the
+demo doctor, respecting working hours and avoiding conflicting slots. Re-running
+the same day does not duplicate the target set.
 
 Staff accounts come from DEMO_* environment variables (see .env.example). A
 missing DEMO_*_PASSWORD generates a random password printed ONCE to stdout so
@@ -96,7 +103,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from argon2 import PasswordHasher
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -1704,6 +1711,7 @@ async def seed_scheduling(
     doctor_id = staff_ids.get("doctor")
     if doctor_id is None:
         return
+    await session.flush()
     zone = ZoneInfo(settings.clinic_timezone)
     schedule = await session.get(DoctorSchedule, doctor_id)
     if schedule is None:
@@ -1780,6 +1788,213 @@ async def seed_scheduling(
             )
         )
         summary.bump("appointments", created=True)
+
+
+FUTURE_APPOINTMENT_NOTE_PREFIX = "Synthetic future demo appointment."
+
+FUTURE_APPOINTMENT_TYPES = (
+    "Consultation",
+    "Follow-up Visit",
+    "General Consultation",
+    "Annual Physical Examination",
+    "Chronic Disease Review",
+    "Urgent Consultation",
+)
+
+
+def _spread_weekdays(month_start: date, count: int) -> list[date]:
+    """Pick `count` weekdays spread across the calendar month."""
+    next_month = (month_start + timedelta(days=32)).replace(day=1)
+    weekdays = [
+        month_start + timedelta(days=offset)
+        for offset in range((next_month - month_start).days)
+        if (month_start + timedelta(days=offset)).weekday() < 5
+    ]
+    if not weekdays or count <= 0:
+        return []
+    base = count // len(weekdays)
+    extra = count % len(weekdays)
+    selected = [day for day in weekdays for _ in range(base)]
+    for index in range(extra):
+        position = round(index * (len(weekdays) - 1) / max(1, extra - 1))
+        selected.append(weekdays[position])
+    selected.sort()
+    return selected
+
+
+async def seed_future_appointments(
+    session: AsyncSession,
+    summary: Summary,
+    staff_ids: dict[str, uuid.UUID],
+    settings,
+    count: int,
+    *,
+    refresh: bool = False,
+) -> None:
+    """Create up to `count` future synthetic appointments spread across a month.
+
+    This is the opt-in `--future-appointments N` path. The target count is
+    distributed over weekdays in the current month, or the next month when the
+    current month has too little runway left. Existing appointments are never
+    overwritten. `--refresh-future-appointments` removes only future rows
+    created by this seed (identified by the synthetic note marker) before
+    recreating the spread set.
+    """
+    if count <= 0:
+        return
+    doctor_id = staff_ids.get("doctor")
+    if doctor_id is None:
+        return
+    await session.flush()
+    zone = ZoneInfo(settings.clinic_timezone)
+    now = datetime.now(zone)
+    if refresh:
+        await session.execute(
+            delete(Appointment).where(
+                Appointment.doctor_id == doctor_id,
+                Appointment.end_at > now.astimezone(timezone.utc),
+                Appointment.notes.like(FUTURE_APPOINTMENT_NOTE_PREFIX + "%"),
+            )
+        )
+        await session.flush()
+
+    horizon_end = now + timedelta(days=120)
+    existing_rows = list(
+        (
+            await session.scalars(
+                select(Appointment).where(
+                    Appointment.doctor_id == doctor_id,
+                    Appointment.start_at < horizon_end.astimezone(timezone.utc),
+                    Appointment.end_at > now.astimezone(timezone.utc),
+                )
+            )
+        ).all()
+    )
+    existing = [
+        (
+            row.start_at.astimezone(zone),
+            row.end_at.astimezone(zone),
+            row.patient_id,
+        )
+        for row in existing_rows
+    ]
+    future_demo_count = sum(
+        1 for row in existing_rows
+        if (row.notes or "").startswith(FUTURE_APPOINTMENT_NOTE_PREFIX)
+    )
+    remaining = max(0, count - future_demo_count)
+    if remaining == 0:
+        summary.bump("future_appointments", created=False)
+        return
+
+    patients = list(
+        (await session.scalars(
+            select(Patient).where(Patient.not_deleted()).order_by(Patient.mrn)
+        )).all()
+    )
+    if not patients:
+        return
+    hours = list(
+        (await session.scalars(
+            select(WorkingHours).where(WorkingHours.doctor_id == doctor_id)
+        )).all()
+    )
+    by_weekday: dict[int, list[tuple[time, time]]] = defaultdict(list)
+    for row in hours:
+        by_weekday[row.weekday].append((row.start_time, row.end_time))
+    if not by_weekday:
+        for weekday in range(5):
+            by_weekday[weekday].extend(
+                [(time(9, 0), time(12, 0)), (time(13, 0), time(17, 0))]
+            )
+
+    month_start = now.date().replace(day=1)
+    next_month = (month_start + timedelta(days=32)).replace(day=1)
+    current_month_days = _spread_weekdays(month_start, count)
+    current_month_runway = [
+        day for day in current_month_days if day > now.date()
+    ]
+    if len(current_month_runway) < min(count, 10):
+        month_start = next_month
+    selected_days = [
+        day for day in _spread_weekdays(month_start, remaining)
+        if day > now.date()
+    ]
+    if not selected_days:
+        return
+
+    created = 0
+    patient_cursor = 0
+    type_cursor = 0
+    for day_index, day in enumerate(selected_days):
+        if created >= remaining:
+            break
+        day_slots: list[datetime] = []
+        for start_time, end_time in sorted(by_weekday.get(day.weekday(), [])):
+            slot = datetime.combine(day, start_time, tzinfo=zone)
+            day_end = datetime.combine(day, end_time, tzinfo=zone)
+            while slot + timedelta(minutes=30) <= day_end:
+                day_slots.append(slot)
+                slot += timedelta(minutes=30)
+        if not day_slots:
+            continue
+        # Rotate the preferred time across the month so every day is not 09:00.
+        offset = (day_index * 3) % len(day_slots)
+        ordered_slots = day_slots[offset:] + day_slots[:offset]
+        for slot in ordered_slots:
+            if created >= remaining:
+                break
+            slot_end = slot + timedelta(minutes=30)
+            if any(
+                start < slot_end and end > slot
+                for start, end, _patient in existing
+            ):
+                continue
+            chosen = None
+            for _ in range(len(patients)):
+                candidate = patients[patient_cursor % len(patients)]
+                patient_cursor += 1
+                if not any(
+                    patient_id == candidate.id and start < slot_end and end > slot
+                    for start, end, patient_id in existing
+                ):
+                    chosen = candidate
+                    break
+            if chosen is None:
+                continue
+            appointment_id = demo_id(
+                "future_appointment",
+                day.isoformat(),
+                slot.strftime("%H:%M"),
+                str(chosen.id),
+            )
+            if await session.get(Appointment, appointment_id) is not None:
+                continue
+            session.add(
+                Appointment(
+                    id=appointment_id,
+                    patient_id=chosen.id,
+                    doctor_id=doctor_id,
+                    start_at=slot.astimezone(timezone.utc),
+                    end_at=slot_end.astimezone(timezone.utc),
+                    appointment_type=FUTURE_APPOINTMENT_TYPES[
+                        type_cursor % len(FUTURE_APPOINTMENT_TYPES)
+                    ],
+                    notes=(
+                        FUTURE_APPOINTMENT_NOTE_PREFIX
+                        + " Created by the demo future-appointments seed."
+                    ),
+                    status="scheduled",
+                    created_by=doctor_id,
+                )
+            )
+            summary.bump("future_appointments", created=True)
+            existing.append((slot, slot_end, chosen.id))
+            created += 1
+            type_cursor += 1
+            # One appointment per day unless the month needs a second pass.
+            break
+
 
 
 LONGITUDINAL_STANDARD_OFFSETS: tuple[int, ...] = (35, 100, 165, 240, 315, 390)
@@ -2141,7 +2356,11 @@ async def seed_patients(
         )
 
 
-async def run_seed() -> Summary:
+async def run_seed(
+    *,
+    future_appointments: int = 0,
+    refresh_future_appointments: bool = False,
+) -> Summary:
     settings = load_settings()
     engine = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
     hasher = PasswordHasher()
@@ -2157,6 +2376,14 @@ async def run_seed() -> Summary:
             prescriber_ids = [staff_ids["doctor"]]
             await seed_patients(session, summary, med_ids, prescriber_ids, staff_ids, run_day_utc())
             await seed_scheduling(session, summary, staff_ids, settings, run_day_utc())
+            await seed_future_appointments(
+                session,
+                summary,
+                staff_ids,
+                settings,
+                future_appointments,
+                refresh=refresh_future_appointments,
+            )
             await session.commit()
     finally:
         await engine.dispose()
@@ -2164,8 +2391,29 @@ async def run_seed() -> Summary:
 
 
 def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--future-appointments",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Create/retain up to N future synthetic demo appointments (default: 0).",
+    )
+    parser.add_argument(
+        "--refresh-future-appointments",
+        action="store_true",
+        help="Replace only future seed-marked demo appointments before creating the spread set.",
+    )
+    args = parser.parse_args()
     try:
-        summary = asyncio.run(run_seed())
+        summary = asyncio.run(
+            run_seed(
+                future_appointments=args.future_appointments,
+                refresh_future_appointments=args.refresh_future_appointments,
+            )
+        )
     except ProgrammingError:
         print(
             "Seed failed: database schema is missing or incomplete.\n"

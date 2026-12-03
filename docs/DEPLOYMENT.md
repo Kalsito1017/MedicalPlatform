@@ -160,6 +160,11 @@ real values.**
 | `LLM_REQUEST_TIMEOUT_SECONDS` | LLM request timeout | Render | `45` |
 | `CLINIC_TIMEZONE` | IANA clinic timezone for working hours/display | Render | `Europe/Sofia` |
 | `WHISPER_BASE_URL` | private speech-service origin; empty disables voice | Render (optional) | `http://speech:8080` locally; private URL in a hosted setup |
+| `WHISPER_MODEL` / `WHISPER_MODEL_NAME` | build-time model and matching API label; values must match | speech build / app (optional) | `large-v3-turbo-q8_0` (or `large-v3-turbo-q5_0` on 2 GB) |
+| `WHISPER_THREADS` | whisper worker threads; match the vCPU quota | speech (optional) | `8` on 8+ vCPU; `2`-`4` on a 2 vCPU fallback |
+| `WHISPER_NATIVE` | compile CPU kernels for the build host (`ON`) or portable baseline (`OFF`) | speech build (optional) | `ON` self-hosted; `OFF` for heterogeneous image moves |
+| `VOICE_MAX_CONCURRENT_INFERENCES` | process-wide inference slots; excess requests get `429` | app (optional) | `1` |
+| `VOICE_JOB_TTL_SECONDS` | in-memory completed-job transcript lifetime | app (optional) | `600` |
 | `WHISPER_AUTH_MODE` | `none` / `bearer` / `gcp_iam` | Render (optional) | `none` on a private network |
 | `WHISPER_BEARER_TOKEN` | bearer token when that mode is used (secret) | Render (optional secret) | `replace-me` |
 | `WHISPER_AUDIENCE` | Cloud Run ID-token audience when `gcp_iam` is used | Render (optional) | `https://<speech-service-url>` |
@@ -190,16 +195,30 @@ docker compose --profile speech up --build
 
 The `speech` service has **no published host port**; it is reachable only on the
 compose network. Without the speech profile the app still starts and the voice
-endpoint fails closed with `503`; manual scheduling remains available. The image builds whisper.cpp v1.9.5 (checksum-pinned) and bakes
-in the checksum-verified Base multilingual model. The first build downloads the
-model and compiles the CPU engine, so it is slow.
+endpoint fails closed with `503`; manual scheduling remains available. The image
+builds whisper.cpp v1.9.5 (checksum-pinned) and bakes the model selected by
+`WHISPER_MODEL` (default `large-v3-turbo-q8_0`; about 834 MiB on disk, measured
+peak container RSS ~1.0-1.4 GiB). The first build downloads the model and
+compiles the CPU engine, so it is slow. Compose defaults to 8 threads and
+`WHISPER_NATIVE=ON` on a dedicated self-hosted build host (AVX2/AVX512 where
+available); use `WHISPER_NATIVE=OFF` for an image moved between heterogeneous
+hosts. On a 2 GB host use the lower-memory
+`WHISPER_MODEL=large-v3-turbo-q5_0` fallback and set both model env vars. Full
+`large-v3` needs roughly 8 GB of RAM and is not the default.
 
 The backend image installs FFmpeg/FFprobe at runtime; no host FFmpeg is needed
 inside Docker. This makes the image larger — verify the host's image-size and
 build-time limits before relying on voice in a hosted environment. The global
 request body limit remains 1 MiB; only the exact
-`POST /api/v1/voice/transcriptions` route receives the configured voice
-allowance, hard-clamped to 8 MiB.
+`POST /api/v1/voice/transcriptions` and `POST /api/v1/voice/transcriptions/jobs`
+routes receive the configured voice allowance, hard-clamped to 8 MiB.
+
+Browser voice recordings use the authenticated job workflow: `202` + private
+temp job, bounded inference capacity, authenticated polling and best-effort
+cancel. The in-memory job store is valid for the current single app replica;
+multi-replica deployments need a shared store/queue and a shared capacity
+guard. Completed job data expires from memory after `VOICE_JOB_TTL_SECONDS`
+(default 600); audio is deleted as soon as the worker finishes.
 
 Hosted speech: the code supports `WHISPER_AUTH_MODE=bearer` and
 `gcp_iam` (metadata ID token). Cloud Run deployment is **documented, not

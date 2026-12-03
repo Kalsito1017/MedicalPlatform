@@ -100,6 +100,42 @@ jobs:
       - name: Render-path scenarios
         run: node frontend/tests/render-smoke.mjs
 
+      - name: Reusable voice-input component checks
+        run: node frontend/tests/voice-input.test.mjs
+
+  speech:
+    name: speech (Dockerfile + base model smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Validate the speech Dockerfile
+        run: docker build --check -f speech/Dockerfile .
+
+      # Build the cheapest supported model to exercise the case map, checksum
+      # verification, whisper.cpp compilation, and the runtime entrypoint.
+      - name: Build the speech image with the base model
+        run: docker build -f speech/Dockerfile --build-arg WHISPER_MODEL=base -t medicore-speech-ci .
+
+      - name: Start the speech service and wait for health
+        run: |
+          docker run -d --name speech-ci -p 18080:8080 medicore-speech-ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/ >/dev/null; then
+              echo "speech service responded"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::speech service did not become healthy"
+          docker logs speech-ci
+          exit 1
+
+      - name: Stop the speech service
+        if: always()
+        run: docker rm -f speech-ci || true
+
   security:
     name: security (repo scan + dependency audit)
     runs-on: ubuntu-latest

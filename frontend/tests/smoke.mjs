@@ -137,12 +137,19 @@ await check('custom error illustration assets and 404 page are present', async (
   for (const marker of [
     'id="main"',
     'Page not found',
-    'assets/images/error-404.svg',
-    'assets/js/theme-init.js',
+    'src="/assets/images/error-404.svg"',
+    'src="/assets/js/theme-init.js"',
+    'href="/assets/css/styles.css"',
+    'href="/dashboard.html"',
+    'class="error-header__actions"',
     'data-open-about',
   ]) {
     assert(page.includes(marker), `404.html missing ${marker}`);
   }
+  // The fallback is served at arbitrary path depths; relative URLs would
+  // resolve below the missing path and return JSON instead of assets.
+  assert(!/href="(?!\/|#|https?:|mailto:)/.test(page), '404.html links must be root-absolute');
+  assert(!/src="(?!\/|https?:)/.test(page), '404.html asset URLs must be root-absolute');
   const uiSource = stripComments(await readFile(path.join(jsDir, 'ui.js'), 'utf8'));
   assert(uiSource.includes('error-404.svg'), 'ui.renderErrorState missing 404 illustration');
   assert(uiSource.includes('error-connection.svg'), 'ui.renderErrorState missing connection illustration');
@@ -234,9 +241,12 @@ for (const file of htmlFiles) {
 await check('patient.html: AI assistant panel is labelled and bounded', async () => {
   const source = await readFile(path.join(frontendRoot, 'patient.html'), 'utf8');
   assert(source.includes('id="ai-question-form"'), 'missing AI question form');
-  assert(source.includes('id="ai-char-count"'), 'missing character counter');
-  assert(source.includes('id="ai-cancel"'), 'missing cancel control');
-  assert(source.includes('2000'), 'missing question limit copy');
+  assert(source.includes('id="ai-stop"'), 'missing stop control');
+  assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
+  assert(source.includes('ai-stop'), 'missing stop control style hook');
+  for (const removed of ['id="ai-question-hint"', 'id="ai-keyboard-hint"', 'id="ai-char-count"']) {
+    assert(!source.includes(removed), `patient AI composer must not render ${removed}`);
+  }
   assert(!source.includes('ai-card__disclaimer'), 'the AI panel must not carry a disclaimer block');
   assert(!source.includes('ai-card__pill'), 'the AI panel must not carry an informational-only pill');
 });
@@ -248,6 +258,30 @@ await check('admin.js: high-impact actions carry explicit consequence copy', asy
   assert(source.includes('Deactivating immediately ends this person'), 'missing session-revocation warning');
   assert(source.includes('This is shown once. Store it now.'), 'missing one-time password warning');
   assert(source.includes('targets your own account'), 'missing self-escalation warning');
+});
+
+await check('AI and scheduler voice use authenticated async job polling and safe cancellation', async () => {
+  const job = stripComments(await readFile(path.join(jsDir, 'voice-job.js'), 'utf8'));
+  for (const marker of [
+    '/voice/transcriptions/jobs',
+    'transcribeViaJob',
+    'waitForPoll',
+    'cancelJob',
+    'poll_after_ms',
+    '/voice/transcriptions/jobs/${encodeURIComponent(jobId)}',
+    'signal.addEventListener',
+    'api.del',
+  ]) {
+    assert(job.includes(marker), `shared async voice job flow missing ${marker}`);
+  }
+  const assistant = stripComments(await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8'));
+  const scheduler = stripComments(await readFile(path.join(jsDir, 'appointments.js'), 'utf8'));
+  assert(assistant.includes("from './voice-job.js'"), 'AI Assistant must use the shared job client');
+  assert(scheduler.includes("from './voice-job.js'"), 'scheduler must use the shared job client');
+  assert(!assistant.includes("api.postForm('/voice/transcriptions'"), 'AI must not use the synchronous voice route');
+  assert(!scheduler.includes("api.postForm('/voice/transcriptions'"), 'scheduler must not use the synchronous voice route');
+  const voiceCss = await readFile(path.join(frontendRoot, 'assets', 'css', 'voice-input.css'), 'utf8');
+  assert(voiceCss.includes('.voice-input__processing-timer'), 'processing elapsed timer styling missing');
 });
 
 await check('patient.js: AI output is unbadged and size bounded', async () => {
@@ -267,15 +301,72 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-history-toggle"',
     'id="ai-context-label"',
     'id="ai-question-form"',
-    'id="ai-char-count"',
-    'id="ai-cancel"',
+    'id="ai-stop"',
+    'id="ai-composer-box"',
+    'id="ai-composer-actions"',
+    'id="ai-voice-button"',
+    'id="ai-voice-surface-host"',
+    'id="ai-voice-preview"',
+    'assets/css/voice-input.css',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
-  assert(source.includes('2000'), 'missing question limit copy');
+  for (const removed of ['id="ai-question-hint"', 'id="ai-keyboard-hint"', 'id="ai-char-count"']) {
+    assert(!source.includes(removed), `AI composer must not render ${removed}`);
+  }
+  assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
+  assert(source.includes('ai-stop'), 'missing stop control style hook');
+  assert(!source.includes('ai-voice-panel-host'), 'voice UI must not be a separate panel below the composer');
+  assert(!source.includes('ai-mic'), 'the old inline microphone must be retired');
   assert(!source.includes('ai-history-card'), 'the old below-chat history card must be removed');
   assert(!source.includes('ai-card__disclaimer'), 'the AI card must not carry a disclaimer block');
   assert(!source.includes('ai-card__pill'), 'the AI card must not carry an informational-only pill');
+});
+
+await check('voice-input component is integrated and AI-independent', async () => {
+  const source = stripComments(await readFile(path.join(jsDir, 'voice-input.js'), 'utf8'));
+  for (const marker of [
+    'WAVEFORM_BARS = 32',
+    'onRecordingStart',
+    'onRecordingStop',
+    'onTranscriptionStart',
+    'onTranscriptionComplete',
+    'onCancel',
+    'onError',
+    'surfaceHost',
+    'processing-timer',
+  ]) {
+    assert(source.includes(marker), `voice-input missing ${marker}`);
+  }
+  const recorder = await readFile(path.join(jsDir, 'voice-recorder.js'), 'utf8');
+  assert(recorder.includes('AudioContext'), 'voice-recorder must own the Web Audio meter');
+  for (const file of ['voice-recorder.js', 'appointments.js']) {
+    const microphone = await readFile(path.join(jsDir, file), 'utf8');
+    assert(microphone.includes('autoGainControl: false'), `${file} must disable automatic gain control`);
+  }
+  assert(source.includes('processingTimer'), 'voice component must show elapsed processing time');
+  assert(!source.includes('/ai/ask'), 'voice component must not own AI submission');
+  assert(!source.includes('/voice/transcriptions'), 'voice component must not own the API request');
+  assert(!source.includes('patient_id'), 'voice component must not know patient context');
+  assert(!source.includes('localStorage'), 'voice component must not persist audio');
+  assert(!source.includes('sessionStorage'), 'voice component must not persist audio');
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'voice-input.css'), 'utf8');
+  for (const marker of [
+    '.voice-input__surface',
+    '.voice-input__waveform',
+    '32',
+    'prefers-reduced-motion',
+  ]) {
+    assert(css.includes(marker), `voice-input.css missing ${marker}`);
+  }
+  const styles = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.ai-composer__box.is-voice-active > textarea',
+    '.ai-voice-preview__transcript',
+    '.chat-bubble__voice',
+  ]) {
+    assert(styles.includes(marker), `AI voice styling missing ${marker}`);
+  }
 });
 
 await check('ai-assistant.js: general lookup sends no patient_id and keeps AI output unbadged', async () => {
@@ -347,7 +438,8 @@ await check('appointments.js: clinic timezone, MediaRecorder, and explicit confi
     'navigator.mediaDevices.getUserMedia',
     'window.MediaRecorder',
     'stopVoiceStream',
-    "api.postForm('/voice/transcriptions'",
+    "from './voice-job.js'",
+    'transcribeViaJob',
     'VOICE_EXAMPLES',
     'detectedLanguage',
     'correctionLanguage',
@@ -584,8 +676,17 @@ for (const file of htmlFiles) {
 
   if (file !== 'index.html' && file !== '404.html' && !LEGAL_PAGES.has(file)) {
     await check(`${file}: shared chrome ids present`, () => {
-      for (const id of CHROME_IDS) {
+      // ai.html replaces the legacy topbar with a unified workspace sidebar.
+      // Its mobile navigation control is the sidebar drawer toggle, so it must
+      // expose that real control instead of the retired #nav-toggle button.
+      const expected = file === 'ai.html'
+        ? CHROME_IDS.filter((id) => id !== 'nav-toggle').concat('ai-history-toggle')
+        : CHROME_IDS;
+      for (const id of expected) {
         assert(source.includes(`id="${id}"`), `missing chrome element #${id}`);
+      }
+      if (file === 'ai.html') {
+        assert(!source.includes('id="nav-toggle"'), 'ai.html must not render a duplicate legacy nav toggle');
       }
     });
   }
@@ -944,6 +1045,14 @@ await check('command-menu.js only advertises real keybindings', async () => {
 for (const file of SHELL_PAGES) {
   const source = await readFile(path.join(frontendRoot, file), 'utf8');
   await check(`${file}: app shell design structure present`, () => {
+    if (file === 'ai.html') {
+      assert(source.includes('class="ai-shell"'), 'missing AI workspace shell');
+      assert(source.includes('class="ai-sidebar"'), 'missing unified AI sidebar');
+      assert(source.includes('class="ai-main"'), 'missing AI main column');
+      assert(source.includes('class="brand__mark"'), 'missing brand mark');
+      assert(source.includes('MediCore'), 'missing product brand');
+      return;
+    }
     assert(source.includes('class="app-shell"'), 'missing app shell');
     assert(source.includes('class="sidebar"'), 'missing sidebar');
     assert(source.includes('class="topbar"'), 'missing topbar');
@@ -1043,6 +1152,7 @@ await check('index.html: brand panel and sign-in form present', async () => {
     'MediCore',
     'id="password-toggle"',
     'class="landing-shell"',
+    'class="landing-header__actions"',
     'Role-based access with server-side audit logging.',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
@@ -1571,6 +1681,17 @@ await check('newIdempotencyKey is random and never encodes request data', () => 
   assert(typeof first === 'string' && first.length >= 16, 'key must be a random token');
   assert(first !== second, 'keys must be fresh');
   assert(!first.includes('patient'), 'a key must never encode request contents');
+});
+
+await check('vital-sign values keep the number and unit on one line', async () => {
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(
+    css.includes('grid-template-columns: minmax(0, 1fr) max-content;'),
+    'vitals grid must give the value column natural width',
+  );
+  const block = css.match(/\.outcome-vitals dd \{[^}]*\}/s);
+  assert(block, 'outcome-vitals dd rule missing');
+  assert(block[0].includes('white-space: nowrap;'), 'vital values must not wrap between number and unit');
 });
 
 /* -------------------------------------------------------------- report */

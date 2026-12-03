@@ -6,7 +6,9 @@ or model is required. Audio bytes and transcripts are never asserted in logs.
 """
 from __future__ import annotations
 
+import asyncio
 import io
+import logging
 import math
 import shutil
 import struct
@@ -102,7 +104,7 @@ async def test_transcription_returns_editable_text_and_cleans_up(
     payload = response.json()
     assert payload["text"] == "Утре в десет часа"
     assert payload["language"] == "bg"
-    assert payload["model"] == "base"
+    assert payload["model"] == "large-v3-turbo-q8_0"
     assert 0.9 <= payload["duration_seconds"] <= 1.1
     assert observed
     assert created_dirs and not Path(created_dirs[0]).exists()
@@ -249,7 +251,7 @@ async def test_transcription_fails_closed_when_speech_is_not_configured(
 async def test_speech_client_posts_pcm_wav_and_parses_json() -> None:
     settings = load_settings(env_file=None)
     settings.whisper_base_url = "http://speech.test"
-    settings.whisper_model_name = "base"
+    settings.whisper_model_name = "large-v3"
     seen: dict[str, object] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -266,12 +268,130 @@ async def test_speech_client_posts_pcm_wav_and_parses_json() -> None:
     )
     assert result.text == "Book a follow-up"
     assert result.language == "bg"
-    assert result.model == "base"
+    assert result.model == "large-v3"
     assert seen["url"] == "http://speech.test/inference"
     body = seen["body"]
     assert isinstance(body, bytes)
     assert b'name="language"' in body and b"bg" in body
     assert b"RIFF" in body  # the converted 16 kHz mono WAV is what is sent
+
+
+def test_preprocessing_filter_is_opt_in_and_bounded() -> None:
+    settings = load_settings(env_file=None)
+    assert voice_service._preprocessing_filter(settings) is None
+    settings.voice_preprocessing = "highpass"
+    assert voice_service._preprocessing_filter(settings) == "highpass=f=80"
+    settings.voice_preprocessing = "afftdn"
+    assert voice_service._preprocessing_filter(settings) == "afftdn=nr=12:nf=-40"
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize("filter_name", ["highpass", "afftdn"])
+async def test_optional_preprocessing_pipeline(filter_name) -> None:
+    settings = load_settings(env_file=None)
+    settings.whisper_base_url = "http://speech.test"
+    settings.voice_preprocessing = filter_name
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"text": "Book", "language": "english"})
+
+    result = await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=1.0)),
+        language="en",
+        settings=settings,
+        transport=httpx.MockTransport(handler),
+    )
+    assert result.text == "Book"
+    assert result.language == "en"
+
+
+@requires_ffmpeg
+async def test_vad_and_language_prompt_request_contract() -> None:
+    settings = load_settings(env_file=None)
+    settings.whisper_base_url = "http://speech.test"
+    seen: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.read())
+        return httpx.Response(200, json={"text": "Book", "language": "bulgarian"})
+
+    await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=9.0)),
+        language="bg",
+        settings=settings,
+        transport=httpx.MockTransport(handler),
+    )
+    long_body = seen[-1]
+    assert b'name="vad"\r\n\r\ntrue\r\n' in long_body
+    assert b'name="vad_threshold"\r\n\r\n0.35\r\n' in long_body
+    assert b'name="vad_min_speech_duration_ms"\r\n\r\n250\r\n' in long_body
+    assert b'name="vad_min_silence_duration_ms"\r\n\r\n500\r\n' in long_body
+    assert b'name="vad_speech_pad_ms"\r\n\r\n300\r\n' in long_body
+    assert b'name="prompt"' in long_body
+    assert "Медицински".encode("utf-8") in long_body
+
+    await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=1.0)),
+        language="bg",
+        settings=settings,
+        transport=httpx.MockTransport(handler),
+    )
+    assert b'name="prompt"' not in seen[-1]
+
+    await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=9.0)),
+        language="auto",
+        settings=settings,
+        transport=httpx.MockTransport(handler),
+    )
+    assert b'name="prompt"' not in seen[-1]
+
+    settings.voice_vad_enabled = False
+    await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=1.0)),
+        language="en",
+        settings=settings,
+        transport=httpx.MockTransport(handler),
+    )
+    assert b'name="vad"' not in seen[-1]
+
+
+@requires_ffmpeg
+async def test_pipeline_timing_log_excludes_transcript(
+    caplog, monkeypatch
+) -> None:
+    settings = load_settings(env_file=None)
+
+    async def fake_whisper(wav_path, *, language, settings, transport=None):
+        return voice_service.WhisperResult(
+            text="sensitive transcript must not be logged",
+            language="en",
+        )
+
+    monkeypatch.setattr(voice_service, "_call_whisper", fake_whisper)
+    with caplog.at_level(logging.INFO, logger=voice_service.__name__):
+        result = await transcribe_upload(
+            upload=_upload(_wav_bytes(duration=1.0)),
+            language="en",
+            settings=settings,
+        )
+    assert result.text == "sensitive transcript must not be logged"
+    records = [
+        record for record in caplog.records
+        if record.getMessage() == "voice pipeline timing"
+    ]
+    assert records, "pipeline timing log missing"
+    timing = records[-1]
+    assert timing.outcome == "success"
+    assert timing.stage == "done"
+    assert timing.detected_language == "en"
+    assert timing.audio_duration_seconds >= 0.9
+    assert timing.audio_bytes > 0
+    assert timing.probe_ms >= 0
+    assert timing.convert_ms >= 0
+    assert timing.speech_ms >= 0
+    assert timing.total_ms >= timing.convert_ms
+    assert "sensitive transcript" not in str(timing.__dict__)
 
 
 @requires_ffmpeg
@@ -304,6 +424,24 @@ async def test_speech_client_auto_detects_language() -> None:
     assert isinstance(body, bytes)
     assert b'name="language"' in body and b"auto" in body
     assert b"verbose_json" in body
+    body_text = body.decode("latin-1")
+    assert 'name="best_of"\r\n\r\n1\r\n' in body_text
+    assert 'name="no_timestamps"\r\n\r\ntrue\r\n' in body_text
+    assert 'name="no_language_probabilities"\r\n\r\ntrue\r\n' in body_text
+
+    def plain_language(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"text": " Утре в десет часа ", "language": "bulgarian"},
+        )
+
+    plain_result = await transcribe_upload(
+        upload=_upload(_wav_bytes(duration=1.0)),
+        language="auto",
+        settings=settings,
+        transport=httpx.MockTransport(plain_language),
+    )
+    assert plain_result.language == "bg"
 
     def bulgarian(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -432,6 +570,198 @@ async def test_speech_client_maps_dependency_failures() -> None:
         )
 
 
+
+async def _wait_job(client, job_id: str, timeout: float = 5.0) -> dict:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        response = await client.get(f"/api/v1/voice/transcriptions/jobs/{job_id}")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        if payload["status"] in {"completed", "failed"}:
+            return payload
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"job {job_id} did not finish")
+
+
+@requires_ffmpeg
+async def test_async_job_returns_202_polls_to_completed_and_cleans_audio(
+    make_user, auth_client, app, monkeypatch
+) -> None:
+    doctor = await make_user(roles=("doctor",))
+    client = await auth_client(doctor)
+
+    async def fake_transcribe(
+        source, *, content_type, language, settings, transport=None,
+        inference_guard=None, guard_timeout=0.05,
+    ):
+        assert content_type == "audio/wav"
+        assert language == "en"
+        return voice_service.TranscriptionResult(
+            text="Async editable transcript",
+            language="en",
+            model=settings.whisper_model_name,
+            duration_seconds=1.0,
+        )
+
+    monkeypatch.setattr(voice_service, "_transcribe_saved_file", fake_transcribe)
+    try:
+        created = await client.post(
+            "/api/v1/voice/transcriptions/jobs",
+            data={"language": "en"},
+            files={"file": ("recording.wav", _wav_bytes(), "audio/wav")},
+            headers=csrf_headers(client),
+        )
+        assert created.status_code == 202, created.text
+        created_payload = created.json()
+        job_id = created_payload["job_id"]
+        assert created_payload["status"] == "queued"
+        assert 100 <= created_payload["poll_after_ms"] <= 5000
+
+        completed = await _wait_job(client, job_id)
+        assert completed["status"] == "completed"
+        assert completed["transcript"]["text"] == "Async editable transcript"
+        assert completed["transcript"]["language"] == "en"
+        assert completed["error"] is None
+        job = app.state.voice_jobs._jobs[job_id]
+        assert not job.directory.exists()
+        assert job.result.text == "Async editable transcript"
+    finally:
+        await app.state.voice_jobs.shutdown()
+
+
+@requires_ffmpeg
+@requires_ffmpeg
+async def test_async_job_reports_a_safe_worker_failure(
+    make_user, auth_client, app, monkeypatch
+) -> None:
+    doctor = await make_user(roles=("doctor",))
+    client = await auth_client(doctor)
+
+    async def failing_transcribe(
+        source, *, content_type, language, settings, transport=None,
+        inference_guard=None, guard_timeout=0.05,
+    ):
+        raise ValidationFailed("Audio must be no longer than 60 seconds.")
+
+    monkeypatch.setattr(voice_service, "_transcribe_saved_file", failing_transcribe)
+    try:
+        created = await client.post(
+            "/api/v1/voice/transcriptions/jobs",
+            data={"language": "en"},
+            files={"file": ("recording.wav", _wav_bytes(), "audio/wav")},
+            headers=csrf_headers(client),
+        )
+        assert created.status_code == 202, created.text
+        failed = await _wait_job(client, created.json()["job_id"])
+        assert failed["status"] == "failed"
+        assert failed["transcript"] is None
+        assert failed["error"]["code"] == "validation_error"
+        assert "60 seconds" in failed["error"]["message"]
+    finally:
+        await app.state.voice_jobs.shutdown()
+
+
+async def test_async_job_is_owner_scoped_and_cancellable(
+    make_user, auth_client, app, monkeypatch
+) -> None:
+    doctor = await make_user(roles=("doctor",))
+    other = await make_user(roles=("doctor",))
+    client = await auth_client(doctor)
+    other_client = await auth_client(other)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocked_transcribe(
+        source, *, content_type, language, settings, transport=None,
+        inference_guard=None, guard_timeout=0.05,
+    ):
+        started.set()
+        await release.wait()
+        return voice_service.TranscriptionResult(
+            text="Should be discarded",
+            language="en",
+            model=settings.whisper_model_name,
+            duration_seconds=1.0,
+        )
+
+    monkeypatch.setattr(voice_service, "_transcribe_saved_file", blocked_transcribe)
+    try:
+        created = await client.post(
+            "/api/v1/voice/transcriptions/jobs",
+            data={"language": "en"},
+            files={"file": ("recording.wav", _wav_bytes(), "audio/wav")},
+            headers=csrf_headers(client),
+        )
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        await asyncio.wait_for(started.wait(), timeout=2)
+
+        foreign = await other_client.get(f"/api/v1/voice/transcriptions/jobs/{job_id}")
+        assert foreign.status_code == 404
+        assert foreign.json()["error"]["code"] == "not_found"
+
+        cancelled = await client.delete(
+            f"/api/v1/voice/transcriptions/jobs/{job_id}",
+            headers=csrf_headers(client),
+        )
+        assert cancelled.status_code == 204
+        gone = await client.get(f"/api/v1/voice/transcriptions/jobs/{job_id}")
+        assert gone.status_code == 404
+        release.set()
+        await asyncio.sleep(0.05)
+    finally:
+        release.set()
+        await app.state.voice_jobs.shutdown()
+
+
+@requires_ffmpeg
+async def test_async_job_returns_controlled_busy_at_capacity(
+    make_user, auth_client, app, monkeypatch
+) -> None:
+    doctor = await make_user(roles=("doctor",))
+    client = await auth_client(doctor)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocked_transcribe(
+        source, *, content_type, language, settings, transport=None,
+        inference_guard=None, guard_timeout=0.05,
+    ):
+        started.set()
+        await release.wait()
+        return voice_service.TranscriptionResult(
+            text="Capacity release",
+            language="en",
+            model=settings.whisper_model_name,
+            duration_seconds=1.0,
+        )
+
+    monkeypatch.setattr(voice_service, "_transcribe_saved_file", blocked_transcribe)
+    try:
+        first = await client.post(
+            "/api/v1/voice/transcriptions/jobs",
+            data={"language": "en"},
+            files={"file": ("recording.wav", _wav_bytes(), "audio/wav")},
+            headers=csrf_headers(client),
+        )
+        assert first.status_code == 202, first.text
+        await asyncio.wait_for(started.wait(), timeout=2)
+        busy = await client.post(
+            "/api/v1/voice/transcriptions/jobs",
+            data={"language": "en"},
+            files={"file": ("recording.wav", _wav_bytes(), "audio/wav")},
+            headers=csrf_headers(client),
+        )
+        assert busy.status_code == 429, busy.text
+        assert busy.json()["error"]["code"] == "rate_limited"
+        assert busy.headers.get("retry-after")
+        release.set()
+        await _wait_job(client, first.json()["job_id"])
+    finally:
+        release.set()
+        await app.state.voice_jobs.shutdown()
+
+
 async def test_voice_upload_has_a_strict_route_specific_body_limit(make_client) -> None:
     client = await make_client()
     client.cookies.set("csrf_token", "test-csrf-token-value")
@@ -447,14 +777,18 @@ async def test_voice_upload_has_a_strict_route_specific_body_limit(make_client) 
     assert allowed.status_code == 401, allowed.text
 
     # 5 MiB is above the configured 4 MiB voice allowance.
-    oversized_voice = await client.post(
+    for path in (
         "/api/v1/voice/transcriptions",
-        content=b"x" * (5 * 1024 * 1024),
-        headers=headers,
-    )
-    assert oversized_voice.status_code == 400
-    assert "8388608" not in oversized_voice.json()["error"]["message"]
-    assert "4194304" in oversized_voice.json()["error"]["message"]
+        "/api/v1/voice/transcriptions/jobs",
+    ):
+        oversized_voice = await client.post(
+            path,
+            content=b"x" * (5 * 1024 * 1024),
+            headers=headers,
+        )
+        assert oversized_voice.status_code == 400, path
+        assert "8388608" not in oversized_voice.json()["error"]["message"]
+        assert "4194304" in oversized_voice.json()["error"]["message"]
 
     # Every other route stays at the global 1 MiB limit.
     oversized_global = await client.post(

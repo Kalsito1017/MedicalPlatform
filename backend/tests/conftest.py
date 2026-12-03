@@ -117,6 +117,41 @@ async def _ensure_test_database() -> None:
         await connection.close()
 
 
+async def _truncate_test_database() -> None:
+    """Reset all application tables after migration.
+
+    The test database is persistent between local runs and pytest sessions.
+    Without this reset, patient/search tests can become order-dependent as
+    synthetic rows accumulate. ``alembic_version`` is preserved so the next
+    session does not need to re-run migrations.
+    """
+    import asyncpg
+    from sqlalchemy.engine import make_url
+
+    parsed = make_url(TEST_DB_URL)
+    connection = await asyncpg.connect(
+        host=parsed.host or "localhost",
+        port=parsed.port or 5432,
+        user=parsed.username or "postgres",
+        password=parsed.password,
+        database=parsed.database,
+        timeout=5,
+    )
+    try:
+        rows = await connection.fetch(
+            "SELECT tablename FROM pg_tables "
+            "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+        )
+        tables = [str(row["tablename"]) for row in rows]
+        if tables:
+            quoted = ", ".join('"' + name.replace('"', '""') + '"' for name in tables)
+            await connection.execute(
+                f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"
+            )
+    finally:
+        await connection.close()
+
+
 @pytest.fixture(scope="session")
 def test_db_url() -> str:
     return TEST_DB_URL
@@ -133,6 +168,7 @@ def migrated_test_db() -> str:
     result = run_alembic("upgrade", "head")
     if result.returncode != 0:
         pytest.fail(f"alembic upgrade head failed:\n{result.stdout}\n{result.stderr}")
+    asyncio.run(_truncate_test_database())
     return TEST_DB_URL
 
 

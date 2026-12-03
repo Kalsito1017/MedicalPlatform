@@ -11,6 +11,14 @@
 
 > **Scope and honesty note.** This is an engineering security assessment, not a compliance certification, legal opinion, or clinical validation. The repository is explicitly a synthetic-data demo. Findings describe the current local deployment and the code as it exists at the commit above. Production HTTPS, external-provider contracts, live Kubernetes behavior, backup restores, and real-browser behavior could not be verified and are listed in Section J.
 
+> **Revision note (2026-11-30).** The speech service now defaults to the
+> measured `large-v3-turbo-q8_0` model (selectable with `WHISPER_MODEL`), uses a
+> bounded async job path for the AI Assistant and an in-process inference
+> capacity guard. The speech-related statements below were updated for this
+> configuration. The synthetic benchmark, memory and latency figures are not a
+> clinical or production certification. Re-run the speech review before relying
+> on them.
+
 ---
 
 ## Section A — Executive Summary
@@ -98,7 +106,7 @@ FastAPI / Uvicorn :8000  ──────────────► PostgreSQ
 |---|---|---|
 | `app` | FastAPI + Uvicorn, single-origin static frontend, API `/api/v1`, health endpoints | Published `0.0.0.0:8000` |
 | `db` | PostgreSQL 16 Alpine, named volume `postgres_data` | Published `0.0.0.0:5432` |
-| `speech` | whisper.cpp Base multilingual, `expose: 8080` only | Not published; compose network only |
+| `speech` | whisper.cpp Large-v3 multilingual, `expose: 8080` only | Not published; compose network only |
 | External LLM | OpenCode-compatible chat-completions endpoint | Outbound HTTPS from app |
 
 **Production documentation** describes Cloudflare Pages (frontend), Render (backend), and Neon (PostgreSQL), with TLS at the edge and a same-origin `/api/*` proxy. That topology was **not deployed or verified** in this audit.
@@ -170,7 +178,7 @@ Every protected route uses `require_permission(...)`; `has_permission` denies un
 - Tools are read-only: `search_authorized_patients`, `get_patient_summary`, `get_patient_lab_results`, `get_recent_prescriptions`, `find_patients_by_lab`, `find_patients_by_medication`, `get_my_recent_patients`.
 - The verified caller identity is injected via `ToolContext` and excluded from the LLM-facing schema; every tool re-checks permissions and patient access.
 - Tool calls are bounded by `LLM_MAX_TOOL_CALLS` (default 4) or `LLM_MAX_TOOL_CALLS_GENERAL` (default 10, cap 20), a wall-clock budget, and per-call timeouts.
-- AI conversation history is stored per user (`admin.ai_conversation`) and is readable/deletable only by its owner.
+- AI conversation history is stored per user (`admin.ai_conversation` for legacy exchanges, plus owner-scoped `admin.ai_thread` / `admin.ai_message` threads) and is readable/deletable only by its owner. Thread prior-turn context is bounded to 8 messages / 6,000 characters and marked untrusted.
 - The LLM provider is external and optional; `LLM_ENABLED=true` in the current local stack.
 
 ### B.8 Voice
@@ -178,7 +186,7 @@ Every protected route uses `require_permission(...)`; `has_permission` denies un
 - `POST /api/v1/voice/transcriptions` requires `appointment:write` (Doctor/Admin; Nurse denied).
 - Upload cap: 4 MiB default, hard cap 8 MiB; duration cap: 60 seconds default (max 300 in config); rate limit: 12 requests/minute per user.
 - Audio is written to a `TemporaryDirectory` with mode `0700` and fixed filenames; FFmpeg/FFprobe are invoked with argument lists (no shell) and timeouts; the directory is removed in `finally`.
-- The speech service is private (`expose: 8080`, no published port) and runs whisper.cpp Base multilingual.
+- The speech service is private (`expose: 8080`, no published port) and runs whisper.cpp Large-v3 multilingual.
 - Audio and transcripts are not persisted; operational events record language, provider, duration, status, and safe error codes, not transcript text.
 
 ### B.9 File storage
@@ -607,9 +615,9 @@ Every protected route uses `require_permission(...)`; `has_permission` denies un
 - **Status:** Observation (privacy/data-lifecycle).
 - **Affected component:** AI conversation history, idempotency records, audit/operational logs.
 - **Affected files/lines:** `backend/app/models/ai.py:25-49` (question/answer stored per user), `backend/app/api/idempotency.py:1-25` and `218-224` (24-hour response body retention; AI answers may be stored), `backend/app/api/v1/auth.py:50-80` (failed-login email/IP logged), `backend/app/audit/logger.py:22-23` (attempted email as resource reference), `docs/SECURITY.md:313-315` and `419` (demo-lifetime audit retention; no automated erasure).
-- **Affected endpoints:** `POST /api/v1/ai/ask`, `GET /api/v1/ai/conversations`, `POST /api/v1/auth/login`, `GET /api/v1/audit`.
+- **Affected endpoints:** `POST /api/v1/ai/ask`, `GET/DELETE /api/v1/ai/conversations`, `/api/v1/ai/threads*`, `POST /api/v1/auth/login`, `GET /api/v1/audit`.
 
-**Description.** AI questions and answers are stored in `admin.ai_conversation` per user; idempotency records can store the AI response body for 24 hours; failed-login logs and audit rows can contain the attempted email and IP. Audit retention is demo-lifetime, with no automated deletion/erasure. The live database had 8,944 audit events at audit time. These are expected for a demo but require a retention/erasure policy before real data.
+**Description.** AI questions and answers are stored in `admin.ai_conversation` per user and, for the multi-turn workspace, in `admin.ai_thread` / `admin.ai_message`; idempotency records can store the AI response body for 24 hours; failed-login logs and audit rows can contain the attempted email and IP. Audit retention is demo-lifetime, with no automated deletion/erasure. The live database had 8,944 audit events at audit time. These are expected for a demo but require a retention/erasure policy before real data.
 
 **Why it matters.** Patient-linked AI content and PII persist beyond the request; retention/erasure obligations and log-access controls become important. The audit endpoint is Admin-only, but there is no tamper-evident storage.
 
@@ -888,7 +896,7 @@ Legend: ✅ allowed; ❌ denied; ⚠️ allowed with a documented scope/conditio
 | Appointment CSV export | ⚠️ own calendar | ❌ | ✅ | `appointment:export` + scoping + patient access |
 | Voice transcription | ✅ | ❌ | ✅ | `appointment:write`; 12/min; 4 MiB/60 s |
 | AI ask | ✅ | ✅ | ✅ | `patient:read`; patient-scoped access check; general lookup limited to authorized tool results |
-| AI history list/delete | ✅ own | ✅ own | ✅ own | `patient:read`; `user_id` scoped server-side |
+| AI history/threads list/delete | ✅ own | ✅ own | ✅ own | `patient:read`; `user_id` scoped server-side; patient threads reauthorized |
 | Analytics summary | ❌ | ❌ | ✅ | `analytics:read` |
 | Staff list | ❌ | ❌ | ✅ | `staff:read` |
 | Staff create/update/deactivate | ❌ | ❌ | ✅ | `staff:manage`; self/last-admin guards |
@@ -961,7 +969,7 @@ Legend: ✅ allowed; ❌ denied; ⚠️ allowed with a documented scope/conditio
 
 ### F.4 Patient data exposure
 
-- **AI history:** `admin.ai_conversation` rows are scoped by `user_id`; list/delete queries filter by the verified caller. Admin has no implicit access to another user’s history.
+- **AI history:** `admin.ai_conversation`, `admin.ai_thread` and `admin.ai_message` rows are scoped by `user_id`; thread reads/mutations first resolve the owned thread and re-check patient context. List/delete queries filter by the verified caller. Admin has no implicit access to another user’s history.
 - **Patient scope:** every patient-specific tool calls `check_patient_access`; general lookup tools drop non-visible rows. In the demo, `check_patient_access` is clinic-wide (F-03), so “authorized” means all patients.
 - **Minimization:** MRN, date of birth, and several foreign keys are dropped before tool results go to the model; text fields/results are truncated/bounded.
 - **Output:** no secrets/DSNs/URLs/HTML; citations must come from tool results; unapproved UUIDs are rejected.

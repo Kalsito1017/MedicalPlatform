@@ -106,29 +106,42 @@
               </div>
             </div>
             <form id="analytics-filter-form" class="analytics-filter__form" novalidate>
-              <div class="field field--inline">
-                <label for="analytics-range">Date range</label>
-                <select id="analytics-range" name="range">
-                  <option value="7">Last 7 days</option>
-                  <option value="30" selected>Last 30 days</option>
-                  <option value="90">Last 90 days</option>
-                  <option value="year">This year</option>
-                  <option value="custom">Custom range</option>
-                </select>
-              </div>
-              <div id="analytics-custom" class="analytics-filter__custom" hidden>
-                <div class="field">
-                  <label for="analytics-start">Start (UTC)</label>
-                  <input type="date" id="analytics-start" name="start">
+              <div class="date-range" id="analytics-date-range">
+                <div class="date-range__field">
+                  <button
+                    type="button"
+                    class="date-range__trigger"
+                    id="analytics-range-trigger"
+                    aria-haspopup="dialog"
+                    aria-expanded="false"
+                    aria-controls="analytics-range-popover"
+                  >
+                    <span class="date-range__value" id="analytics-range-label">Last 30 days</span>
+                    <span class="date-range__chevron" aria-hidden="true">⌄</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="date-range__clear"
+                    id="analytics-range-clear"
+                    aria-label="Clear date range"
+                    title="Clear date range"
+                    hidden
+                  >×</button>
                 </div>
-                <div class="field">
-                  <label for="analytics-end">End (UTC)</label>
-                  <input type="date" id="analytics-end" name="end">
+                <div
+                  class="date-range__popover"
+                  id="analytics-range-popover"
+                  role="dialog"
+                  aria-label="Choose reporting period"
+                  hidden
+                >
+                  <div class="date-range__presets" id="analytics-range-presets"></div>
+                  <div class="date-range__calendar" id="analytics-range-calendar"></div>
+                  <div class="date-range__actions">
+                    <button class="btn btn-secondary btn-sm" type="button" id="analytics-range-cancel">Cancel</button>
+                    <button class="btn btn-primary btn-sm" type="button" id="analytics-range-apply">Apply</button>
+                  </div>
                 </div>
-              </div>
-              <div class="analytics-filter__actions">
-                <button class="btn btn-primary btn-sm" type="submit" id="analytics-apply">Apply</button>
-                <button class="btn btn-secondary btn-sm" type="button" id="analytics-reset">Reset</button>
               </div>
             </form>
             <p class="field-error" id="analytics-range-error" role="alert" hidden></p>

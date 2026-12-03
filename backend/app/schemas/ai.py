@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.common import Timestamp
 
@@ -46,6 +46,8 @@ class AskRequest(BaseModel):
 
     patient_id: UUID | None = None
     question: str = Field(min_length=1, max_length=QUESTION_MAX_CHARS)
+    thread_id: UUID | None = None
+    source: Literal["typed", "voice"] = "typed"
 
     @field_validator("question")
     @classmethod
@@ -79,4 +81,45 @@ class ConversationOut(BaseModel):
     used_tools: list[str]
     citations: list[Citation]
     model: str
+    created_at: Timestamp
+
+
+class ThreadOut(BaseModel):
+    """One owned multi-turn conversation summary for the AI sidebar."""
+
+    id: UUID
+    patient_id: UUID | None = None
+    title: str
+    pinned: bool
+    message_count: int = Field(ge=0)
+    created_at: Timestamp
+    updated_at: Timestamp
+
+
+class ThreadCreate(BaseModel):
+    patient_id: UUID | None = None
+    title: str | None = Field(default=None, max_length=100)
+
+
+class ThreadUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=100)
+    pinned: bool | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self):
+        if self.title is None and self.pinned is None:
+            raise ValueError("At least one of title or pinned must be provided.")
+        return self
+
+
+class ThreadMessageOut(BaseModel):
+    """One persisted user/assistant turn in a thread."""
+
+    id: UUID
+    role: Literal["user", "assistant"]
+    content: str
+    source: Literal["typed", "voice"]
+    used_tools: list[str] = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list)
+    model: str | None = None
     created_at: Timestamp

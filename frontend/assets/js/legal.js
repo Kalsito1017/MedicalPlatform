@@ -4,14 +4,11 @@
 // public: anonymous or failed session checks keep the normal "Sign in" link.
 import * as auth from './auth.js';
 import * as i18n from './i18n.js';
-import * as theme from './theme.js';
 import * as ui from './ui.js';
 
 ui.onReady(async () => {
-  const actions = document.querySelector('.legal-header__actions');
   i18n.start();
-  i18n.mountSwitcher(actions || document.querySelector('.legal-header'));
-  theme.mountSwitcher(actions || document.querySelector('.legal-header'));
+  ui.mountHeaderSwitchers(document.querySelector('.legal-header'), 'legal-header__actions');
   ui.wireFooterDialogs();
   i18n.applyLanguage();
 

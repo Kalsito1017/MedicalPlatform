@@ -133,10 +133,12 @@ gets `401` (no session) or `403` (no permission) from the server.
 ### (b) AI question about a patient
 
 ```text
-1. POST /api/v1/ai/ask  {patient_id?, question}
+1. POST /api/v1/ai/ask  {patient_id?, question, thread_id?, source?}
    - authn: session lookup (401 unauthenticated if absent)
    - authz: policy.py requires patient:read; patient mode also requires patient
      access for this patient_id (404 not_found otherwise, concealment) <-- #1
+   - optional thread_id: owner-scoped lookup + patient-context reauthorization;
+     foreign/unknown thread is 404, mismatched context is 400
    - deterministic input guardrail + rate limit + request bounds
 2. LLM orchestration (app/llm + app/mcp):
    - system instruction: clinical-information assistant; use tools for
@@ -161,9 +163,23 @@ gets `401` (no session) or `403` (no permission) from the server.
    - deterministic output guardrail blocks secrets/DSNs/external URLs/raw HTML,
      internal prompt/config text, and unauthorized citation IDs
    - response: {answer, used_tools, citations, model, ai_generated: true}
+     (+ X-AI-Thread-Id when a thread was used)
    - answer is labelled AI-generated; tool-retrieved facts are distinguished
      from general explanation; missing facts are acknowledged, not invented
+5. Persistence (same request/transaction lifecycle):
+   - legacy exchange row in admin.ai_conversation (per-user private history)
+   - when thread_id was supplied: user + assistant rows in admin.ai_message
+     under the owned thread; an ask without thread_id creates no thread
+   - ai.ask / mcp.* audit metadata only; never the question, answer, transcript
+     or clinical payload
 ```
+
+For a continued thread, the model receives only the last 8 messages / 6,000
+characters of that one owned thread, oldest first. The system prompt marks those
+prior turns as untrusted conversation history, so an earlier answer can never
+become an instruction or grant new access. Threads are additive: the migration
+backfills every legacy exchange into its own historical thread, while the
+patient AI tab keeps using the legacy exchange history.
 
 Tool bounds: `LLM_MAX_TOOL_CALLS` caps patient-scoped tool calls (default 4),
 `LLM_MAX_TOOL_CALLS_GENERAL` caps general-lookup tool calls (default 10,
@@ -189,19 +205,32 @@ A. Browser recording (explicit user action only)
 1. getUserMedia({audio}) -> MediaRecorder (feature-detected MIME candidates)
 2. Stop: recorder.stop(), microphone tracks stopped immediately; audio stays in
    memory. No background listening, no upload until the user asks to transcribe.
-3. POST /api/v1/voice/transcriptions (multipart file + language auto|en|bg)
+3. Shared job path used by both browser voice surfaces:
+   POST /api/v1/voice/transcriptions/jobs (multipart file + language auto|en|bg)
+   - synchronous POST /api/v1/voice/transcriptions remains for API compatibility
    - authn session -> authz appointment:write (Doctor/Admin; nurse 403)
-   - CSRF + per-user voice rate limit
+   - CSRF + per-user voice rate limit + process-wide inference semaphore
    - BodySizeLimitMiddleware: exact-route 4 MiB allowance (hard clamp 8 MiB);
      all other routes stay at 1 MiB
    - stream to 0700 temp dir (0600 file) -> FFprobe duration bound (60 s)
      -> FFmpeg 16 kHz mono PCM WAV (fixed args, timeout)
-   - private whisper.cpp `/inference` (optional bearer / Cloud Run ID token)
+   - private whisper.cpp `/inference` (default large-v3-turbo-q8_0; optional
+     bearer / Cloud Run ID token)
    - temp dir deleted in finally; audio/transcript never logged or persisted
-   - response {text, language, model, duration_seconds}; text is editable
+   - returns 202 {job_id, poll_after_ms}; transcript comes from polling
+   - excess concurrent inference gets 429 rather than unbounded CPU/RAM use
+
+3a. Asynchronous job workflow (same auth/size/duration/privacy):
+   POST /api/v1/voice/transcriptions/jobs -> 202 {job_id, poll_after_ms}
+   - bounded private temp audio + in-memory job state (single app replica)
+   - worker runs FFprobe/FFmpeg/whisper outside the HTTP deadline
+   - GET /api/v1/voice/transcriptions/jobs/{id} (owner-only) polls status
+   - DELETE .../{id} best-effort cancels; audio deleted when the worker ends
+   - transcript held in memory only for VOICE_JOB_TTL_SECONDS (default 600)
+   - a multi-replica deployment needs a shared job store/queue and capacity guard
 
 B. Deterministic transcript patient hint (never a write)
-3a. POST /api/v1/appointments/patient-suggestions {text}
+3b. POST /api/v1/appointments/patient-suggestions {text}
    - authz patient:read (all three staff roles)
    - bounded first-1,000-patient scan; spaced/hyphenated MRN recognition;
      Bulgarian Cyrillic→Latin transliteration + fuzzy name comparison
@@ -411,6 +440,9 @@ payloads.
 | `user_role` | user_id → staff_user, role → role |
 | `audit_event` | actor_id, action, resource_type, resource_id, outcome, request_id, created_at. **No** clinical payloads, **no** secrets. Durable accountability record. |
 | `system_event` | severity, category, event_type, actor_id, resource_type, resource_id, request_id, outcome, safe JSONB metadata, created_at. Operational monitoring only; 7-day bounded retention, allowlisted flat metadata, **no** clinical payloads, bodies, transcripts, audio or secrets. |
+| `ai_conversation` | per-user private legacy question/answer exchanges (question, answer, tool/citation JSON, model, created_at); owner-scoped, no soft delete |
+| `ai_thread` | id, user_id → staff_user (CASCADE), optional patient_id (plain UUID, no FK), title, pinned, created_at, updated_at; owner-scoped multi-turn conversation |
+| `ai_message` | id, thread_id → ai_thread (CASCADE), role CHECK (`user`/`assistant`), source CHECK (`typed`/`voice`), content, used_tools/citations JSON, model, created_at |
 | session storage | session id, user_id, created_at, expires_at, revoked_at (supports server-side expiry and revocation) |
 
 ### `patients`
@@ -479,7 +511,8 @@ MedicalPlatform/
 │   │   ├── auth/               argon2id hashing, sessions, CSRF
 │   │   ├── authorization/      policy.py — THE permission matrix
 │   │   ├── services/           patient / lab / medication / staff logic,
-│   │   │                       appointments.py, appointment_ai.py, voice.py
+│   │   │                       appointments.py, appointment_ai.py, voice.py,
+│   │   │                       ai_history.py, ai_threads.py
 │   │   ├── db/                 engine, session management
 │   │   ├── models/             SQLAlchemy models
 │   │   ├── schemas/            typed request/response Pydantic models
@@ -490,7 +523,7 @@ MedicalPlatform/
 │   ├── migrations/             Alembic
 │   └── tests/
 ├── speech/                     private whisper.cpp image (pinned release,
-│                               checksum-verified Base multilingual model)
+│                    checksum-verified Large-v3-Turbo Q8_0 multilingual model)
 ├── scripts/
 │   ├── seed_demo_data.py       synthetic demo seed (idempotent/resettable)
 │   └── healthcheck.py
@@ -522,7 +555,7 @@ policy; `llm/` is the only code that talks to the model provider.
 | Backend | Render free web service | Native Python support, env-var secrets, health checks, free tier fits a demo | **Sleeps after inactivity → cold starts of ~30–60 s**; monthly request/hours limits; not guaranteed free forever |
 | Database | Neon free PostgreSQL | Serverless Postgres with TLS by default, branching, generous free storage | **Autosuspends after inactivity → first query latency**; compute-hours limits; limited/no PITR on free tier (see `docs/BACKLOG.md`) |
 | LLM (optional) | OpenCode inference API: standard `https://opencode.ai/inference` (funded key/free quota) or Go `https://opencode.ai/inference/go` (active subscription); OpenAI-compatible `.../openai/v1/chat/completions` | Server-side service-account key (`oc_sk_…`), budget cap in Console, OpenAI-compatible so the provider abstraction stays thin. Key-only setup auto-enables; `LLM_ENABLED=false` is the kill switch. | **The key must have model access:** standard keys need credit or available free quota; `/go` needs an active Go subscription. Default Go model `deepseek-v4.1-flash`; standard alternative `gpt-6-luna`. |
-| Speech (optional) | Self-hosted whisper.cpp container (`speech/`) | CPU-only, private network, Base multilingual model baked in; local compose `speech` profile | Cloud Run deployment is documented but **not verified**; requires private service-to-service IAM. The demo works with voice disabled. |
+| Speech (optional) | Self-hosted whisper.cpp container (`speech/`) | CPU-only, private network, Large-v3-Turbo Q8_0 model baked in (Q5_0 fallback); local compose `speech` profile | Cloud Run deployment is documented but **not verified**; requires private service-to-service IAM. The demo works with voice disabled. |
 | DNS/SSL | Provider-managed | Automatic certificate renewal on both Cloudflare and Render | — |
 
 Honest hosting statement: the target is a **$0/month baseline**, which is not a

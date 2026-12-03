@@ -9,10 +9,16 @@ class ShimText {
   constructor(value) {
     this.nodeType = 3;
     this.data = String(value);
-    this.parent = null;
+    this._parent = null;
   }
   get textContent() {
     return this.data;
+  }
+  get parentNode() {
+    return this._parent;
+  }
+  set parentNode(value) {
+    this._parent = value;
   }
 }
 
@@ -21,7 +27,7 @@ class ShimNode {
     this.nodeType = 1;
     this.tagName = String(tag).toUpperCase();
     this.children = [];
-    this.parent = null;
+    this._parent = null;
     this.attributes = {};
     this.listeners = {};
     this.dataset = {};
@@ -96,11 +102,17 @@ class ShimNode {
   get childNodes() {
     return this.children;
   }
+  get parentNode() {
+    return this._parent;
+  }
+  set parentNode(value) {
+    this._parent = value;
+  }
 
   append(...nodes) {
     for (const node of nodes) {
       const n = typeof node === 'string' ? new ShimText(node) : node;
-      n.parent = this;
+      n.parentNode = this;
       this.children.push(n);
     }
   }
@@ -110,7 +122,7 @@ class ShimNode {
   }
   prepend(...nodes) {
     const mapped = nodes.map((n) => (typeof n === 'string' ? new ShimText(n) : n));
-    mapped.forEach((n) => (n.parent = this));
+    mapped.forEach((n) => (n.parentNode = this));
     this.children.unshift(...mapped);
   }
   removeChild(node) {
@@ -246,6 +258,12 @@ export class ShimDocument {
   async dispatch(type, event = {}) {
     event.preventDefault = event.preventDefault || (() => {});
     for (const handler of [...(this.listeners[type] || [])]) await handler(event);
+  }
+  /* Real DOM dispatchEvent equivalent used by i18n language-change events. */
+  dispatchEvent(event) {
+    const type = event && event.type ? event.type : '';
+    for (const handler of [...(this.listeners[type] || [])]) handler(event);
+    return true;
   }
   /* View Transitions stub: runs the DOM swap synchronously (exactly what the
      real API expects from its update callback) and mimics the ViewTransition

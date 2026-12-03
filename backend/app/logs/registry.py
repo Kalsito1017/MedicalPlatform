@@ -126,6 +126,12 @@ OPERATIONAL_EVENT_SPECS: dict[str, EventSpec] = {
     ),
     "voice.transcription.timeout": EventSpec("voice", "error", "Transcription timed out"),
     "voice.transcription.rate_limited": EventSpec("voice", "warning", "Transcription rate limited"),
+    "voice.transcription.job_created": EventSpec(
+        "voice", "info", "Asynchronous transcription job queued"
+    ),
+    "voice.transcription.busy": EventSpec(
+        "voice", "warning", "Transcription capacity exhausted"
+    ),
     "appointment.conflict": EventSpec("appointments", "warning", "Appointment conflict detected"),
     "appointment.create_rejected": EventSpec(
         "appointments", "warning", "Appointment creation rejected"

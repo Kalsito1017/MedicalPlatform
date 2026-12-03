@@ -8,8 +8,6 @@
 import * as api from './api.js';
 import * as auth from './auth.js';
 import * as prefetch from './prefetch.js';
-import * as theme from './theme.js';
-import * as i18n from './i18n.js';
 import * as ui from './ui.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -197,8 +195,7 @@ ui.onReady(async () => {
   ui.wireFooterDialogs();
   ui.setRetryHandler(() => window.location.reload());
   const landingHeader = document.querySelector('.landing-header');
-  i18n.mountSwitcher(landingHeader);
-  theme.mountSwitcher(landingHeader);
+  ui.mountHeaderSwitchers(landingHeader, 'landing-header__actions');
   initLoginForm();
   // Pre-rendering (prefetch.js): a successful sign-in lands on the dashboard,
   // so warm its module on idle (link hint only — nothing is executed early).

@@ -47,6 +47,8 @@ from app.mcp.context import ToolContext
 from app.mcp.server import MCPServer
 
 TOTAL_BUDGET_MARGIN_SECONDS = 5.0
+MAX_HISTORY_MESSAGES = 8
+MAX_HISTORY_CHARS = 6000
 # Completion cap. Raised 1024 -> 3072 (2026-10-27, wave W): a panel roundup
 # ("all my patients in the last N days" with per-patient results/symptoms/
 # weight/blood/age/treatment) legitimately needs more than 1024 completion
@@ -111,6 +113,7 @@ async def run_assistant(
     patient_id: str | None,
     tool_context: ToolContext,
     settings: Settings,
+    history: list[dict[str, str]] | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> AssistantOutcome:
     """Run the bounded model/tool loop for one question. See module docstring.
@@ -133,7 +136,25 @@ async def run_assistant(
 
     schemas = mcp.tool_schemas()
     allowlist = set(mcp.tool_names())
-    messages: list[dict[str, Any]] = [user_message(question, patient_id=patient_id)]
+    history_messages: list[dict[str, Any]] = []
+    history_chars = 0
+    for entry in reversed(history or []):
+        role = str(entry.get("role") or "")
+        content = str(entry.get("content") or "").strip()
+        if role not in {"user", "assistant"} or not content:
+            continue
+        if history_messages and (
+            len(history_messages) >= MAX_HISTORY_MESSAGES
+            or history_chars + len(content) > MAX_HISTORY_CHARS
+        ):
+            break
+        history_messages.append({"role": role, "content": content})
+        history_chars += len(content)
+    history_messages.reverse()
+    messages: list[dict[str, Any]] = [
+        *history_messages,
+        user_message(question, patient_id=patient_id),
+    ]
     used_tools: list[str] = []
     citations: list[dict[str, str]] = []
     tool_calls_made = 0

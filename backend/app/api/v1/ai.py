@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -47,7 +48,14 @@ from app.api.idempotency import ENDPOINT_AI_ASK, IdempotencyContext, Idempotency
 from app.audit.logger import write_audit_event
 from app.auth.identity import client_ip
 from app.authorization.policy import Principal, require_permission
-from app.errors import DependencyUnavailable, Forbidden, NotFound, RateLimited, Unauthenticated
+from app.errors import (
+    DependencyUnavailable,
+    Forbidden,
+    NotFound,
+    RateLimited,
+    Unauthenticated,
+    ValidationFailed,
+)
 from app.llm.guardrails import GUARDRAIL_BLOCK_MESSAGE, GuardrailBlocked
 from app.llm.limiter import ai_rate_limiter
 from app.llm.loop import ToolLoopAbort, run_assistant
@@ -61,17 +69,27 @@ from app.llm.provider import (
 from app.logs.service import record_operational_event
 from app.mcp.context import ToolContext
 from app.mcp.server import mcp_server
-from app.schemas.ai import AskRequest, AskResponse, Citation, ConversationOut
+from app.schemas.ai import (
+    AskRequest,
+    AskResponse,
+    Citation,
+    ConversationOut,
+    ThreadCreate,
+    ThreadMessageOut,
+    ThreadOut,
+    ThreadUpdate,
+)
 from app.schemas.common import Page
-from app.services import ai_history
+from app.services import ai_history, ai_threads
 from app.services.access import check_patient_access
 
 router = APIRouter(tags=["ai"])
 
 # Audit resource reference for a general-lookup ask (no single patient subject).
 GENERAL_LOOKUP_RESOURCE_TYPE = "ai_lookup"
-# Audit resource reference for conversation-history mutations.
+# Audit resource references for conversation-history mutations.
 HISTORY_RESOURCE_TYPE = "ai_conversation"
+THREAD_RESOURCE_TYPE = "ai_thread"
 
 
 async def _audit_ask(
@@ -100,6 +118,7 @@ async def _audit_ask(
 @router.post("/ai/ask", response_model=AskResponse)
 async def ask(
     request: Request,
+    response: Response,
     body: AskRequest,
     db: DbSession,
     request_id: RequestId,
@@ -147,6 +166,27 @@ async def ask(
             )
             raise NotFound()
 
+    user_uuid = _history_user(principal)
+    thread = None
+    history: list[dict[str, str]] = []
+    if body.thread_id is not None:
+        thread = await ai_threads.get_thread(
+            db, user_id=user_uuid, thread_id=body.thread_id
+        )
+        if thread is None:
+            raise NotFound()
+        if thread.patient_id != patient_id:
+            raise ValidationFailed(
+                "This conversation belongs to a different patient context. Start a new chat."
+            )
+        if thread.patient_id is not None:
+            allowed = await check_patient_access(principal, thread.patient_id, db=db)
+            if not allowed:
+                raise NotFound()
+        history = await ai_threads.history_for_llm(
+            db, user_id=user_uuid, thread_id=thread.id
+        )
+
     rate_key = principal.user_id or client_ip(request) or "unknown"
     retry_after = ai_rate_limiter.retry_after_seconds(rate_key)
     if retry_after is not None:
@@ -186,6 +226,7 @@ async def ask(
             patient_id=str(patient_id) if patient_id is not None else None,
             tool_context=tool_context,
             settings=settings,
+            history=history,
         )
     except GuardrailBlocked:
         await record_operational_event(
@@ -269,8 +310,25 @@ async def ask(
             citations=[citation.model_dump() for citation in citations],
             model=outcome.model,
         )
+        # Threads are opt-in. The AI workspace creates one explicitly before
+        # the first ask; patient-tab and plain API asks keep only the legacy
+        # exchange history and must not accumulate hidden patient threads.
+        if thread is not None:
+            appended = await ai_threads.append_exchange(
+                db,
+                user_id=user_uuid,
+                thread_id=thread.id,
+                question=body.question,
+                answer=outcome.answer,
+                used_tools=outcome.used_tools,
+                citations=[citation.model_dump() for citation in citations],
+                model=outcome.model,
+                source=body.source,
+            )
+            if appended is not None:
+                response.headers["X-AI-Thread-Id"] = str(thread.id)
 
-    response = AskResponse(
+    answer_response = AskResponse(
         answer=outcome.answer,
         used_tools=outcome.used_tools,
         citations=citations,
@@ -281,7 +339,9 @@ async def ask(
         # Recorded before the single commit below so the idempotency row commits
         # in the same transaction as the history row and the ai.ask audit event.
         # The answer contains no secrets (it is stored in history anyway).
-        replay = await idem.record(db, status_code=200, body=response.model_dump(mode="json"))
+        replay = await idem.record(
+            db, status_code=200, body=answer_response.model_dump(mode="json")
+        )
         if replay is not None:
             return replay.response()
 
@@ -306,7 +366,7 @@ async def ask(
         resource_id=resource_id,
         outcome="success",
     )
-    return response
+    return answer_response
 
 
 # --- conversation history (per-user private, docs/API.md "AI assistant") ----
@@ -318,6 +378,254 @@ def _history_user(principal: Principal) -> uuid.UUID:
     if user_id is None:
         raise Unauthenticated()
     return user_id
+
+
+def _thread_out(thread, message_count: int) -> ThreadOut:
+    return ThreadOut(
+        id=thread.id,
+        patient_id=thread.patient_id,
+        title=thread.title,
+        pinned=bool(thread.pinned),
+        message_count=message_count,
+        created_at=thread.created_at,
+        updated_at=thread.updated_at,
+    )
+
+
+def _message_out(message) -> ThreadMessageOut:
+    tools, raw_citations = ai_threads.message_lists(message)
+    citations: list[Citation] = []
+    for entry in raw_citations:
+        try:
+            citations.append(Citation.model_validate(entry))
+        except ValidationError:
+            continue
+    return ThreadMessageOut(
+        id=message.id,
+        role=message.role,
+        content=message.content,
+        source=message.source,
+        used_tools=tools,
+        citations=citations,
+        model=message.model,
+        created_at=message.created_at,
+    )
+
+
+async def _check_thread_patient_access(
+    principal: Principal, thread, db
+) -> None:
+    """Reauthorize the thread's patient context on every read/mutation."""
+    if thread.patient_id is None:
+        return
+    allowed = await check_patient_access(principal, thread.patient_id, db=db)
+    if not allowed:
+        raise NotFound()
+
+
+@router.get("/ai/threads", response_model=Page[ThreadOut])
+async def list_ai_threads(
+    db: DbSession,
+    pagination: Pagination,
+    pinned: bool | None = Query(default=None),
+    scope: Literal["general", "patient"] | None = Query(default=None),
+    patient_id: uuid.UUID | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
+    _unknown: None = Depends(reject_unknown_query("limit", "offset", "pinned", "scope", "patient_id", "q")),
+    principal: Principal = Depends(require_permission("patient:read")),
+) -> Page[ThreadOut]:
+    """The caller's own threads, newest activity first, never another user's."""
+    user_id = _history_user(principal)
+    if scope == "patient" and patient_id is None:
+        raise ValidationFailed("patient_id is required for patient-scoped threads.")
+    if scope == "general" and patient_id is not None:
+        raise ValidationFailed("patient_id is not valid for general threads.")
+    if patient_id is not None:
+        allowed = await check_patient_access(principal, patient_id, db=db)
+        if not allowed:
+            raise NotFound()
+
+    rows, total = await ai_threads.list_threads(
+        db,
+        user_id=user_id,
+        limit=pagination.limit,
+        offset=pagination.offset,
+        q=q,
+        pinned=pinned,
+        patient_id=patient_id,
+        scope=scope,
+    )
+    return Page[ThreadOut](
+        items=[_thread_out(thread, count) for thread, count in rows],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+
+
+@router.post("/ai/threads", response_model=ThreadOut, status_code=201)
+async def create_ai_thread(
+    body: ThreadCreate,
+    db: DbSession,
+    principal: Principal = Depends(require_permission("patient:read")),
+) -> ThreadOut:
+    user_id = _history_user(principal)
+    if body.patient_id is not None:
+        allowed = await check_patient_access(principal, body.patient_id, db=db)
+        if not allowed:
+            raise NotFound()
+    thread = await ai_threads.create_thread(
+        db,
+        user_id=user_id,
+        patient_id=body.patient_id,
+        title=body.title,
+    )
+    await db.commit()
+    return _thread_out(thread, 0)
+
+
+@router.get("/ai/threads/{thread_id}", response_model=ThreadOut)
+async def get_ai_thread(
+    thread_id: uuid.UUID,
+    db: DbSession,
+    principal: Principal = Depends(require_permission("patient:read")),
+) -> ThreadOut:
+    user_id = _history_user(principal)
+    thread = await ai_threads.get_thread(db, user_id=user_id, thread_id=thread_id)
+    if thread is None:
+        raise NotFound()
+    await _check_thread_patient_access(principal, thread, db)
+    messages = await ai_threads.get_messages(
+        db, user_id=user_id, thread_id=thread_id, limit=1, offset=0
+    )
+    return _thread_out(thread, messages[1] if messages else 0)
+
+
+@router.get("/ai/threads/{thread_id}/messages", response_model=Page[ThreadMessageOut])
+async def list_ai_thread_messages(
+    thread_id: uuid.UUID,
+    db: DbSession,
+    pagination: Pagination,
+    principal: Principal = Depends(require_permission("patient:read")),
+) -> Page[ThreadMessageOut]:
+    user_id = _history_user(principal)
+    thread = await ai_threads.get_thread(db, user_id=user_id, thread_id=thread_id)
+    if thread is None:
+        raise NotFound()
+    await _check_thread_patient_access(principal, thread, db)
+    result = await ai_threads.get_messages(
+        db,
+        user_id=user_id,
+        thread_id=thread_id,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+    if result is None:
+        raise NotFound()
+    messages, total = result
+    return Page[ThreadMessageOut](
+        items=[_message_out(message) for message in messages],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+
+
+@router.patch("/ai/threads/{thread_id}", response_model=ThreadOut)
+async def update_ai_thread(
+    thread_id: uuid.UUID,
+    body: ThreadUpdate,
+    db: DbSession,
+    principal: Principal = Depends(require_permission("patient:read")),
+) -> ThreadOut:
+    user_id = _history_user(principal)
+    thread = await ai_threads.get_thread(db, user_id=user_id, thread_id=thread_id)
+    if thread is None:
+        raise NotFound()
+    await _check_thread_patient_access(principal, thread, db)
+    updated = await ai_threads.update_thread(
+        db,
+        user_id=user_id,
+        thread_id=thread_id,
+        title=body.title,
+        pinned=body.pinned,
+    )
+    if updated is None:
+        raise NotFound()
+    await db.commit()
+    messages = await ai_threads.get_messages(
+        db, user_id=user_id, thread_id=thread_id, limit=1, offset=0
+    )
+    return _thread_out(updated, messages[1] if messages else 0)
+
+
+@router.delete("/ai/threads/{thread_id}", status_code=204)
+async def delete_ai_thread(
+    thread_id: uuid.UUID,
+    request: Request,
+    db: DbSession,
+    request_id: RequestId,
+    principal: Principal = Depends(require_permission("patient:read")),
+) -> Response:
+    user_id = _history_user(principal)
+    thread = await ai_threads.get_thread(db, user_id=user_id, thread_id=thread_id)
+    if thread is None:
+        await write_audit_event(
+            db,
+            actor_user_id=principal.user_uuid,
+            action="ai.history.delete",
+            resource_type=THREAD_RESOURCE_TYPE,
+            resource_id=str(thread_id),
+            outcome="denied",
+            request_id=request_id,
+            ip=client_ip(request),
+        )
+        await db.commit()
+        raise NotFound()
+    await _check_thread_patient_access(principal, thread, db)
+    deleted = await ai_threads.delete_thread(
+        db, user_id=user_id, thread_id=thread_id
+    )
+    if not deleted:
+        raise NotFound()
+    await write_audit_event(
+        db,
+        actor_user_id=principal.user_uuid,
+        action="ai.history.delete",
+        resource_type=THREAD_RESOURCE_TYPE,
+        resource_id=str(thread_id),
+        outcome="success",
+        request_id=request_id,
+        ip=client_ip(request),
+    )
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/ai/threads", status_code=204)
+async def clear_ai_threads(
+    request: Request,
+    db: DbSession,
+    request_id: RequestId,
+    principal: Principal = Depends(require_permission("patient:read")),
+) -> Response:
+    user_id = _history_user(principal)
+    await ai_threads.clear_threads(db, user_id=user_id)
+    # Clear the legacy exchange rows in the same action so old and new history
+    # cannot diverge after the user explicitly clears everything.
+    await ai_history.clear_conversations(db, user_id=user_id)
+    await write_audit_event(
+        db,
+        actor_user_id=principal.user_uuid,
+        action="ai.history.clear",
+        resource_type=THREAD_RESOURCE_TYPE,
+        resource_id=None,
+        outcome="success",
+        request_id=request_id,
+        ip=client_ip(request),
+    )
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/ai/conversations", response_model=Page[ConversationOut])

@@ -200,23 +200,37 @@ async def test_static_pages_served_with_correct_content_types(client) -> None:
 
 async def test_navigation_fallback_serves_the_custom_404_page(client) -> None:
     """Browser navigations get the themed 404 page with a real 404 status."""
-    fallback = await client.get("/some/missing/page", headers={"Accept": "text/html"})
-    assert fallback.status_code == 404
-    assert fallback.headers["content-type"].startswith("text/html")
-    assert "Page not found" in fallback.text
-    assert "error-404.svg" in fallback.text
-    assert fallback.text == (await client.get("/404.html")).text
+    page = await client.get("/404.html")
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    # The page is served at arbitrary depths, so every asset/page URL must be
+    # root-absolute; otherwise /some/missing/assets/... would 404 as JSON.
+    assert 'src="/assets/images/error-404.svg"' in page.text
+    assert 'href="/assets/css/styles.css"' in page.text
+    assert 'src="/assets/js/theme-init.js"' in page.text
+    assert 'href="/dashboard.html"' in page.text
 
-    # Unknown paths without an HTML navigation still keep the JSON envelope.
-    api_like = await client.get("/some/missing/page")
-    assert api_like.status_code == 404
-    assert api_like.json()["error"]["code"] == "not_found"
+    for path in ("/some/missing/page", "/dashbord.html", "/legacy.htm"):
+        fallback = await client.get(path, headers={"Accept": "text/html"})
+        assert fallback.status_code == 404, path
+        assert fallback.headers["content-type"].startswith("text/html"), path
+        assert "Page not found" in fallback.text, path
+        assert fallback.text == page.text, path
+
+    # Unknown paths without an HTML navigation still keep the JSON envelope,
+    # including a typo that ends in .html.
+    for path in ("/some/missing/page", "/dashbord.html", "/legacy.htm"):
+        api_like = await client.get(path)
+        assert api_like.status_code == 404, path
+        assert api_like.json()["error"]["code"] == "not_found", path
 
 
 async def test_unknown_paths_keep_the_frozen_json_error_envelope(client) -> None:
     for path, headers in (
         ("/assets/js/missing.js", {}),
+        ("/assets/js/missing.js", {"Accept": "text/html"}),
         ("/does/not/exist", {}),
+        ("/missing.HTML", {}),
         ("/api/v1/definitely-missing", {"Accept": "text/html"}),
         ("/health/definitely-missing", {}),
     ):

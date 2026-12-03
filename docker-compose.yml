@@ -61,6 +61,9 @@ services:
       # with 503 and manual scheduling keeps working. Override in repo-root
       # .env when pointing at a different private speech origin.
       WHISPER_BASE_URL: ${WHISPER_BASE_URL:-http://speech:8080}
+      # The API reports this label; it must match the speech image build arg.
+      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo-q8_0}
+      WHISPER_MODEL_NAME: ${WHISPER_MODEL_NAME:-${WHISPER_MODEL:-large-v3-turbo-q8_0}}
     ports:
       - "${APP_PORT:-8000}:8000"
     # Real readiness gating (not just start order): the app container only
@@ -88,15 +91,27 @@ services:
   #   docker compose --profile speech up --build
   # and set WHISPER_BASE_URL=http://speech:8080 for the app (see
   # docs/SPEECH_RECOGNITION.md). No published port: only this compose network
-  # can reach it. The image bakes the checksum-verified Base multilingual model.
+  # can reach it. The image includes the pinned Silero v6.2.0 VAD model; the
+  # backend opts into VAD per request. The image bakes a checksum-verified model selected by
+  # WHISPER_MODEL (default: large-v3-turbo-q8_0). Large models need far more
+  # RAM/CPU; use large-v3-turbo-q5_0 on a 2 GB host.
   speech:
     profiles: ["speech"]
     build:
       context: .
       dockerfile: speech/Dockerfile
+      args:
+        WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo-q8_0}
+        WHISPER_NATIVE: ${WHISPER_NATIVE:-ON}
     restart: unless-stopped
+    # Q8_0 baseline RSS is ~1.0-1.4 GiB, but the measured cgroup memory.peak
+    # reached 1.99 GiB during inference. 2 GiB is therefore the minimum, not a
+    # generous headroom; raise WHISPER_MEM_LIMIT to 3g on a shared host, or use
+    # the Q5_0 fallback on a 2 GB host.
+    cpus: ${WHISPER_CPUS:-8}
+    mem_limit: ${WHISPER_MEM_LIMIT:-2g}
     environment:
-      WHISPER_THREADS: ${WHISPER_THREADS:-2}
+      WHISPER_THREADS: ${WHISPER_THREADS:-8}
       WHISPER_PORT: "8080"
     expose:
       - "8080"

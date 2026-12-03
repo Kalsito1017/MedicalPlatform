@@ -42,7 +42,8 @@ Browser ──HTTPS──> Cloudflare Pages (frontend/, static, buildless)
                      scheduling
                                                           │
                                              optional private speech service
-                                             (whisper.cpp Base, CPU, no public port;
+                                             (whisper.cpp Large-v3-Turbo Q8_0, CPU, no public
+                                              port; model selectable at build time;
                                               see docs/SPEECH_RECOGNITION.md)
 ```
 
@@ -121,6 +122,11 @@ configuration comes from `.env` / `backend/.env` via compose `env_file`.
 docker compose up --build -d            # build + start db and app (app on :8000)
 # migrations run automatically on app start (entrypoint: alembic upgrade head)
 docker compose run --rm app python /app/scripts/seed_demo_data.py   # synthetic seed
+# Add ~30 future demo appointments spread across the next month:
+docker compose run --rm app python /app/scripts/seed_demo_data.py --future-appointments 30
+# Re-spread them (removes only seed-marked future demo rows):
+docker compose run --rm app python /app/scripts/seed_demo_data.py \
+  --future-appointments 30 --refresh-future-appointments
 docker compose exec app python /app/scripts/cleanup_e2e_staff.py    # remove E2E staff/message artifacts
 docker compose logs -f app              # structured app logs (db: docker compose logs -f db)
 docker compose ps                       # app becomes "healthy" via /health/ready
@@ -134,6 +140,9 @@ docker compose run --rm app python /app/scripts/seed_demo_data.py
 docker compose down                     # stop; data persists in the postgres_data volume
 
 # Optional voice transcription (private whisper.cpp; no published speech port):
+# Default WHISPER_MODEL=large-v3-turbo-q8_0 downloads ~834 MiB; measured peak
+# container RSS is about 1.0-1.4 GiB. On a 2 GB host use the lower-memory
+# large-v3-turbo-q5_0 fallback and set both model env vars in .env.
 docker compose --profile speech up --build
 # compose already points the app at http://speech:8080; without this profile
 # the voice endpoint returns 503 and manual scheduling still works
@@ -143,6 +152,39 @@ cd backend
 uv run python ../scripts/check_voice_transcription.py \
   --audio /tmp/voice-sample.wav --language bg --expect "Елена"
 ```
+
+The **AI Assistant** is a full-height conversational workspace with one
+unified sidebar. Conversations are real server-side **threads** owned by the
+signed-in user, with pinned/recent sections, server search, pin/unpin, delete
+one and clear all. Questions in a thread reuse a bounded window of prior turns
+(last 8 messages / 6,000 characters), while each answer still runs through the
+same tool authorization, citation checks and audit metadata. Legacy exchanges
+remain available and were backfilled into historical threads. Threads are
+private workflow data (not audit data) and are never stored in the browser.
+
+The **AI Assistant** composer also has a microphone for accounts with
+`appointment:write`. It always uses the private whisper.cpp endpoint with
+automatic language detection; the AI composer has no spoken-language picker.
+The appointment scheduler and direct API clients can still select English or
+Bulgarian explicitly. Pinned Silero VAD rejects silence-only recordings and
+trims long pauses; explicit EN/BG recordings of at least 8 seconds from the
+scheduler or API also receive a short language-specific medical vocabulary
+prompt. Denoising is opt-in because the benchmark did not show a consistent
+gain. Voice mode replaces the textarea
+inside the existing composer with a 32-bar real-RMS recording stage, then opens
+a read-only **Voice message ready** preview showing the recording duration and
+detected language. **Edit text** unlocks the transcript and **Save changes**
+returns to preview. Nothing enters the typed draft or `/ai/ask` until the
+doctor explicitly presses **Send voice message**. Sending adds a
+microphone-labelled user bubble with the duration and transcript, then the
+normal AI answer; recognized text keeps its spoken language. Audio never
+reaches the LLM. The browser voice paths use the authenticated short-lived
+`/voice/transcriptions/jobs` workflow and poll status so long auto-language
+recordings do not hold an HTTP request open past a proxy deadline. The voice UI
+is the reusable `assets/js/voice-input.js` component (with
+`assets/css/voice-input.css`), backed by the shared MediaRecorder lifecycle in
+`voice-recorder.js`; transcript preview editing and submission remain in
+`ai-assistant.js`.
 
 Data persistence: PostgreSQL data lives in the named volume `postgres_data` and survives
 `docker compose down`, restarts, and image rebuilds; only `docker compose down -v` (or an

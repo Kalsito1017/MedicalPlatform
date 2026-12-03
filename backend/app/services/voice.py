@@ -19,8 +19,10 @@ import json
 import logging
 import math
 import re
+import shutil
 import tempfile
 import time
+import uuid
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +45,7 @@ logger = logging.getLogger(__name__)
 # This endpoint is the only place allowed a larger-than-global request body.
 # (The API router adds the /api/v1 prefix; the middleware needs the full path.)
 VOICE_TRANSCRIPTION_PATH = "/api/v1/voice/transcriptions"
+VOICE_TRANSCRIPTION_JOB_PATH = "/api/v1/voice/transcriptions/jobs"
 VOICE_MAX_REQUESTS_PER_MINUTE = 12
 
 _ALLOWED_CONTENT_TYPE_PREFIXES = ("audio/",)
@@ -77,6 +80,30 @@ class TranscriptionResult:
     language: Literal["en", "bg"]
     model: str
     duration_seconds: float
+
+
+@dataclass
+class VoiceJob:
+    """Short-lived in-memory state for one asynchronous transcription job.
+
+    Audio lives only in the private temp directory until the worker finishes.
+    The transcript is held in memory for the configured TTL and is never
+    persisted or logged.
+    """
+
+    id: str
+    user_id: str
+    language: Literal["en", "bg", "auto"]
+    content_type: str
+    directory: Path
+    source: Path
+    status: str = "queued"
+    created_at: float = 0.0
+    updated_at: float = 0.0
+    result: TranscriptionResult | None = None
+    error: dict[str, Any] | None = None
+    expires_at: float | None = None
+    task: asyncio.Task | None = None
 
 
 _WHISPER_LANGUAGE_ALIASES = {
@@ -140,6 +167,62 @@ def _validate_content_type(content_type: str | None) -> None:
         raise ValidationFailed(
             "Unsupported audio format. Record audio in the browser or upload a WebM, OGG, MP4, or WAV file."
         )
+
+
+def _preprocessing_filter(settings: Settings) -> str | None:
+    """Return the optional, conservative FFmpeg filter chain.
+
+    The default is deliberately no filter: the synthetic benchmark did not
+    show a consistent enough recognition gain to justify changing every
+    recording. High-pass and afftdn remain opt-in for controlled profiles.
+    """
+    if settings.voice_preprocessing == "highpass":
+        return f"highpass=f={settings.voice_highpass_hz}"
+    if settings.voice_preprocessing == "afftdn":
+        return (
+            "afftdn="
+            f"nr={settings.voice_afftdn_noise_reduction:g}:"
+            f"nf={settings.voice_afftdn_noise_floor:g}"
+        )
+    return None
+
+
+def _prompt_for(settings: Settings, language: str, duration_seconds: float) -> str | None:
+    """Language-specific prompt only when the spoken language is explicit.
+
+    Auto-detect has no known language before inference, so it never receives a
+    prompt. Short clips skip prompts because the synthetic short-English test
+    regressed slightly; long Bulgarian clinical clips improved.
+    """
+    if not settings.voice_prompt_enabled:
+        return None
+    if language not in {"en", "bg"}:
+        return None
+    if duration_seconds < settings.voice_prompt_min_duration_seconds:
+        return None
+    prompt = settings.voice_prompt_bg if language == "bg" else settings.voice_prompt_en
+    return prompt.strip() or None
+
+
+def _vad_form(settings: Settings) -> dict[str, str]:
+    if not settings.voice_vad_enabled:
+        return {}
+    return {
+        "vad": "true",
+        "vad_threshold": f"{settings.voice_vad_threshold:g}",
+        "vad_min_speech_duration_ms": str(settings.voice_vad_min_speech_ms),
+        "vad_min_silence_duration_ms": str(settings.voice_vad_min_silence_ms),
+        "vad_speech_pad_ms": str(settings.voice_vad_speech_pad_ms),
+        "vad_samples_overlap": f"{settings.voice_vad_samples_overlap:g}",
+    }
+
+
+def _wav_duration_seconds(path: Path) -> float:
+    try:
+        with wave.open(str(path), "rb") as converted:
+            return converted.getnframes() / float(converted.getframerate())
+    except (wave.Error, EOFError, ZeroDivisionError):
+        return 0.0
 
 
 async def _run_tool(binary: str, args: list[str], *, timeout: float) -> tuple[int, bytes]:
@@ -290,6 +373,7 @@ async def _convert_to_pcm_wav(
     *,
     timeout: float,
     max_duration: float | None = None,
+    filters: str | None = None,
 ) -> float:
     args = [
         "-nostdin",
@@ -300,6 +384,8 @@ async def _convert_to_pcm_wav(
         str(source),
         "-vn",
     ]
+    if filters:
+        args.extend(["-af", filters])
     if max_duration is not None:
         # Bound decoding even when the container does not carry a duration.
         # The caller deliberately sets this slightly above the accepted limit
@@ -426,6 +512,27 @@ async def _call_whisper(
             "Speech recognition is not configured on this server. Type the appointment details instead."
         )
     headers = await _speech_headers(settings)
+    duration_seconds = _wav_duration_seconds(wav_path)
+    form = {
+        "language": language,
+        # verbose_json carries the language selected/detected by
+        # whisper_full; no_language_probabilities avoids the
+        # redundant second language-detection pass, which is a
+        # measured multi-second cost on this CPU host.
+        "response_format": "verbose_json",
+        "temperature": "0",
+        # The application never uses segment/token timestamps.
+        # Disabling them and evaluating one greedy candidate
+        # preserves the transcript in the measured BG/EN tests
+        # while avoiding unnecessary decode work.
+        "best_of": "1",
+        "no_timestamps": "true",
+        "no_language_probabilities": "true",
+        **_vad_form(settings),
+    }
+    prompt = _prompt_for(settings, language, duration_seconds)
+    if prompt:
+        form["prompt"] = prompt
     try:
         async with httpx.AsyncClient(
             timeout=max(1.0, float(settings.whisper_timeout_seconds)),
@@ -435,13 +542,7 @@ async def _call_whisper(
                 response = await client.post(
                     f"{base_url}/inference",
                     headers=headers,
-                    data={
-                        "language": language,
-                        # verbose_json carries the detected language and its
-                        # probabilities; plain json returns text only.
-                        "response_format": "verbose_json",
-                        "temperature": "0",
-                    },
+                    data=form,
                     files={"file": ("audio.wav", audio, "audio/wav")},
                 )
     except httpx.TimeoutException:
@@ -486,34 +587,85 @@ async def _call_whisper(
     )
 
 
-async def transcribe_upload(
+async def _call_whisper_guarded(
+    wav_path: Path,
     *,
-    upload: UploadFile,
     language: Literal["en", "bg", "auto"],
     settings: Settings,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> TranscriptionResult:
-    """Convert one uploaded recording and return its transcript."""
-    _validate_content_type(upload.content_type)
-    max_bytes = min(settings.voice_max_upload_bytes, 8 * 1024 * 1024)
+    inference_guard: asyncio.Semaphore | None = None,
+    guard_timeout: float | None = 0.05,
+) -> WhisperResult:
+    """Run one whisper request under the process-wide capacity guard.
 
-    with tempfile.TemporaryDirectory(prefix="voice-") as temp_dir:
-        directory = Path(temp_dir)
-        directory.chmod(0o700)
-        source = directory / "input.bin"
-        converted = directory / "audio.wav"
-        await _persist_upload(upload, source, max_bytes=max_bytes)
-
-        timeout = float(settings.voice_ffmpeg_timeout_seconds)
-        allowed_duration = (
-            settings.voice_max_duration_seconds + _MAX_DURATION_TOLERANCE_SECONDS
+    Synchronous HTTP requests use a very short acquire timeout so a second
+    caller gets a controlled 429 instead of queueing behind minutes of CPU
+    work. Async jobs pass ``None`` and wait inside their already-accepted job,
+    where no proxy deadline applies.
+    """
+    if inference_guard is None:
+        return await _call_whisper(
+            wav_path, language=language, settings=settings, transport=transport
         )
+    acquired = False
+    try:
+        if guard_timeout is None:
+            await inference_guard.acquire()
+        else:
+            await asyncio.wait_for(
+                inference_guard.acquire(), timeout=max(0.001, guard_timeout)
+            )
+        acquired = True
+        return await _call_whisper(
+            wav_path, language=language, settings=settings, transport=transport
+        )
+    except asyncio.TimeoutError:
+        raise RateLimited(
+            "Speech recognition is at capacity. Please retry later.",
+            retry_after=2,
+        ) from None
+    finally:
+        if acquired:
+            inference_guard.release()
+
+
+async def _transcribe_saved_file(
+    source: Path,
+    *,
+    content_type: str | None,
+    language: Literal["en", "bg", "auto"],
+    settings: Settings,
+    transport: httpx.AsyncBaseTransport | None = None,
+    inference_guard: asyncio.Semaphore | None = None,
+    guard_timeout: float | None = 0.05,
+) -> TranscriptionResult:
+    """Convert one already-saved private upload and transcribe it once."""
+    _validate_content_type(content_type)
+    converted = source.with_name("audio.wav")
+    timeout = float(settings.voice_ffmpeg_timeout_seconds)
+    allowed_duration = (
+        settings.voice_max_duration_seconds + _MAX_DURATION_TOLERANCE_SECONDS
+    )
+    correlation_id = f"voice-{uuid.uuid4().hex[:12]}"
+    source_bytes = source.stat().st_size
+    started = time.perf_counter()
+    duration: float | None = None
+    probe_ms: float | None = None
+    convert_ms: float | None = None
+    speech_ms: float | None = None
+    detected_language: str | None = None
+    stage = "probe"
+    try:
+        probe_started = time.perf_counter()
         probed_duration = await _probe_duration(source, timeout=timeout)
+        probe_ms = (time.perf_counter() - probe_started) * 1000
         if probed_duration is not None and probed_duration > allowed_duration:
             raise ValidationFailed(
                 f"Audio must be no longer than {settings.voice_max_duration_seconds} seconds."
             )
 
+        stage = "convert"
+        convert_started = time.perf_counter()
         duration = await _convert_to_pcm_wav(
             source,
             converted,
@@ -522,24 +674,293 @@ async def transcribe_upload(
             # longer than the limit decodes to a duration we can reject rather
             # than being silently truncated to an apparently valid length.
             max_duration=allowed_duration + 1.0,
+            filters=_preprocessing_filter(settings),
         )
+        convert_ms = (time.perf_counter() - convert_started) * 1000
         if duration > allowed_duration:
             raise ValidationFailed(
                 f"Audio must be no longer than {settings.voice_max_duration_seconds} seconds."
             )
 
-        whisper_result = await _call_whisper(
-            converted, language=language, settings=settings, transport=transport
+        stage = "speech"
+        speech_started = time.perf_counter()
+        whisper_result = await _call_whisper_guarded(
+            converted,
+            language=language,
+            settings=settings,
+            transport=transport,
+            inference_guard=inference_guard,
+            guard_timeout=guard_timeout,
         )
+        speech_ms = (time.perf_counter() - speech_started) * 1000
+        detected_language = whisper_result.language
         if whisper_result.language not in {"en", "bg"}:
             raise ValidationFailed(
                 "Speech recognition supports Bulgarian and English only. "
                 "Please speak in Bulgarian or English, or choose a language manually."
             )
+        result = TranscriptionResult(
+            text=whisper_result.text.strip(),
+            language=whisper_result.language,
+            model=settings.whisper_model_name,
+            duration_seconds=round(duration, 2),
+        )
+        stage = "done"
+        return result
+    finally:
+        # Operational timings only: no audio, transcript, or clinical content.
+        logger.info(
+            "voice pipeline timing",
+            extra={
+                "correlation_id": correlation_id,
+                "model": settings.whisper_model_name,
+                "language": language,
+                "detected_language": detected_language,
+                "preprocessing": settings.voice_preprocessing,
+                "vad": settings.voice_vad_enabled,
+                "prompt_language": (
+                    language
+                    if duration is not None and _prompt_for(settings, language, duration)
+                    else None
+                ),
+                "audio_bytes": source_bytes,
+                "audio_duration_seconds": round(duration, 2) if duration is not None else None,
+                "probe_ms": round(probe_ms, 2) if probe_ms is not None else None,
+                "convert_ms": round(convert_ms, 2) if convert_ms is not None else None,
+                "speech_ms": round(speech_ms, 2) if speech_ms is not None else None,
+                "total_ms": round((time.perf_counter() - started) * 1000, 2),
+                "stage": stage,
+                "outcome": "success" if stage == "done" else "error",
+            },
+        )
 
-    return TranscriptionResult(
-        text=whisper_result.text.strip(),
-        language=whisper_result.language,
-        model=settings.whisper_model_name,
-        duration_seconds=round(duration, 2),
-    )
+
+def _safe_job_error(error: Exception) -> dict[str, Any]:
+    """Map a worker failure to a short, client-safe job error."""
+    if isinstance(error, RateLimited):
+        return {
+            "code": "rate_limited",
+            "message": error.message,
+            "retry_after": error.retry_after,
+        }
+    if isinstance(error, SpeechTimeout):
+        return {"code": "timeout", "message": error.message}
+    if isinstance(error, DependencyUnavailable):
+        return {"code": "dependency_unavailable", "message": error.message}
+    if isinstance(error, ValidationFailed):
+        return {"code": "validation_error", "message": error.message}
+    return {
+        "code": "transcription_failed",
+        "message": "Speech recognition could not process this audio. Please try again.",
+    }
+
+
+class VoiceJobManager:
+    """Single-process, bounded async transcription jobs.
+
+    The current deployment runs one app replica. Audio is kept in a private
+    per-job temp directory only while the job runs; the transcript is kept in
+    memory for ``voice_job_ttl_seconds`` and never written to a database or
+    log. A multi-replica deployment would need a shared job store/queue and a
+    shared capacity guard; this in-memory manager is not a scale-out queue.
+    """
+
+    def __init__(self, settings: Settings, inference_guard: asyncio.Semaphore):
+        self._settings = settings
+        self._guard = inference_guard
+        self._max_active = max(1, settings.voice_max_concurrent_inferences)
+        self._ttl = max(60, settings.voice_job_ttl_seconds)
+        self._jobs: dict[str, VoiceJob] = {}
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._expiry_tasks: dict[str, asyncio.Task] = {}
+        self._lock = asyncio.Lock()
+        self._closing = False
+
+    async def create_job(
+        self,
+        *,
+        upload: UploadFile,
+        language: Literal["en", "bg", "auto"],
+        user_id: str,
+    ) -> VoiceJob:
+        _validate_content_type(upload.content_type)
+        max_bytes = min(self._settings.voice_max_upload_bytes, 8 * 1024 * 1024)
+        async with self._lock:
+            active = sum(1 for task in self._tasks.values() if not task.done())
+            if active >= self._max_active:
+                raise RateLimited(
+                    "Speech recognition is at capacity. Please retry later.",
+                    retry_after=2,
+                )
+            job_id = uuid.uuid4().hex
+            directory = Path(tempfile.mkdtemp(prefix="voice-job-"))
+            directory.chmod(0o700)
+            source = directory / "input.bin"
+            try:
+                await _persist_upload(upload, source, max_bytes=max_bytes)
+            except BaseException:
+                shutil.rmtree(directory, ignore_errors=True)
+                raise
+            now = time.monotonic()
+            job = VoiceJob(
+                id=job_id,
+                user_id=user_id,
+                language=language,
+                content_type=upload.content_type or "application/octet-stream",
+                directory=directory,
+                source=source,
+                created_at=now,
+                updated_at=now,
+            )
+            self._jobs[job_id] = job
+            task = asyncio.create_task(self._run(job), name=f"voice-job-{job_id}")
+            job.task = task
+            self._tasks[job_id] = task
+            return job
+
+    def public_payload(self, job: VoiceJob) -> dict[str, Any]:
+        transcript: dict[str, Any] | None = None
+        if job.result is not None:
+            transcript = {
+                "text": job.result.text,
+                "language": job.result.language,
+                "model": job.result.model,
+                "duration_seconds": job.result.duration_seconds,
+            }
+        return {
+            "job_id": job.id,
+            "status": job.status,
+            "transcript": transcript,
+            "error": job.error,
+        }
+
+    async def get_job(self, job_id: str, user_id: str) -> VoiceJob | None:
+        async with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.user_id != user_id:
+                return None
+            if job.expires_at is not None and job.expires_at <= time.monotonic():
+                self._jobs.pop(job_id, None)
+                return None
+            return job
+
+    async def cancel_job(self, job_id: str, user_id: str) -> bool:
+        async with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.user_id != user_id:
+                return False
+            if job.status in {"queued", "processing"}:
+                # Let the worker finish/clean up its private temp directory and
+                # release the inference slot; discard its eventual result.
+                job.status = "cancelled"
+                job.updated_at = time.monotonic()
+            self._jobs.pop(job_id, None)
+            expiry = self._expiry_tasks.pop(job_id, None)
+            if expiry is not None and not expiry.done():
+                expiry.cancel()
+            return True
+
+    async def _run(self, job: VoiceJob) -> None:
+        if job.status == "cancelled":
+            shutil.rmtree(job.directory, ignore_errors=True)
+            self._tasks.pop(job.id, None)
+            return
+        job.status = "processing"
+        job.updated_at = time.monotonic()
+        try:
+            result = await _transcribe_saved_file(
+                job.source,
+                content_type=job.content_type,
+                language=job.language,
+                settings=self._settings,
+                inference_guard=self._guard,
+                guard_timeout=None,
+            )
+            if job.status != "cancelled":
+                job.result = result
+                job.status = "completed"
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 - mapped to a safe client error
+            if job.status != "cancelled":
+                job.error = _safe_job_error(error)
+                job.status = "failed"
+            if not isinstance(error, (RateLimited, SpeechTimeout, DependencyUnavailable, ValidationFailed)):
+                logger.warning("voice job failed", extra={"job_id": job.id})
+        finally:
+            job.updated_at = time.monotonic()
+            shutil.rmtree(job.directory, ignore_errors=True)
+            self._tasks.pop(job.id, None)
+            if job.status in {"completed", "failed"} and job.id in self._jobs:
+                job.expires_at = time.monotonic() + self._ttl
+                self._schedule_expiry(job.id)
+
+    def _schedule_expiry(self, job_id: str) -> None:
+        if self._closing:
+            return
+        async def expire() -> None:
+            try:
+                await asyncio.sleep(self._ttl)
+            except asyncio.CancelledError:
+                return
+            async with self._lock:
+                self._jobs.pop(job_id, None)
+                self._expiry_tasks.pop(job_id, None)
+        try:
+            self._expiry_tasks[job_id] = asyncio.create_task(
+                expire(), name=f"voice-job-expiry-{job_id}"
+            )
+        except RuntimeError:
+            # Event loop is closing; shutdown will clear the in-memory entry.
+            return
+
+    async def shutdown(self) -> None:
+        self._closing = True
+        expiry = list(self._expiry_tasks.values())
+        for task in expiry:
+            task.cancel()
+        if expiry:
+            await asyncio.gather(*expiry, return_exceptions=True)
+        self._expiry_tasks.clear()
+        tasks = list(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._tasks.clear()
+        for job in list(self._jobs.values()):
+            shutil.rmtree(job.directory, ignore_errors=True)
+        self._jobs.clear()
+
+
+async def transcribe_upload(
+    *,
+    upload: UploadFile,
+    language: Literal["en", "bg", "auto"],
+    settings: Settings,
+    transport: httpx.AsyncBaseTransport | None = None,
+    inference_guard: asyncio.Semaphore | None = None,
+) -> TranscriptionResult:
+    """Convert one uploaded recording and return its transcript.
+
+    The synchronous route uses ``inference_guard`` with a short acquire
+    timeout; asynchronous jobs reuse the same guard through
+    ``_transcribe_saved_file``.
+    """
+    _validate_content_type(upload.content_type)
+    max_bytes = min(settings.voice_max_upload_bytes, 8 * 1024 * 1024)
+
+    with tempfile.TemporaryDirectory(prefix="voice-") as temp_dir:
+        directory = Path(temp_dir)
+        directory.chmod(0o700)
+        source = directory / "input.bin"
+        await _persist_upload(upload, source, max_bytes=max_bytes)
+        return await _transcribe_saved_file(
+            source,
+            content_type=upload.content_type,
+            language=language,
+            settings=settings,
+            transport=transport,
+            inference_guard=inference_guard,
+            guard_timeout=0.05,
+        )

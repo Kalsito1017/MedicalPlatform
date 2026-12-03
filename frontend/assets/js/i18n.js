@@ -143,12 +143,19 @@ function setText(node, value) {
   if (node.data != null) node.data = value;
 }
 
+function parentOf(node) {
+  // Real DOM text/element nodes expose `parentNode`; the test shim also keeps
+  // a `parent` alias. Always prefer the browser property so `data-no-i18n`
+  // ancestors are honored for transcripts and other user-authored text.
+  return node.parentNode || node.parent || null;
+}
+
 function excluded(node) {
-  let current = node.nodeType === 1 ? node : node.parent;
+  let current = node.nodeType === 1 ? node : parentOf(node);
   while (current && current.nodeType === 1) {
     if (current.hasAttribute && current.hasAttribute('data-no-i18n')) return true;
     if (SKIP_TAGS.has(current.tagName)) return true;
-    current = current.parent;
+    current = parentOf(current);
   }
   return false;
 }
@@ -157,7 +164,7 @@ function attributesExcluded(element) {
   let current = element;
   while (current && current.nodeType === 1) {
     if (current.hasAttribute && current.hasAttribute('data-no-i18n')) return true;
-    current = current.parent;
+    current = parentOf(current);
   }
   return false;
 }
@@ -180,7 +187,12 @@ function translateTextNode(node) {
   const current = getText(node);
   if (!current.trim()) return;
   if (excluded(node)) return;
-  if (current === node.__i18nTranslated && language === 'bg') return;
+  if (language === 'bg'
+    && node.__i18nTranslated !== undefined
+    && current === node.__i18nTranslated
+    && current !== node.__i18nSource) {
+    return;
+  }
   if (current !== node.__i18nTranslated && current !== node.__i18nSource) {
     node.__i18nSource = current;
   }
@@ -194,7 +206,9 @@ function translateTextNode(node) {
     node.__i18nTranslated = next;
   } else if (language === 'en' && node.__i18nTranslated !== undefined) {
     setText(node, source);
-    node.__i18nTranslated = source;
+    // Do not mark the English source as translated; otherwise the next BG
+    // switch would skip this node and fast EN/BG toggling would stay English.
+    node.__i18nTranslated = undefined;
   }
 }
 
@@ -205,7 +219,12 @@ function translateElementAttributes(element) {
   for (const attr of ATTRS) {
     const current = element.getAttribute(attr);
     if (current === null || current === '') continue;
-    if (current === element.__i18nTranslatedAttrs[attr] && language === 'bg') continue;
+    if (language === 'bg'
+      && element.__i18nTranslatedAttrs[attr] !== undefined
+      && current === element.__i18nTranslatedAttrs[attr]
+      && current !== element.__i18nAttrs[attr]) {
+      continue;
+    }
     if (current !== element.__i18nTranslatedAttrs[attr] && current !== element.__i18nAttrs[attr]) {
       element.__i18nAttrs[attr] = current;
     }
@@ -216,7 +235,7 @@ function translateElementAttributes(element) {
       element.__i18nTranslatedAttrs[attr] = translated;
     } else if (language === 'en' && current !== source) {
       element.setAttribute(attr, source);
-      element.__i18nTranslatedAttrs[attr] = source;
+      delete element.__i18nTranslatedAttrs[attr];
     }
   }
 }
@@ -259,6 +278,7 @@ export function applyLanguage(root = null) {
 }
 
 let applyScheduled = false;
+let languageSettleTimer = null;
 
 /** Coalesce rapid switches into one DOM pass on the next animation frame. */
 function scheduleApply() {
@@ -309,6 +329,23 @@ export function setLanguage(next) {
     document.dispatchEvent(
       new CustomEvent('medicore:languagechange', { detail: { language } })
     );
+  }
+  // Rapid EN/BG clicks coalesce immediately above; this debounced fallback
+  // re-applies the final language after 2 s so late-rendered text is covered.
+  // It intentionally does not reload the page (that would discard a draft or
+  // an active voice recording).
+  if (languageSettleTimer) clearTimeout(languageSettleTimer);
+  languageSettleTimer = setTimeout(() => {
+    languageSettleTimer = null;
+    applyLanguage();
+    if (typeof document !== 'undefined' && typeof document.dispatchEvent === 'function') {
+      document.dispatchEvent(
+        new CustomEvent('medicore:languagechange-settled', { detail: { language } })
+      );
+    }
+  }, 2000);
+  if (languageSettleTimer && typeof languageSettleTimer.unref === 'function') {
+    languageSettleTimer.unref();
   }
 }
 

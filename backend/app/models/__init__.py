@@ -12,7 +12,7 @@ from app.models.admin import (
     UserRole,
     UserSession,
 )
-from app.models.ai import AiConversation
+from app.models.ai import AiConversation, AiMessage, AiThread
 from app.models.lab import LabOrder, LabResult, ReferenceRange, Specimen, TestCatalog
 from app.models.medication import (
     Medication,
@@ -32,6 +32,8 @@ from app.models.scheduling import (
 
 __all__ = [
     "AiConversation",
+    "AiMessage",
+    "AiThread",
     "Appointment",
     "AppointmentEvent",
     "AuditEvent",

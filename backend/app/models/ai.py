@@ -14,7 +14,18 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Text, Uuid, func, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    Uuid,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -50,6 +61,72 @@ class AiConversation(Base):
     used_tools: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default=text("'[]'"))
     citations: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default=text("'[]'"))
     model: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class AiThread(Base):
+    """One private multi-turn conversation owned by one staff user.
+
+    A thread carries an optional patient context and a server-persisted pinned
+    flag. General-lookup threads have ``patient_id = NULL``; patient-scoped
+    threads keep the verified patient id. Thread deletion cascades messages.
+    """
+
+    __tablename__ = "ai_thread"
+    __table_args__ = (
+        Index("ix_ai_thread_user_updated", "user_id", "updated_at", "id"),
+        Index("ix_ai_thread_user_pinned_updated", "user_id", "pinned", "updated_at"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.staff_user.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    patient_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True, default=None)
+    title: Mapped[str] = mapped_column(Text, nullable=False, default="New conversation")
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class AiMessage(Base):
+    """One user or assistant turn inside an owned AI thread."""
+
+    __tablename__ = "ai_message"
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant')", name="ck_ai_message_role"),
+        CheckConstraint("source IN ('typed', 'voice')", name="ck_ai_message_source"),
+        Index("ix_ai_message_thread_created", "thread_id", "created_at", "id"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.ai_thread.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="typed", server_default=text("'typed'"))
+    used_tools: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    citations: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

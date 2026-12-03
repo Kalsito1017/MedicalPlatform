@@ -3,8 +3,9 @@
 // (the AI Assistant page and the AI Patient tab).
 // API (docs/API.md "AI assistant"): GET /api/v1/ai/conversations returns ONLY
 // the caller's own exchanges (newest first; optional patient filter via the
-// patient-scoped entry point) and DELETE /api/v1/ai/conversations clears the
-// caller's own history. History is stored SERVER-SIDE per user - never in web
+// patient-scoped entry point), DELETE /api/v1/ai/conversations clears the
+// caller's own history, and DELETE /api/v1/ai/conversations/{id} removes one
+// owned exchange. History is stored SERVER-SIDE per user - never in web
 // storage, never logged, never shared between accounts.
 // Each entry renders as a collapsible summary (question, relative timestamp,
 // mode badge patient/general, which tools ran) that expands into the full
@@ -14,6 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import * as api from './api.js';
+import * as i18n from './i18n.js';
 import * as markdown from './markdown.js';
 import * as overlayHistory from './overlay-history.js';
 import * as ui from './ui.js';
@@ -28,6 +30,11 @@ export async function fetchHistory({ patientId = null, limit = 20, offset = 0 } 
 /** Clear the caller's ENTIRE own history (all patients and general lookups). */
 export async function clearHistory() {
   return api.del('/ai/conversations');
+}
+
+/** Delete one owned exchange, leaving the rest of the history intact. */
+export async function deleteHistoryEntry(conversationId) {
+  return api.del(`/ai/conversations/${encodeURIComponent(conversationId)}`);
 }
 
 let entrySequence = 0;
@@ -103,7 +110,18 @@ export function historyConversationNodes(entry) {
 
   return [
     ui.el('div', { class: 'chat-bubble chat-bubble--user' },
-      ui.el('p', { text: question || '(no question text)' }),
+      entry.source === 'voice'
+        ? ui.el('p', { class: 'chat-bubble__voice' },
+          ui.icon('mic'),
+          ui.el('span', { text: i18n.t('Voice message') }),
+        )
+        : null,
+      ui.el('p', {
+        class: 'chat-bubble__question',
+        text: question || '(no question text)',
+        'data-no-i18n': '',
+        lang: entry.voice_language || null,
+      }),
       whenExact ? ui.el('p', { class: 'chat-bubble__meta', text: whenExact }) : null,
     ),
     ui.el('div', { class: 'chat-bubble chat-bubble--assistant' },
@@ -133,32 +151,50 @@ export function historyRailKey(entry) {
 }
 
 /** One selectable conversation in the AI Assistant left rail. */
-export function historyRailNode(entry, { selected = false, onSelect = null } = {}) {
+export function historyRailNode(entry, {
+  selected = false,
+  onSelect = null,
+  onDelete = null,
+} = {}) {
   const question = typeof entry.question === 'string' ? entry.question.trim() : '';
   const tools = Array.isArray(entry.used_tools) ? entry.used_tools.map(String) : [];
   const patientScoped = entry.patient_id != null && entry.patient_id !== '';
   const when = ui.formatRelativeTime(entry.created_at) || ui.formatDateTime(entry.created_at) || '';
 
-  return ui.el('li', { class: `ai-rail__item${selected ? ' is-active' : ''}` },
-    ui.el('button', {
-      class: 'ai-rail__conversation',
-      type: 'button',
-      'aria-current': selected ? 'true' : null,
-      onClick: () => {
-        if (typeof onSelect === 'function') onSelect(entry);
-      },
+  const deleteButton = ui.el('button', {
+    class: 'ai-rail__delete hit-slop',
+    type: 'button',
+    'aria-label': i18n.t('Delete conversation'),
+    title: i18n.t('Delete conversation'),
+    onClick: (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      if (typeof onDelete === 'function') onDelete(entry);
     },
-      ui.el('span', { class: 'ai-rail__question', text: question || '(no question text)' }),
-      ui.el('span', { class: 'ai-rail__meta' },
-        ui.el('span', {
-          class: patientScoped ? 'badge badge--info' : 'badge badge--neutral',
-          text: patientScoped ? 'Patient' : 'General',
-        }),
-        ui.el('span', { class: 'ai-rail__time', text: when || 'Time not recorded' }),
+  }, ui.icon('x'));
+
+  return ui.el('li', { class: `ai-rail__item${selected ? ' is-active' : ''}` },
+    ui.el('div', { class: 'ai-rail__row' },
+      deleteButton,
+      ui.el('button', {
+        class: 'ai-rail__conversation',
+        type: 'button',
+        'aria-current': selected ? 'true' : null,
+        onClick: () => {
+          if (typeof onSelect === 'function') onSelect(entry);
+        },
+      },
+        ui.el('span', { class: 'ai-rail__question', text: question || '(no question text)' }),
+        ui.el('span', { class: 'ai-rail__meta' },
+          ui.el('span', {
+            class: patientScoped ? 'badge badge--info' : 'badge badge--neutral',
+            text: patientScoped ? 'Patient' : 'General',
+          }),
+          ui.el('span', { class: 'ai-rail__time', text: when || 'Time not recorded' }),
+        ),
+        tools.length > 0
+          ? ui.el('span', { class: 'ai-rail__tools', text: tools.join(' · ') })
+          : null,
       ),
-      tools.length > 0
-        ? ui.el('span', { class: 'ai-rail__tools', text: tools.join(' · ') })
-        : null,
     ),
   );
 }
@@ -228,7 +264,12 @@ export function renderHistoryList(listNode, entries, { compact = false, emptyTex
 export function renderHistoryRail(
   listNode,
   entries,
-  { selectedKey = null, onSelect = null, emptyText = 'No questions yet.' } = {},
+  {
+    selectedKey = null,
+    onSelect = null,
+    onDelete = null,
+    emptyText = 'No questions yet.',
+  } = {},
 ) {
   if (!listNode) return;
   ui.clear(listNode);
@@ -241,6 +282,7 @@ export function renderHistoryRail(
     listNode.append(historyRailNode(entry, {
       selected: selectedKey != null && historyRailKey(entry) === selectedKey,
       onSelect,
+      onDelete,
     }));
   }
 }

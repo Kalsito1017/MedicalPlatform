@@ -30,6 +30,7 @@ import * as toast from './toast.js';
 import * as ui from './ui.js';
 import { buildPatientCreateForm, validatePatientInput } from './patient-create.js';
 import { VISIT_TYPES, findVisitType } from './visit-types.js';
+import { transcribeViaJob } from './voice-job.js';
 
 const CLINIC_TZ = 'Europe/Sofia';
 const CANCELLED_CALENDAR_VISIBLE_MS = 5 * 60 * 1000;
@@ -140,6 +141,11 @@ const state = {
     dismissedCorrections: new Set(),
     appliedCorrections: [],
     suggestionsExpanded: false,
+    autoSeq: 0,
+    autoFlowActive: false,
+    autoOpenPending: false,
+    autoPatientSuggestions: [],
+    autoTranscript: '',
   },
 };
 
@@ -2053,7 +2059,7 @@ function patientPicker(initialPatient, initialQuery = '') {
     input.value = initialQuery;
     search();
   }
-  return { node: wrapper, getPatient: () => current };
+  return { node: wrapper, getPatient: () => current, choose };
 }
 
 /* ------------------------------------------------------- appointment form */
@@ -2063,7 +2069,7 @@ async function loadSlotsForForm(dateKey) {
   return fetchSlots(dateKey);
 }
 
-function openAppointmentForm({ appointment = null, proposal = null, slot = null } = {}) {
+function openAppointmentForm({ appointment = null, proposal = null, slot = null, patientSuggestions = [], voiceTranscript = '' } = {}) {
   if (!state.canWrite) return;
   if (state.isAdmin && !state.doctorId) {
     toast.showToast({ message: 'Select a doctor first.', tone: 'error' });
@@ -2085,8 +2091,60 @@ function openAppointmentForm({ appointment = null, proposal = null, slot = null 
   let slotButtons = [];
 
   const body = ui.el('div', { class: 'appointment-form' });
+  if (voiceTranscript) {
+    const source = ui.el('details', { class: 'appointment-source' });
+    source.append(
+      ui.el('summary', { text: 'Original request' }),
+      ui.el('p', { class: 'appointment-source__text', text: voiceTranscript }),
+    );
+    source.open = true;
+    body.append(source);
+  }
   const picker = patientPicker(initialPatient, proposal?.patient_query || '');
   body.append(picker.node);
+  const candidateSuggestions = [
+    ...(Array.isArray(patientSuggestions) ? patientSuggestions : []),
+    ...(Array.isArray(proposal?.patient_candidates) ? proposal.patient_candidates : []),
+  ];
+  const suggestionItems = candidateSuggestions
+    .filter((item) => item && item.mrn && (!initialPatient || item.mrn !== initialPatient.mrn))
+    .filter((item, index, all) => all.findIndex((other) => other.mrn === item.mrn) === index);
+  if (suggestionItems.length > 0) {
+    const field = ui.el('div', { class: 'field patient-did-you-mean' });
+    field.append(ui.el('p', { class: 'field-label', text: 'Did you mean:' }));
+    const list = ui.el('div', { class: 'patient-did-you-mean__list' });
+    for (const item of suggestionItems) {
+      const button = ui.el('button', {
+        class: 'btn btn-secondary btn-sm',
+        type: 'button',
+        text: `${item.display_name} · ${item.mrn}`,
+      });
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const page = await api.get('/patients', { q: item.mrn, limit: 1 });
+          const matches = Array.isArray(page.items) ? page.items : [];
+          const match = matches.find((patient) => patient.mrn === item.mrn) || matches[0];
+          if (!match) throw new Error('patient not found');
+          picker.choose({
+            id: match.id,
+            display_name: match.display_name,
+            mrn: match.mrn,
+          });
+          field.hidden = true;
+        } catch {
+          button.disabled = false;
+          toast.showToast({
+            message: 'Could not select that patient. Search by name or MRN.',
+            tone: 'error',
+          });
+        }
+      });
+      list.append(button);
+    }
+    field.append(list);
+    picker.node.append(field);
+  }
 
   const dateField = ui.el('div', { class: 'field' });
   const dateInput = ui.el('input', {
@@ -2773,8 +2831,17 @@ function chooseMimeType() {
   return '';
 }
 
+function resetVoiceAutoState() {
+  state.voice.autoSeq += 1;
+  state.voice.autoFlowActive = false;
+  state.voice.autoOpenPending = false;
+  state.voice.autoPatientSuggestions = [];
+  state.voice.autoTranscript = '';
+}
+
 function resetVoice() {
   state.voice.session += 1;
+  resetVoiceAutoState();
   if (state.voice.stopTimer) {
     clearTimeout(state.voice.stopTimer);
     state.voice.stopTimer = null;
@@ -2835,7 +2902,12 @@ async function startRecording() {
   setVoiceState('requesting', 'Requesting microphone access…');
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: false,
+      },
     });
     if (state.voice.session !== session) {
       for (const track of stream.getTracks()) track.stop();
@@ -2972,10 +3044,11 @@ async function transcribeVoice(recordedSeconds = 0) {
   state.voice.blob = null;
   state.voice.chunks = [];
   try {
-    const form = new FormData();
-    form.append('file', blob, 'appointment-recording.webm');
-    form.append('language', language);
-    const result = await api.postForm('/voice/transcriptions', form);
+    const result = await transcribeViaJob({
+      blob,
+      language,
+      filename: 'appointment-recording.webm',
+    });
     const text = String(result.text || '').trim();
     const detected = typeof result.language === 'string'
       ? result.language.trim().toLowerCase()
@@ -3004,12 +3077,11 @@ async function transcribeVoice(recordedSeconds = 0) {
       setVoiceState(
         'success',
         detail
-          ? i18n.t('Transcription ready ({detail}). Review and edit it below, then propose an appointment.', { detail })
-          : i18n.t('Transcription ready. Review and edit it below, then propose an appointment.'),
+          ? i18n.t('Transcription ready ({detail}). Checking the appointment details…', { detail })
+          : i18n.t('Transcription ready. Checking the appointment details…'),
         'success'
       );
-      schedulePatientSuggestions(0);
-      void checkTranscriptionCorrections();
+      startVoiceAutoFlow(text);
     } else {
       resetTranscriptionCorrections();
       hidePatientSuggestions();
@@ -3021,10 +3093,15 @@ async function transcribeVoice(recordedSeconds = 0) {
     }
   } catch (error) {
     const described = api.describeApiError(error);
-    const retry = error && error.retryAfter ? ` Retry after ${error.retryAfter}s.` : '';
+    const rawMessage = error && typeof error.message === 'string' && error.message.trim()
+      ? error.message
+      : described.message;
+    const retry = error && error.retryAfter
+      ? ` ${i18n.t('Retry after {seconds}s.', { seconds: error.retryAfter })}`
+      : '';
     setVoiceState(
       'error',
-      `${described.message}${retry} Tap the circle to retry, or type below.`,
+      `${i18n.t(rawMessage)}${retry} ${i18n.t('Tap the circle to retry, or type below.')}`,
       'error'
     );
   } finally {
@@ -3311,6 +3388,19 @@ function renderVoiceSuggestionPanel() {
     );
   }
 
+  const canOpenManually = !visibleCorrections().length
+    && (status === 'error'
+      || (status === 'ready' && !state.voice.correctionAnalysisAvailable));
+  if (canOpenManually) {
+    panel.append(
+      ui.el('button', {
+        class: 'btn btn-primary btn-sm',
+        type: 'button',
+        onClick: () => interpretAndOpenModal(text, visiblePatientSuggestions()),
+      }, 'Open appointment manually'),
+    );
+  }
+
   if (hasSuggestions) {
     panel.append(
       ui.el('p', {
@@ -3356,6 +3446,7 @@ function dismissCorrection(item, source) {
   const transcript = document.getElementById('voice-transcript');
   if (transcript && typeof transcript.focus === 'function') transcript.focus();
   renderVoiceSuggestionPanel();
+  void maybeAutoOpenFromVoiceFlow();
 }
 
 function undoLastCorrection() {
@@ -3382,6 +3473,7 @@ function undoLastCorrection() {
   transcript.value = restored;
   state.voice.corrections = [];
   state.voice.correctionStatus = 'stale';
+  state.voice.autoOpenPending = false;
   transcript.focus();
   setVoiceControls();
   renderVoiceSuggestionPanel();
@@ -3424,6 +3516,7 @@ function applyCorrection(item) {
   transcript.focus();
   setVoiceControls();
   renderVoiceSuggestionPanel();
+  void maybeAutoOpenFromVoiceFlow();
 }
 
 function applyPatientSuggestion(item) {
@@ -3494,6 +3587,7 @@ function applyPatientSuggestion(item) {
   transcript.focus();
   setVoiceControls();
   renderVoiceSuggestionPanel();
+  void maybeAutoOpenFromVoiceFlow();
   toast.showToast({
     message: `Patient updated to ${item.display_name} (${item.mrn}).`,
     tone: 'success',
@@ -3501,6 +3595,7 @@ function applyPatientSuggestion(item) {
 }
 
 function resetTranscriptionCorrections({ keepApplied = false } = {}) {
+  resetVoiceAutoState();
   state.voice.correctionSeq += 1;
   if (state.voice.correctionController) {
     try {
@@ -3526,6 +3621,7 @@ function resetTranscriptionCorrections({ keepApplied = false } = {}) {
 }
 
 function invalidateTranscriptionCorrections({ keepApplied = false } = {}) {
+  resetVoiceAutoState();
   const transcript = document.getElementById('voice-transcript');
   const text = transcript ? transcript.value.trim() : '';
   state.voice.correctionSeq += 1;
@@ -3554,14 +3650,19 @@ function invalidateTranscriptionCorrections({ keepApplied = false } = {}) {
 }
 
 async function checkTranscriptionCorrections() {
+  const snapshot = () => ({
+    status: state.voice.correctionStatus,
+    corrections: state.voice.corrections.slice(),
+    analysisAvailable: state.voice.correctionAnalysisAvailable,
+  });
   const transcript = document.getElementById('voice-transcript');
   const text = transcript ? transcript.value.trim() : '';
   if (!transcript || text.length < 3) {
     resetTranscriptionCorrections();
     renderVoiceSuggestionPanel();
-    return;
+    return snapshot();
   }
-  if (state.voice.correctionStatus === 'checking') return;
+  if (state.voice.correctionStatus === 'checking') return snapshot();
 
   if (state.voice.correctionController) {
     try {
@@ -3592,7 +3693,7 @@ async function checkTranscriptionCorrections() {
       { text, language: state.voice.correctionLanguage },
       { signal: controller.signal },
     );
-    if (sequence !== state.voice.correctionSeq) return;
+    if (sequence !== state.voice.correctionSeq) return null;
     const items = Array.isArray(response.suggestions) ? response.suggestions : [];
     state.voice.corrections = items.filter((item) => (
       item
@@ -3606,11 +3707,13 @@ async function checkTranscriptionCorrections() {
     state.voice.correctionStatus = state.voice.corrections.length
       ? 'ready'
       : (state.voice.correctionAnalysisAvailable ? 'empty' : 'error');
+    return snapshot();
   } catch {
-    if (sequence !== state.voice.correctionSeq) return;
+    if (sequence !== state.voice.correctionSeq) return null;
     state.voice.corrections = [];
     state.voice.correctionAnalysisAvailable = false;
     state.voice.correctionStatus = 'error';
+    return snapshot();
   } finally {
     if (sequence === state.voice.correctionSeq) {
       if (state.voice.correctionTimer) {
@@ -3623,34 +3726,128 @@ async function checkTranscriptionCorrections() {
   }
 }
 
-function schedulePatientSuggestions(delay = SUGGESTION_DEBOUNCE_MS) {
-  hidePatientSuggestions();
-  const transcript = document.getElementById('voice-transcript');
-  const text = transcript ? transcript.value.trim() : '';
+async function fetchPatientSuggestions(text) {
   if (
     text.length < 3
     || !state.me
     || !auth.hasPermission(state.me, 'patient:read')
   ) {
-    return;
+    return [];
   }
+  try {
+    const response = await api.post(
+      '/appointments/patient-suggestions',
+      { text },
+    );
+    return Array.isArray(response.items) ? response.items : [];
+  } catch {
+    return [];
+  }
+}
+
+function schedulePatientSuggestions(delay = SUGGESTION_DEBOUNCE_MS) {
+  hidePatientSuggestions();
+  const transcript = document.getElementById('voice-transcript');
+  const text = transcript ? transcript.value.trim() : '';
+  if (text.length < 3) return;
   const seq = state.voice.suggestionSeq;
   state.voice.suggestionTimer = setTimeout(async () => {
     state.voice.suggestionTimer = null;
-    try {
-      const response = await api.post(
-        '/appointments/patient-suggestions',
-        { text },
-      );
-      if (seq !== state.voice.suggestionSeq) return;
-      const items = Array.isArray(response.items) ? response.items : [];
-      renderPatientSuggestions(items);
-    } catch {
-      if (seq !== state.voice.suggestionSeq) return;
-      // Suggestions are a helpful hint, never a blocker for the transcript.
-      renderPatientSuggestions([]);
-    }
+    const items = await fetchPatientSuggestions(text);
+    if (seq !== state.voice.suggestionSeq) return;
+    renderPatientSuggestions(items);
   }, Math.max(0, delay));
+}
+
+async function interpretAndOpenModal(text, patientSuggestions = []) {
+  if (!text || text.length < 3) return;
+  if (state.isAdmin && !state.doctorId) {
+    voiceStatus(i18n.t('Select a doctor first.'), 'warn');
+    return;
+  }
+  const dialog = document.getElementById('app-dialog');
+  if (dialog && dialog.open) return;
+  const seq = state.voice.autoSeq;
+  const query = state.isAdmin && state.doctorId ? { doctor_id: state.doctorId } : undefined;
+  voiceStatus(i18n.t('Preparing the appointment…'));
+  try {
+    const proposal = await api.post('/appointments/interpret', { text }, { query });
+    if (seq !== state.voice.autoSeq) return;
+    voiceStatus(i18n.t('Proposal ready for review.'), 'success');
+    openAppointmentForm({
+      proposal,
+      patientSuggestions,
+      voiceTranscript: text,
+    });
+  } catch (error) {
+    if (seq !== state.voice.autoSeq) return;
+    const described = api.describeApiError(error);
+    voiceStatus(
+      `${described.message} ${i18n.t('Fill the appointment details manually.')}`,
+      'warn'
+    );
+    openAppointmentForm({
+      proposal: {
+        patient_query: '',
+        date: null,
+        start_time: null,
+        duration_minutes: 30,
+        appointment_type: null,
+        notes: text.slice(0, 2000),
+      },
+      patientSuggestions,
+      voiceTranscript: text,
+    });
+  }
+}
+
+function startVoiceAutoFlow(text) {
+  if (!text || text.length < 3) return;
+  const seq = (state.voice.autoSeq += 1);
+  state.voice.autoFlowActive = true;
+  state.voice.autoOpenPending = false;
+  state.voice.autoTranscript = text;
+  state.voice.autoPatientSuggestions = [];
+  voiceStatus(i18n.t('Checking transcription…'));
+  const correctionPromise = checkTranscriptionCorrections();
+  const patientPromise = fetchPatientSuggestions(text);
+  void Promise.all([correctionPromise, patientPromise]).then(([correction, patients]) => {
+    if (seq !== state.voice.autoSeq) return;
+    state.voice.autoPatientSuggestions = Array.isArray(patients) ? patients : [];
+    renderPatientSuggestions(state.voice.autoPatientSuggestions);
+    if (!correction) return;
+    if (correction.status === 'ready' && correction.corrections.length > 0) {
+      state.voice.autoOpenPending = true;
+      voiceStatus(i18n.t('Review the suggested corrections before creating the appointment.'), 'info');
+      return;
+    }
+    if (correction.status === 'empty' || correction.status === 'ready') {
+      state.voice.autoOpenPending = false;
+      void interpretAndOpenModal(text, state.voice.autoPatientSuggestions);
+      return;
+    }
+    state.voice.autoOpenPending = false;
+    voiceStatus(
+      i18n.t('Transcription check unavailable. Open the appointment manually or retry.'),
+      'warn'
+    );
+  });
+}
+
+async function maybeAutoOpenFromVoiceFlow() {
+  if (!state.voice.autoOpenPending) return;
+  if (state.voice.correctionStatus === 'checking') return;
+  if (visibleCorrections().length > 0) return;
+  const transcript = document.getElementById('voice-transcript');
+  const text = transcript ? transcript.value.trim() : '';
+  if (text.length < 3) return;
+  const seq = state.voice.autoSeq;
+  state.voice.autoOpenPending = false;
+  const patients = await fetchPatientSuggestions(text);
+  if (seq !== state.voice.autoSeq) return;
+  state.voice.autoPatientSuggestions = patients;
+  renderPatientSuggestions(patients);
+  await interpretAndOpenModal(text, patients);
 }
 
 function proposalPatientLine(proposal) {
@@ -3746,7 +3943,7 @@ async function interpretVoice() {
   try {
     const query = state.isAdmin && state.doctorId ? { doctor_id: state.doctorId } : undefined;
     const proposal = await api.post('/appointments/interpret', { text }, { query });
-    voiceStatus('Proposal ready for review.', 'success');
+    voiceStatus(i18n.t('Proposal ready for review.'), 'success');
     renderProposal(proposal);
   } catch (error) {
     const described = api.describeApiError(error);

@@ -18,3 +18,24 @@ class TranscriptionOut(BaseModel):
     language: VoiceLanguage
     model: str
     duration_seconds: float = Field(ge=0)
+
+
+class VoiceJobCreatedOut(BaseModel):
+    """202 acknowledgement for an asynchronous transcription job."""
+
+    job_id: str
+    status: Literal["queued", "processing"]
+    poll_after_ms: int = Field(ge=100, le=5000)
+
+
+class VoiceJobErrorOut(BaseModel):
+    code: str
+    message: str
+    retry_after: int | None = None
+
+
+class VoiceJobStatusOut(BaseModel):
+    job_id: str
+    status: Literal["queued", "processing", "completed", "failed"]
+    transcript: TranscriptionOut | None = None
+    error: VoiceJobErrorOut | None = None

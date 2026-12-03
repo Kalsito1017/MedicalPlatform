@@ -279,6 +279,10 @@ LLM_CORRECTION_MODEL=gpt-6-luna
 LLM_API_KEY=
 
 WHISPER_BASE_URL=http://speech:8080
+WHISPER_MODEL=large-v3-turbo-q5_0
+WHISPER_MODEL_NAME=large-v3-turbo-q5_0
+WHISPER_TIMEOUT_SECONDS=300
+WHISPER_THREADS=4
 VOICE_MAX_UPLOAD_BYTES=4194304
 VOICE_MAX_DURATION_SECONDS=60
 VOICE_FFMPEG_TIMEOUT_SECONDS=30
@@ -307,6 +311,9 @@ Notes:
   return `503` and the rest of the app works.
 - `WHISPER_BASE_URL` can stay at the Compose default. If you do not start the
   speech profile, voice transcription returns `503`; manual scheduling works.
+- `WHISPER_MODEL` and `WHISPER_MODEL_NAME` must match. This guide uses
+  `large-v3-turbo-q5_0` because the target instance is 2 GB; use `large-v3`
+  (~2.9 GiB model, plan for ~8 GB RAM) only on a larger host.
 - The demo passwords are in `.env`. Open it with `nano .env` or
   `grep DEMO_ .env` when you need to sign in. Do not share or commit them.
 
@@ -510,8 +517,13 @@ cleanest output; the app prints its own header/footer in the page margins.
 
 ## 10. Optional: enable speech
 
-Speech is optional and CPU/RAM-heavy. On a 2 GB instance, add the 2 GB swap from
-§4.1 first.
+Speech is optional and CPU/RAM-heavy. The AWS `.env` in §6 uses
+**`large-v3-turbo-q5_0`**, a quantized large-class model that can run on the
+2 GB instance. Full `large-v3` loads about **3.1 GB of weights**; plan for roughly
+**8 GB of RAM** (a planning estimate, not a benchmark). It will not run on 2 GB. On the measured host, full `large-v3`
+took ~40 seconds for an 11-second sample with 4 threads.
+
+Build and start the model selected in `.env`:
 
 ```bash
 cd ~/MedicalPlatform
@@ -519,12 +531,21 @@ docker compose --profile speech up -d --build speech
 docker compose ps
 ```
 
-The app's Compose configuration already points `WHISPER_BASE_URL` at
-`http://speech:8080`. Restart the app:
+For full `large-v3` on an 8 GB host, set both values in `.env` to `large-v3` and
+run the same command. `WHISPER_MODEL` selects the model baked into the image;
+`WHISPER_MODEL_NAME` is the label returned by the API and must match it.
+
+Set `WHISPER_THREADS` to the number of usable CPU cores (4 is a reasonable
+default; 8+ on a modern desktop). The app's Compose configuration already points
+`WHISPER_BASE_URL` at `http://speech:8080`. Restart the app:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d app
 ```
+
+Behind Cloudflare's free proxy, keep voice recordings short (about 30 seconds or
+less). The proxy times out around 100 seconds, and full `large-v3` on CPU is far
+slower than that.
 
 Test voice scheduling. If the instance runs out of memory:
 
@@ -685,7 +706,7 @@ anything you need before then.
 | 403 CSRF | Cookies from a different hostname or a stale session | Use one hostname consistently; sign out/in; clear cookies |
 | Database unhealthy | Wrong password, DB not ready, or volume problem | `docker compose logs db`; check `POSTGRES_*`; wait for health |
 | App container restarts | Missing `APP_SECRET_KEY`, DB unavailable, or migration failure | `docker compose logs app`; fix `.env`; wait for DB |
-| Out of memory | whisper.cpp plus app/Postgres on 2 GB | Add swap; stop speech; use `m7i-flex.large` or disable voice |
+| Out of memory | Large-v3/whisper plus app/Postgres on 2 GB | Use `WHISPER_MODEL=large-v3-turbo-q5_0`, add swap, stop speech, or use `m7i-flex.large` |
 | `docker: permission denied` | User not in the docker group | Log out/in or `newgrp docker` |
 | Port 8000 already in use | Another process or stack | Change `APP_PORT` or stop the other process |
 | Cloudflare serves stale JS/CSS | Edge cache | Purge cache; bypass `/api/*` and HTML |

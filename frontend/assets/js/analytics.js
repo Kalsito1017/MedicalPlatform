@@ -23,6 +23,7 @@ import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
 import * as graphify from './graphify.js';
+import * as i18n from './i18n.js';
 import * as prefetch from './prefetch.js';
 import * as ui from './ui.js';
 
@@ -32,6 +33,23 @@ const PRESETS = {
   30: { days: 30, label: 'Last 30 days' },
   90: { days: 90, label: 'Last 90 days' },
   year: { label: 'This year' },
+};
+
+const RANGE_PRESETS = [
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
+  { id: 'last7', label: 'Last 7 Days' },
+  { id: 'last30', label: 'Last 30 Days' },
+  { id: 'this_month', label: 'This Month' },
+  { id: 'last_month', label: 'Last Month' },
+];
+
+const rangePicker = {
+  viewMonth: null,
+  start: null,
+  end: null,
+  preset: '30',
+  open: false,
 };
 
 const SECTIONS = [
@@ -1037,6 +1055,7 @@ function renderSkeletons() {
 }
 
 function updatePeriodText(range) {
+  updateRangeTrigger(range);
   const label = document.getElementById('analytics-period-label');
   if (label) {
     label.textContent = `Reporting period: ${periodLabel(range)} · appointment buckets: ${range.appointment_timezone || 'clinic timezone'}`;
@@ -1078,18 +1097,6 @@ function renderAll(data) {
 
 /* ----------------------------------------------------------- filter wiring */
 
-function setCustomVisible(show) {
-  const custom = document.getElementById('analytics-custom');
-  if (custom) custom.hidden = !show;
-}
-
-function setRangeInputs(start, end) {
-  const startInput = document.getElementById('analytics-start');
-  const endInput = document.getElementById('analytics-end');
-  if (startInput) startInput.value = start;
-  if (endInput) endInput.value = end;
-}
-
 function showRangeError(message) {
   const error = document.getElementById('analytics-range-error');
   if (!error) return;
@@ -1104,7 +1111,7 @@ function clearRangeError() {
 function applyRange(preset, start, end) {
   const days = inclusiveDays(start, end);
   if (days > 366) {
-    showRangeError('The maximum reporting range is 366 days.');
+    showRangeError(i18n.t('The maximum reporting range is 366 days.'));
     return;
   }
   clearRangeError();
@@ -1115,7 +1122,6 @@ function applyRange(preset, start, end) {
     days,
     appointment_timezone: state.summary?.range?.appointment_timezone || null,
   };
-  setRangeInputs(start, end);
   updatePeriodText({
     ...state.range,
     previous_start: null,
@@ -1124,54 +1130,353 @@ function applyRange(preset, start, end) {
   loadSummary();
 }
 
-function applyPreset(preset) {
-  const range = rangeForPreset(preset);
-  applyRange(preset, range.start, range.end);
+function rangeLocale() {
+  return i18n.getLanguage() === 'bg' ? 'bg-BG' : 'en-GB';
 }
 
-function applyCustom() {
-  const start = parseIsoDate(document.getElementById('analytics-start')?.value);
-  const end = parseIsoDate(document.getElementById('analytics-end')?.value);
+function rangeDateLabel(value) {
+  const date = parseIsoDate(value);
+  if (!date) return '';
+  return new Intl.DateTimeFormat(rangeLocale(), {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
+function fullDateLabel(value) {
+  const date = parseIsoDate(value);
+  if (!date) return '';
+  return new Intl.DateTimeFormat(rangeLocale(), {
+    dateStyle: 'full',
+    timeZone: 'UTC',
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
+function formatRangeLabel(start, end) {
+  if (!start) return i18n.t('Select a date');
+  if (!end || start === end) return rangeDateLabel(start);
+  return `${rangeDateLabel(start)} ~ ${rangeDateLabel(end)}`;
+}
+
+function updateRangeTrigger(range = state.range) {
+  const label = document.getElementById('analytics-range-label');
+  const clear = document.getElementById('analytics-range-clear');
+  const trigger = document.getElementById('analytics-range-trigger');
+  const start = range && range.start ? range.start : null;
+  const end = range && range.end ? range.end : null;
+  if (label) label.textContent = formatRangeLabel(start, end);
+  if (clear) clear.hidden = !(start && end);
+  if (trigger) {
+    trigger.setAttribute(
+      'title',
+      start && end ? formatRangeLabel(start, end) : i18n.t('Choose reporting period')
+    );
+  }
+  if (!rangePicker.open && start && end) {
+    rangePicker.start = start;
+    rangePicker.end = end;
+    rangePicker.preset = range.preset || null;
+    rangePicker.viewMonth = monthKeyFromIso(start);
+  }
+}
+
+function monthKeyFromIso(value) {
+  return `${String(value).slice(0, 7)}-01`;
+}
+
+function addMonthsKey(value, delta) {
+  const [year, month] = value.split('-').map(Number);
+  return isoDate(new Date(Date.UTC(year, month - 1 + delta, 1)));
+}
+
+function rangePresetRange(id) {
+  const today = todayIso();
+  if (id === 'today') return { start: today, end: today };
+  if (id === 'yesterday') {
+    const yesterday = shiftIso(today, -1);
+    return { start: yesterday, end: yesterday };
+  }
+  if (id === 'last7') return { start: shiftIso(today, -6), end: today };
+  if (id === 'last30') return { start: shiftIso(today, -29), end: today };
+  if (id === 'this_month') {
+    return { start: `${today.slice(0, 7)}-01`, end: today };
+  }
+  if (id === 'last_month') {
+    const [year, month] = today.split('-').map(Number);
+    const first = isoDate(new Date(Date.UTC(year, month - 2, 1)));
+    const last = isoDate(new Date(Date.UTC(year, month - 1, 0)));
+    return { start: first, end: last };
+  }
+  return rangePresetRange('last30');
+}
+
+function renderRangePresets() {
+  const host = document.getElementById('analytics-range-presets');
+  if (!host) return;
+  ui.clear(host);
+  for (const preset of RANGE_PRESETS) {
+    host.append(ui.el('button', {
+      type: 'button',
+      class: `date-range__preset${rangePicker.preset === preset.id ? ' is-active' : ''}`,
+      text: i18n.t(preset.label),
+      onClick: () => {
+        const range = rangePresetRange(preset.id);
+        rangePicker.start = range.start;
+        rangePicker.end = range.end;
+        rangePicker.preset = preset.id;
+        rangePicker.viewMonth = monthKeyFromIso(range.start);
+        updateRangeTrigger({ start: range.start, end: range.end });
+        renderRangePresets();
+        renderRangeCalendar();
+        clearRangeError();
+      },
+    }));
+  }
+}
+
+function calendarMonthLabel(year, month) {
+  const locale = i18n.getLanguage() === 'bg' ? 'bg-BG' : 'en-GB';
+  return new Intl.DateTimeFormat(locale, {
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+function rangeWeekdays() {
+  const formatter = new Intl.DateTimeFormat(rangeLocale(), {
+    weekday: 'short',
+    timeZone: 'UTC',
+  });
+  return Array.from({ length: 7 }, (_, index) => (
+    formatter.format(new Date(Date.UTC(2024, 0, 7 + index)))
+  ));
+}
+
+function renderRangeMonth(monthKey) {
+  const section = ui.el('section', {
+    class: 'date-range__month',
+    'aria-label': rangeDateLabel(monthKey),
+  });
+  const [year, month] = monthKey.split('-').map(Number);
+  const header = ui.el('div', { class: 'date-range__month-head' });
+  header.append(
+    ui.el('button', {
+      type: 'button',
+      class: 'date-range__nav',
+      'aria-label': i18n.t('Previous month'),
+      text: '‹',
+      onClick: () => {
+        rangePicker.viewMonth = addMonthsKey(rangePicker.viewMonth, -1);
+        renderRangeCalendar();
+      },
+    }),
+    ui.el('span', {
+      class: 'date-range__month-label',
+      text: `${calendarMonthLabel(year, month)} ${year}`,
+    }),
+    ui.el('button', {
+      type: 'button',
+      class: 'date-range__nav',
+      'aria-label': i18n.t('Next month'),
+      text: '›',
+      onClick: () => {
+        rangePicker.viewMonth = addMonthsKey(rangePicker.viewMonth, 1);
+        renderRangeCalendar();
+      },
+    }),
+  );
+  section.append(header);
+
+  const weekdays = ui.el('div', { class: 'date-range__weekdays', 'aria-hidden': 'true' });
+  for (const label of rangeWeekdays()) {
+    weekdays.append(ui.el('span', { text: label }));
+  }
+  section.append(weekdays);
+
+  const grid = ui.el('div', { class: 'date-range__days' });
+  const first = new Date(`${monthKey}T00:00:00Z`);
+  const offset = first.getUTCDay();
+  const cursor = new Date(first);
+  cursor.setUTCDate(1 - offset);
+  for (let index = 0; index < 42; index += 1) {
+    const key = isoDate(cursor);
+    const day = cursor.getUTCDate();
+    const inMonth = cursor.getUTCMonth() === month - 1;
+    const isStart = rangePicker.start === key;
+    const isEnd = rangePicker.end === key;
+    const inRange = Boolean(
+      rangePicker.start
+      && rangePicker.end
+      && key > rangePicker.start
+      && key < rangePicker.end
+    );
+    const classes = ['date-range__day'];
+    if (!inMonth) classes.push('date-range__day--outside');
+    if (key === todayIso()) classes.push('date-range__day--today');
+    if (isStart) classes.push('date-range__day--start');
+    if (isEnd) classes.push('date-range__day--end');
+    if (inRange) classes.push('date-range__day--range');
+    const button = ui.el('button', {
+      type: 'button',
+      class: classes.join(' '),
+      text: String(day),
+      'data-date': key,
+      'aria-label': fullDateLabel(key),
+      onClick: () => selectRangeDay(key),
+    });
+    if (isStart || isEnd) button.setAttribute('aria-pressed', 'true');
+    grid.append(button);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  section.append(grid);
+  return section;
+}
+
+function renderRangeCalendar() {
+  const host = document.getElementById('analytics-range-calendar');
+  if (!host) return;
+  ui.clear(host);
+  const firstMonth = rangePicker.viewMonth || monthKeyFromIso(todayIso());
+  const months = ui.el('div', { class: 'date-range__months' });
+  months.append(renderRangeMonth(firstMonth));
+  months.append(renderRangeMonth(addMonthsKey(firstMonth, 1)));
+  host.append(months);
+}
+
+function renderRangePicker() {
+  renderRangePresets();
+  renderRangeCalendar();
+}
+
+function selectRangeDay(day) {
+  if (!rangePicker.start || (rangePicker.start && rangePicker.end && rangePicker.start !== rangePicker.end)) {
+    rangePicker.start = day;
+    rangePicker.end = day;
+  } else if (day < rangePicker.start) {
+    rangePicker.end = rangePicker.start;
+    rangePicker.start = day;
+  } else {
+    rangePicker.end = day;
+  }
+  rangePicker.preset = null;
+  updateRangeTrigger({ start: rangePicker.start, end: rangePicker.end });
+  renderRangePicker();
+  clearRangeError();
+  document
+    .querySelectorAll('[data-date]')
+    .find((node) => node.dataset.date === day)
+    ?.focus?.();
+}
+
+function openRangePicker() {
+  const trigger = document.getElementById('analytics-range-trigger');
+  const popover = document.getElementById('analytics-range-popover');
+  if (!popover) return;
+  const applied = state.range || { ...rangePresetRange('last30'), preset: '30' };
+  rangePicker.start = applied.start;
+  rangePicker.end = applied.end;
+  rangePicker.preset = applied.preset || null;
+  rangePicker.viewMonth = monthKeyFromIso(applied.start);
+  rangePicker.open = true;
+  popover.hidden = false;
+  if (trigger) trigger.setAttribute('aria-expanded', 'true');
+  clearRangeError();
+  renderRangePicker();
+  updateRangeTrigger(applied);
+  popover.querySelector('.date-range__preset')?.focus?.();
+}
+
+function closeRangePicker({ revert = true } = {}) {
+  const trigger = document.getElementById('analytics-range-trigger');
+  const popover = document.getElementById('analytics-range-popover');
+  rangePicker.open = false;
+  if (popover) popover.hidden = true;
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  if (revert && state.range) {
+    rangePicker.start = state.range.start;
+    rangePicker.end = state.range.end;
+    rangePicker.preset = state.range.preset || null;
+    rangePicker.viewMonth = monthKeyFromIso(state.range.start);
+    updateRangeTrigger(state.range);
+  }
+  clearRangeError();
+  if (trigger) trigger.focus?.();
+}
+
+function applyRangePicker() {
+  const start = parseIsoDate(rangePicker.start);
+  const end = parseIsoDate(rangePicker.end);
   if (!start || !end) {
-    showRangeError('Choose both a start and an end date.');
+    showRangeError(i18n.t('Choose both a start and an end date.'));
     return;
   }
-  if (end < start) {
-    showRangeError('The end date must be on or after the start date.');
+  const orderedStart = start <= end ? start : end;
+  const orderedEnd = start <= end ? end : start;
+  const days = inclusiveDays(orderedStart, orderedEnd);
+  if (days > 366) {
+    showRangeError(i18n.t('The maximum reporting range is 366 days.'));
     return;
   }
-  applyRange('custom', start, end);
+  applyRange(rangePicker.preset || 'custom', orderedStart, orderedEnd);
+  rangePicker.start = orderedStart;
+  rangePicker.end = orderedEnd;
+  closeRangePicker({ revert: false });
+}
+
+function resetRangePicker() {
+  const range = rangePresetRange('last30');
+  rangePicker.start = range.start;
+  rangePicker.end = range.end;
+  rangePicker.preset = '30';
+  rangePicker.viewMonth = monthKeyFromIso(range.start);
+  applyRange('30', range.start, range.end);
+  closeRangePicker({ revert: false });
 }
 
 function wireFilter() {
-  const form = document.getElementById('analytics-filter-form');
-  const select = document.getElementById('analytics-range');
-  const reset = document.getElementById('analytics-reset');
-  if (!form || !select) return;
+  const trigger = document.getElementById('analytics-range-trigger');
+  const popover = document.getElementById('analytics-range-popover');
+  const dateRange = document.getElementById('analytics-date-range');
+  const apply = document.getElementById('analytics-range-apply');
+  const cancel = document.getElementById('analytics-range-cancel');
+  const clear = document.getElementById('analytics-range-clear');
+  if (!trigger || !popover) return;
 
-  select.addEventListener('change', () => {
-    const value = select.value;
-    setCustomVisible(value === 'custom');
-    clearRangeError();
-    if (value !== 'custom') applyPreset(value);
+  popover.hidden = true;
+  trigger.setAttribute('aria-expanded', 'false');
+  rangePicker.open = false;
+  updateRangeTrigger(state.range);
+  trigger.addEventListener('click', () => {
+    if (rangePicker.open) closeRangePicker();
+    else openRangePicker();
   });
-
-  form.addEventListener('submit', (event) => {
-    if (event && typeof event.preventDefault === 'function') event.preventDefault();
-    if (select.value === 'custom') applyCustom();
-    else applyPreset(select.value);
-  });
-
-  if (reset) {
-    reset.addEventListener('click', () => {
-      select.value = '30';
-      setCustomVisible(false);
-      clearRangeError();
-      applyPreset('30');
+  if (clear) {
+    clear.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      resetRangePicker();
     });
   }
-
-  setCustomVisible(select.value === 'custom');
+  if (apply) apply.addEventListener('click', applyRangePicker);
+  if (cancel) cancel.addEventListener('click', () => closeRangePicker());
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && rangePicker.open) closeRangePicker();
+  });
+  document.addEventListener('click', (event) => {
+    if (!rangePicker.open) return;
+    if (dateRange && typeof dateRange.contains === 'function' && dateRange.contains(event.target)) {
+      return;
+    }
+    closeRangePicker();
+  });
+  const form = document.getElementById('analytics-filter-form');
+  if (form) {
+    form.addEventListener('submit', (event) => {
+      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      if (rangePicker.open) applyRangePicker();
+    });
+  }
 }
 
 function loadSummary() {
@@ -1255,7 +1560,6 @@ ui.onReady(async () => {
 
     const initial = { ...rangeForPreset('30'), preset: '30' };
     state.range = { ...initial, days: inclusiveDays(initial.start, initial.end) };
-    setRangeInputs(initial.start, initial.end);
     wireFilter();
     updatePeriodText(state.range);
     loadSummary();

@@ -37,6 +37,7 @@ class EndpointCase:
     needs_encounter: bool = False
     needs_target_user: bool = False
     needs_conversation: bool = False
+    needs_thread: bool = False
     needs_diagnosis: bool = False
     target_roles: tuple[str, ...] = ()
     role_path: str = "doctor"
@@ -278,6 +279,25 @@ MATRIX: tuple[EndpointCase, ...] = (
         400,
         body_kind="voice_upload",
     ),
+    EndpointCase(
+        "POST",
+        "/api/v1/voice/transcriptions/jobs",
+        "appointment:write",
+        400,
+        body_kind="voice_upload",
+    ),
+    EndpointCase(
+        "GET",
+        "/api/v1/voice/transcriptions/jobs/{job_id}",
+        "appointment:write",
+        404,
+    ),
+    EndpointCase(
+        "DELETE",
+        "/api/v1/voice/transcriptions/jobs/{job_id}",
+        "appointment:write",
+        404,
+    ),
     # Wave U (admin analytics): one bounded read-only overview, Admin only.
     EndpointCase("GET", "/api/v1/analytics/summary", "analytics:read", 200),
     EndpointCase(
@@ -301,6 +321,45 @@ MATRIX: tuple[EndpointCase, ...] = (
         404,
         needs_conversation=True,
     ),
+    # Private multi-turn threads (additive, wave AI workspace).
+    EndpointCase("GET", "/api/v1/ai/threads", "patient:read", 200),
+    EndpointCase(
+        "POST",
+        "/api/v1/ai/threads",
+        "patient:read",
+        201,
+        body_kind="thread_create",
+    ),
+    EndpointCase(
+        "GET",
+        "/api/v1/ai/threads/{thread_id}",
+        "patient:read",
+        404,
+        needs_thread=True,
+    ),
+    EndpointCase(
+        "GET",
+        "/api/v1/ai/threads/{thread_id}/messages",
+        "patient:read",
+        404,
+        needs_thread=True,
+    ),
+    EndpointCase(
+        "PATCH",
+        "/api/v1/ai/threads/{thread_id}",
+        "patient:read",
+        404,
+        body_kind="thread_update",
+        needs_thread=True,
+    ),
+    EndpointCase(
+        "DELETE",
+        "/api/v1/ai/threads/{thread_id}",
+        "patient:read",
+        404,
+        needs_thread=True,
+    ),
+    EndpointCase("DELETE", "/api/v1/ai/threads", "patient:read", 204),
 )
 
 
@@ -322,10 +381,14 @@ async def _build_request(
         path = path.format(user_id=target.id, role=case.role_path)
     if case.needs_conversation:
         path = path.format(conversation_id=uuid.uuid4())
+    if case.needs_thread:
+        path = path.format(thread_id=uuid.uuid4())
     if "{appointment_id}" in path:
         path = path.format(appointment_id=uuid.uuid4())
     if "{message_id}" in path:
         path = path.format(message_id=uuid.uuid4())
+    if "{job_id}" in path:
+        path = path.format(job_id=uuid.uuid4())
 
     now = datetime.now(timezone.utc)
     params: dict[str, str] | None = None
@@ -369,6 +432,10 @@ async def _build_request(
             "patient_id": str(clinical_data.patient_id),
             "question": "What are the latest lab results for this synthetic patient?",
         }
+    elif case.body_kind == "thread_create":
+        body = {"title": "Matrix thread"}
+    elif case.body_kind == "thread_update":
+        body = {"pinned": True}
     elif case.body_kind == "message_send":
         target = await make_user(roles=("doctor",))
         body = {

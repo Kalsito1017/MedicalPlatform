@@ -137,6 +137,46 @@ def test_public_origin_trailing_slash_is_normalized(monkeypatch) -> None:
     assert settings.public_origin == "https://app.example.com"
 
 
+def test_whisper_timeout_accepts_large_model_values(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+    monkeypatch.setenv("WHISPER_TIMEOUT_SECONDS", "300")
+
+    settings = load_settings(env_file=None)
+    assert settings.whisper_timeout_seconds == 300
+
+
+def test_whisper_timeout_rejects_values_above_the_cap(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+    monkeypatch.setenv("WHISPER_TIMEOUT_SECONDS", "601")
+
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_settings(env_file=None)
+    assert "WHISPER_TIMEOUT_SECONDS" in str(excinfo.value)
+
+
+def test_whisper_model_and_name_must_match(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+    monkeypatch.setenv("WHISPER_MODEL", "large-v3-turbo-q5_0")
+
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_settings(env_file=None)
+    assert "WHISPER_MODEL_NAME" in str(excinfo.value)
+
+
+def test_matching_whisper_model_and_name_are_accepted(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+    monkeypatch.setenv("WHISPER_MODEL", "large-v3-turbo-q5_0")
+    monkeypatch.setenv("WHISPER_MODEL_NAME", "large-v3-turbo-q5_0")
+
+    settings = load_settings(env_file=None)
+    assert settings.whisper_model == "large-v3-turbo-q5_0"
+    assert settings.whisper_model_name == "large-v3-turbo-q5_0"
+
+
 def test_docs_enabled_follows_environment(monkeypatch) -> None:
     monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
@@ -148,3 +188,60 @@ def test_docs_enabled_follows_environment(monkeypatch) -> None:
     monkeypatch.setenv("APP_ENV", "development")
     development = load_settings(env_file=None)
     assert development.docs_enabled is True
+
+
+def test_default_speech_model_is_measured_q8_candidate(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+
+    settings = load_settings(env_file=None)
+    assert settings.whisper_model_name == "large-v3-turbo-q8_0"
+
+
+def test_voice_preprocessing_vad_and_prompt_defaults(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+    settings = load_settings(env_file=None)
+    assert settings.voice_preprocessing == "none"
+    assert settings.voice_highpass_hz == 80
+    assert settings.voice_vad_enabled is True
+    assert settings.voice_vad_threshold == 0.35
+    assert settings.voice_vad_min_speech_ms == 250
+    assert settings.voice_vad_min_silence_ms == 500
+    assert settings.voice_vad_speech_pad_ms == 300
+    assert settings.voice_prompt_enabled is True
+    assert settings.voice_prompt_min_duration_seconds == 8.0
+    assert "Clinical conversation" in settings.voice_prompt_en
+    assert "Медицински разговор" in settings.voice_prompt_bg
+
+    monkeypatch.setenv("VOICE_HIGHPASS_HZ", "10")
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_settings(env_file=None)
+    assert "VOICE_HIGHPASS_HZ" in str(excinfo.value)
+
+    monkeypatch.setenv("VOICE_HIGHPASS_HZ", "80")
+    monkeypatch.setenv("VOICE_VAD_THRESHOLD", "1.5")
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_settings(env_file=None)
+    assert "VOICE_VAD_THRESHOLD" in str(excinfo.value)
+
+
+def test_voice_concurrency_and_job_ttl_bounds(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+    monkeypatch.setenv("VOICE_MAX_CONCURRENT_INFERENCES", "2")
+    monkeypatch.setenv("VOICE_JOB_TTL_SECONDS", "60")
+    settings = load_settings(env_file=None)
+    assert settings.voice_max_concurrent_inferences == 2
+    assert settings.voice_job_ttl_seconds == 60
+
+    monkeypatch.setenv("VOICE_MAX_CONCURRENT_INFERENCES", "0")
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_settings(env_file=None)
+    assert "VOICE_MAX_CONCURRENT_INFERENCES" in str(excinfo.value)
+
+    monkeypatch.setenv("VOICE_MAX_CONCURRENT_INFERENCES", "1")
+    monkeypatch.setenv("VOICE_JOB_TTL_SECONDS", "59")
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_settings(env_file=None)
+    assert "VOICE_JOB_TTL_SECONDS" in str(excinfo.value)

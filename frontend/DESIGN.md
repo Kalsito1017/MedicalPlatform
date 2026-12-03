@@ -176,22 +176,70 @@ headings 700 weight, tight leading.
   interface is unaffected. Any section load failure blocks printing and offers
   a retry.
 - **AI Assistant page** (`ai.html`, nav item "AI Assistant" with the sparkles
-  icon, shown only with `patient:read`) — a two-pane general-lookup workspace:
-  - left conversation rail: **New conversation**, client-side search over the
-    loaded bounded history page, selectable saved exchanges, and **Clear
-    history** (confirm dialog). Selecting an entry renders its saved question,
-    answer, tools and citations in the main pane; it does not create threads or
-    merge independent exchanges. New conversation resets the main pane without
-    deleting history.
-  - right chat pane: gradient assistant header with a static **General lookup**
-    context label, chat transcript (`#ai-response-region`), suggested-question
-    chips that fill the composer, and an "Ask about a patient" link to the real
-    patient list (`patients.html` → `patient.html?id=…`; a detail page needs a
-    concrete record id, so the list is the honest entry).
-  - desktop keeps both panes; narrow screens expose the rail as an off-canvas
-    drawer with a Conversations toggle, close button and backdrop.
-  Composer: send + cancel + 2000-char counter. All patient-panel states kept:
-  loading, cancel, 503 unavailable, 429 countdown, `describeApiError` errors
+  icon, shown only with `patient:read`) — a full-height ChatGPT-inspired
+  workspace with **one** unified sidebar (MediCore navigation + AI controls),
+  replacing the global topbar and the old duplicate conversation rail:
+  - sidebar: brand, **New chat**, **Search & commands**, server-backed thread
+    search, the real permission-filtered `#site-nav`, **Pinned** and **Recent**
+    thread sections, **Load more** pagination, per-thread pin/unpin and delete,
+    **Clear history**, account chip, language/theme controls and legal links.
+    Threads are real owner-scoped server conversations; titles come from the
+    first question, timestamps are relative, and the selected thread is marked
+    `aria-current` and visually active. Empty, loading, error+retry, and
+    no-search-results states are explicit.
+  - desktop: fixed sidebar with a collapse control (icons remain); tablet:
+    compact collapsible sidebar; phone: off-canvas drawer with Conversations
+    toggle, backdrop, Escape close, focus restoration, `inert` when closed and
+    body scroll lock.
+  - main pane: fixed page header (**General lookup** context, New chat),
+    scrollable transcript (`#ai-response-region`), and bottom-anchored composer.
+    User messages are right-aligned bubbles; assistant answers are full-width
+    readable Markdown with heading hierarchy, lists, tables in keyboard-focusable
+    scroll regions, source chips, record-citation links, and a **Copy** action
+    with success/failure feedback. Pending answers show the heart loader and
+    **Stop**; 503, 429 and generic errors stay inline. Suggested questions fill
+    the composer and are never auto-sent.
+  - thread switching aborts/cancels in-flight generation and voice work; each
+    thread is loaded from `GET /ai/threads/{id}/messages`, so refresh preserves
+    the conversation. New chat creates the thread on the first send. The patient
+    AI tab remains on the legacy exchange history and is not mixed into general
+    threads.
+  Composer: microphone (for `appointment:write`) and send/stop. The microphone
+  keeps the compact gradient orb in the action row; in
+  voice mode the same composer surface replaces the textarea/actions with a
+  deep-navy recording stage: large timer, 32-bar real-RMS waveform, separate
+  Cancel and large Stop controls, then a scanning **Transcribing voice
+  message…** state. The AI composer always uses whisper auto-detection and has
+  no spoken-language picker; the appointment scheduler keeps its separate
+  manual selector. The speech image carries the pinned Silero v6.2.0 VAD model;
+  request-controlled VAD prevents silence-only hallucinations and trims long
+  pauses. Explicit EN/BG recordings of at least 8 s from the scheduler or API
+  receive a short language-specific medical prompt; Auto sends none. Denoising
+  is opt-in and disabled by default. Transcription uses the authenticated
+  short-lived job workflow
+  (`POST /voice/transcriptions/jobs` + owner-only polling), so a long
+  auto-language recording does not hold one HTTP request open past a proxy
+  deadline. The processing state shows an elapsed timer (no
+  fabricated percentages); Cancel aborts polling and sends a best-effort job
+  DELETE. Browser `performance.mark`/`measure` entries record recording,
+  upload, wait, and stop-to-preview timings without logging transcript content.
+  A successful transcript opens a host-owned read-only preview (Voice message
+  ready / duration / detected language / Edit text / Cancel / Send voice
+  message) inside that same composer. **Edit text** unlocks the textarea and
+  **Save changes** returns to preview. Nothing is inserted into the ordinary
+  draft or submitted until the doctor presses **Send voice message**; the
+  resulting chat bubble carries a microphone **Voice message** label, the
+  duration and the transcript. Transcripts keep their recognized language and
+  are marked `data-no-i18n`, so English speech stays English under the
+  Bulgarian interface. Voice-origin labels are current-page presentation
+  metadata because the conversation API has no source field.
+  The voice UI lives in the reusable `assets/js/voice-input.js` /
+  `assets/css/voice-input.css` component (button host + surface host). The
+  component collapses its surface host while idle/preview so it cannot shrink
+  the typed composer or preview; AI preview editing and submission stay in
+  `ai-assistant.js`.
+  All patient-panel states kept:
+  loading, inline stop, 503 unavailable, 429 countdown, `describeApiError` errors
   incl. the network/offline banner. It posts `{ question }` (general lookup
   mode — no `patient_id`); the AI Patient tab keeps posting
   `{ patient_id, question }` unchanged.
@@ -236,7 +284,7 @@ Real surfaces only (project rule: every control must work, no invented data):
 | Patient header (MRN copy, meta) | patient header card | see "omitted" for right-side meta fields |
 | Tabs Summary/Labs/Prescriptions/Encounters | real tabbed panels backed by the real sections of the summary/labs/prescriptions data; the AI Patient tab is the fifth tab | |
 | Labs table (value, unit, ref range, status, collected) | labs table; reference range from `ref_low`/`ref_high`, status badge from the API `status` field; per-test Graphify summary cards above it | status text is the raw API value, never invented "Normal/High" labels; chart flags come from the API `flag` field |
-| AI Assistant rail | AI Patient tab over the existing `patient.js` AI flow | all current states kept: loading, cancel, 503 unavailable, 429 rate limit, errors, citations, permission gating; the panel is scoped to the patient in the URL |
+| AI Assistant rail | AI Patient tab over the existing `patient.js` AI flow | all current states kept: loading, inline stop, 503 unavailable, 429 rate limit, errors, citations, permission gating; the panel is scoped to the patient in the URL |
 | Sidebar "AI Assistant" nav item (`doctorpanel1.png`) | `ai.html` + `assets/js/ai-assistant.js`, nav item derived from `patient:read` | the mockup's "AI Insights" tab and quick-action tile are the same surface; only this one nav item is real |
 | Staff management table + role pills + confirmation modal + pagination | admin staff table (avatar + name/email stack, role pills, Active/Inactive, actions), `ui.confirmDialog` with detail rows, page circles | |
 | TechAdmin audit log (mockup label; `tech_admin` was removed as a role) | admin "Audit events" table (when/actor/action/resource/outcome/request id) with coloured outcome badges | |
@@ -406,9 +454,9 @@ with swipe-to-dismiss (see "Swipe-to-dismiss sheets" below).
 
 ### 4. Shortcut hints (kbd chips)
 `.kbd` chips render **real** keybindings only: the ⌘K chip in the topbar
-"Search & commands" trigger (every app-shell page), the ⌘K/Ctrl+K note in the
-Patients search hint, and the composer hints (`Enter` / `Shift+Enter`) on the
-AI page and the AI Patient tab. The command-menu footer shows the compact
+"Search & commands" trigger (every app-shell page) and the ⌘K/Ctrl+K note in
+the Patients search hint. The AI composer no longer renders inline hint text.
+The command-menu footer shows the compact
 "↑↓ navigate · ↵ open · esc close" hint; the "Keyboard shortcuts" command
 lists every keybinding in the app (nothing invented).
 
@@ -471,7 +519,7 @@ unused anywhere (and `tests/smoke.mjs` fails if any page claims it).
 ### 16. Tabular numbers
 `.tabular-nums` utility + `font-variant-numeric: tabular-nums` applied to
 `.table` (labs, prescriptions, staff, audit), `.pagination__summary`
-("Showing X–Y of Z"), `.char-counter`, and `.state-panel__meta` (request IDs).
+("Showing X–Y of Z"), and `.state-panel__meta` (request IDs).
 The app has no stat-card surface (no metrics endpoint), so there are no
 stat-like numbers beyond these.
 
@@ -1070,10 +1118,11 @@ With JavaScript, the stored/system choice wins and updates live.
 ## 15. Analytics dashboard (2026-11-09)
 
 - The admin-only analytics page now has a shared **Reporting period** card:
-  Last 7 / 30 / 90 days, This year, and Custom range. Presets apply on change;
-  Custom applies on **Apply**; **Reset** returns to the 30-day default. The
-  selected period and generated-at timestamp stay visible. Invalid or
-  reversed custom dates are explained inline and never fetch.
+  a two-month range picker with Today, Yesterday, Last 7 Days, Last 30 Days,
+  This Month, and Last Month presets plus custom start/end selection.
+  **Apply** commits, **Cancel** reverts, and the clear control restores the
+  30-day default. The selected period and generated-at timestamp stay visible.
+  Invalid or over-366-day ranges are explained inline and never fetch.
 - One `GET /api/v1/analytics/summary` request per filter change feeds every
   section. The request carries explicit inclusive UTC `start`/`end` dates so
   the browser and server agree on the window. Clinical/audit daily series are

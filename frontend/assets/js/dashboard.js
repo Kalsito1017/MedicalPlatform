@@ -14,40 +14,6 @@ import * as ui from './ui.js';
 
 const RECENT_PATIENTS = 8;
 
-function renderRoleBadges(user) {
-  const roles = Array.isArray(user.roles) ? user.roles : [];
-  if (roles.length === 0) {
-    return ui.el('p', { class: 'text-muted', text: 'No role assigned' });
-  }
-  return ui.el('div', { class: 'badge-list' }, roles.map(ui.roleBadge));
-}
-
-function renderProfileCard(user) {
-  const roles = Array.isArray(user.roles) ? user.roles : [];
-
-  return ui.el('section', { class: 'card', 'aria-labelledby': 'profile-heading' },
-    ui.el('div', { class: 'profile-card__head' },
-      ui.avatarForUser(user, { size: 'lg' }),
-      ui.el('div', {},
-        ui.el('h2', { class: 'card__title', id: 'profile-heading', text: 'Your session' }),
-        ui.el('p', { class: 'text-muted', text: user.display_name || 'Not recorded' }),
-      ),
-    ),
-    ui.el('dl', { class: 'detail-grid' },
-      ui.el('dt', { text: 'Name' }),
-      ui.el('dd', { text: user.display_name || 'Not recorded' }),
-      ui.el('dt', { text: 'Email' }),
-      ui.el('dd', { text: user.email || 'Not recorded' }),
-      ui.el('dt', { text: 'Role' }),
-      ui.el('dd', {
-        text: roles.length > 0 ? roles.map(ui.roleLabel).join(', ') : 'No role assigned',
-      }),
-      ui.el('dt', { text: 'Account status' }),
-      ui.el('dd', { text: user.is_active === false ? 'Deactivated' : 'Active' }),
-    ),
-  );
-}
-
 // Quick actions are real destinations only: each one leads to a working
 // section of this deployment. Controls for features that do not exist (for
 // example ordering labs or scheduling visits) are deliberately absent.
@@ -154,11 +120,9 @@ function render(user) {
 
   const body = ui.clear(document.getElementById('page-body'));
   body.append(
-    renderRoleBadges(user),
     ui.el('div', { class: 'stack-lg' },
       renderQuickLinks(user),
       renderRecentPatients(user),
-      renderProfileCard(user),
     ),
   );
   ui.markBlurReady(body);

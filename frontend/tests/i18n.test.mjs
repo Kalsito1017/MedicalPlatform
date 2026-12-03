@@ -96,6 +96,7 @@ const CORE_TERMS = {
   'Previous month': 'Предишен месец',
   'Next year': 'Следваща година',
   'Previous year': 'Предишна година',
+  'Consulting the assistant…': 'Асистентът обмисля…',
   'Review every field. Nothing is created until you press “Create appointment”.': 'Прегледайте всяко поле. Нищо не се създава, докато не натиснете „Създай преглед“.',
 };
 
@@ -156,6 +157,30 @@ await check('EN/BG switching translates text and restores English', async () => 
   equal(textOf(host), 'Табло', 'Bulgarian translation');
   i18n.setLanguage('en');
   equal(textOf(host), 'Dashboard', 'English restoration');
+});
+
+await check('data-no-i18n protects transcripts and user-authored text', async () => {
+  installDom();
+  const i18n = await import('../assets/js/i18n.js');
+  const host = document.createElement('div');
+  host.setAttribute('data-no-i18n', '');
+  const transcript = document.createElement('p');
+  transcript.setAttribute('title', 'Which patients are on metformin?');
+  transcript.textContent = 'Which patients are on metformin?';
+  host.append(transcript);
+  document.body.append(host);
+  i18n.setLanguage('bg');
+  equal(textOf(transcript), 'Which patients are on metformin?', 'protected transcript text');
+  equal(
+    transcript.getAttribute('title'),
+    'Which patients are on metformin?',
+    'protected transcript attribute',
+  );
+  const control = document.createElement('p');
+  control.textContent = 'Which patients are on metformin?';
+  document.body.append(control);
+  i18n.applyLanguage();
+  equal(textOf(control), 'Кои пациенти приемат метформин?', 'UI text still translates');
 });
 
 await check('dynamic counts, durations and status transitions are localized', async () => {
@@ -386,6 +411,30 @@ await check('legal page shows Back to dashboard when a session exists', async ()
   equal(footerLink.getAttribute('href'), 'dashboard.html', 'footer link target');
   equal(textOf(headerLink), 'Back to dashboard', 'header link label');
   equal(textOf(footerLink), 'Back to dashboard', 'footer link label');
+});
+
+await check('rapid EN/BG switches settle on the final language after 2 s', async () => {
+  installDom();
+  const i18n = await import('../assets/js/i18n.js');
+  i18n.setLanguage('en');
+  const host = document.createElement('div');
+  host.append(document.createTextNode('Dashboard'));
+  document.body.append(host);
+  let settled = 0;
+  document.addEventListener('medicore:languagechange-settled', () => { settled += 1; });
+
+  i18n.setLanguage('bg');
+  i18n.setLanguage('en');
+  i18n.setLanguage('bg');
+  await settle(30);
+  equal(textOf(host), 'Табло', 'final language applies immediately');
+
+  await settle(2100);
+  assert(settled >= 1, 'debounced language settle event missing');
+  equal(textOf(host), 'Табло', 'final language remains applied after settle');
+  i18n.setLanguage('en');
+  await settle(20);
+  equal(textOf(host), 'Dashboard', 'English restores after settle');
 });
 
 for (const result of results) {

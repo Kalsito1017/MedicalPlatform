@@ -170,10 +170,22 @@ the LLM loop, not a replacement for the trusted authorization boundary:
 - Output containing secret/DSN/token/private-key patterns, external URLs, raw
   HTML/script/event-handler payloads, internal prompt/config text, or citation
   IDs absent from authorized tool results is blocked.
+- Prior turns replayed from an owned thread are bounded (last 8 messages /
+  6,000 characters) and marked untrusted conversation history in the system
+  prompt. They never gain tool permissions; every tool call re-authorizes
+  against the current session.
 
 Blocked requests receive a generic `403 forbidden`; no question, answer, prompt,
 or clinical payload is logged or audited. These checks are lexical and bounded —
 they are defence in depth, not proof that arbitrary model output is safe.
+
+AI thread history (`admin.ai_thread` + `admin.ai_message`) is owner-scoped by the
+verified session user; list, read, pin, delete and clear queries filter on that
+`user_id`, and patient-scoped threads additionally re-check patient access on
+every request. A foreign thread id returns `404` (concealment). Thread deletion
+cascades its messages; clearing all threads also clears the caller's legacy
+exchange history so the two stores cannot diverge. Neither store is in browser
+storage, and neither appears in audit or operational metadata.
 
 ### HTTP security headers
 
@@ -233,20 +245,31 @@ timestamp; they never contain clinical notes.
 
 **Voice transcription and the private speech service.** The microphone is used
 only after an explicit user action; `MediaRecorder` is feature-detected, tracks
-are stopped immediately on stop, and audio stays in browser memory. The upload
-route is the only request allowed above the global 1 MiB body limit; its
-allowance is an exact `(POST, /api/v1/voice/transcriptions)` match clamped to a
+are stopped immediately on stop, and audio stays in browser memory. The two
+voice upload routes (`POST /voice/transcriptions` and
+`POST /voice/transcriptions/jobs`) are the only requests allowed above the
+global 1 MiB body limit; their allowances are exact route matches clamped to a
 hard 8 MiB ceiling (default 4 MiB) in `BodySizeLimitMiddleware`, so no other
-route inherits it. The server streams the upload to a `0700` temporary
+route inherits them. The server streams the upload to a `0700` temporary
 directory, writes the source `0600`, validates the client media type, probes
 duration with FFprobe, rejects >`VOICE_MAX_DURATION_SECONDS` (default 60), and
 converts with FFmpeg to 16 kHz mono PCM WAV using argument lists (never a
 shell) and timeouts. The converted PCM size is bounded and re-read with Python's
-`wave` module. The temporary directory is removed in `finally`. Audio and
-transcripts are **never** logged, audited, stored in the database, or written to
-web storage. The private whisper.cpp service is reachable only on the compose
-network in the local stack and is called with an optional bearer token or a
-Cloud Run ID token (`WHISPER_AUTH_MODE`); failure is a controlled `503`/`429`.
+`wave` module. The temporary directory is removed in `finally`.
+
+The async job route uses a random, unguessable job id, checks ownership on every
+status/cancel request, and conceals foreign/unknown/expired jobs as `404`. Job
+audio is deleted as soon as the worker finishes; the transcript is held only in
+process memory for `VOICE_JOB_TTL_SECONDS` (default 600), then dropped. A
+process-wide semaphore bounds inference concurrency; excess synchronous
+requests and job submissions get a controlled `429` instead of oversubscribing
+CPU/RAM. This in-memory store is valid for the current single app replica; a
+multi-replica deployment needs a shared job store/queue and shared capacity
+guard. Audio and transcripts are **never** logged, audited, stored in the
+database, or written to web storage. The private whisper.cpp service is reachable
+only on the compose network in the local stack and is called with an optional
+bearer token or a Cloud Run ID token (`WHISPER_AUTH_MODE`); failure is a
+controlled `503`/`429`.
 The AI proposal endpoint calls the model with `tools=[]`, resolves patients
 through the existing read-only MCP tool, and never receives or returns authority
 to write; final creation is a separate explicit doctor-confirmed request that
@@ -441,10 +464,11 @@ Public availability is not the same as being compliant or safe for clinical use.
   frontend (local/Docker); the production Pages-hosted frontend needs the same
   headers configured at the edge (see §3 "HTTP security headers").
 - Audit is read-only via API; it is not tamper-evident (no append-only store or hashing).
-- Speech recognition is CPU-only whisper.cpp Base multilingual. Transcription
-  accuracy, latency, and memory use have **not** been benchmarked across accents,
-  Bulgarian/English clinical vocabulary, or the target host; treat transcripts
-  as editable drafts. No GPU path, no Vosk fallback, and no cloud speech API.
+- Speech recognition is CPU-only whisper.cpp Large-v3-Turbo Q8_0 multilingual by
+  default. A synthetic BG/EN benchmark selected it on the development host; real
+  accents and clinical vocabulary still need validation, so treat transcripts
+  as editable drafts. Full Large-v3 remains selectable but is slower/heavier. No
+  GPU path, Vosk fallback, or cloud speech API.
 - The browser microphone/`MediaRecorder` path is feature-detected and has a
   manual text fallback, but real-browser permission prompts and codec behaviour
   are not verified by the automated suite (it has no browser).

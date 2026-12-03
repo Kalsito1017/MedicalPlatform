@@ -1379,17 +1379,12 @@ function setAiStatus(message) {
 
 function syncQuestionCounter() {
   const input = document.getElementById('ai-question');
-  const counter = document.getElementById('ai-char-count');
   const submit = document.getElementById('ai-submit');
   const errorNode = document.getElementById('ai-question-error');
-  if (!input || !counter || !submit) return;
+  if (!input || !submit) return;
 
   const length = input.value.length;
   const over = length > QUESTION_MAX;
-  counter.textContent = over
-    ? `${length} / ${QUESTION_MAX} characters — over the limit`
-    : `${length} / ${QUESTION_MAX} characters`;
-  counter.classList.toggle('char-counter--over', over);
   if (over) {
     input.setAttribute('aria-invalid', 'true');
     if (errorNode) {
@@ -1409,7 +1404,7 @@ function syncQuestionCounter() {
 function initAiPanel(user) {
   const form = document.getElementById('ai-question-form');
   const input = document.getElementById('ai-question');
-  const cancel = document.getElementById('ai-cancel');
+  const cancel = document.getElementById('ai-stop');
   if (!form || !input || !cancel) return;
 
   // The panel is only interactive for accounts that may view patient data;
@@ -1463,7 +1458,7 @@ function onComposerKeydown(event) {
 function fillComposer(question) {
   const input = document.getElementById('ai-question');
   if (!input) return;
-  input.value = question;
+  input.value = i18n.t(question);
   syncQuestionCounter();
   if (typeof input.focus === 'function') input.focus();
 }
@@ -1682,7 +1677,7 @@ async function askAssistant() {
   const input = document.getElementById('ai-question');
   const region = document.getElementById('ai-response-region');
   const submit = document.getElementById('ai-submit');
-  const cancel = document.getElementById('ai-cancel');
+  const cancel = document.getElementById('ai-stop');
   const question = input ? input.value.trim() : '';
 
   if (!question || question.length > QUESTION_MAX) {
@@ -1694,9 +1689,12 @@ async function askAssistant() {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   aiRequest.controller = controller;
 
-  // Compose is disabled while a request is in flight (Cancel stays available);
-  // the finally block restores it.
-  if (submit) submit.disabled = true;
+  // Compose is disabled while a request is in flight; the send button is
+  // replaced by the inline stop control. The finally block restores both.
+  if (submit) {
+    submit.disabled = true;
+    submit.hidden = true;
+  }
   if (input) input.disabled = true;
   if (cancel) cancel.hidden = false;
   setAiStatus('Consulting the assistant\u2026');
@@ -1740,21 +1738,24 @@ async function askAssistant() {
       if (region) {
         ui.clear(region);
         region.append(
-          ui.el('p', { class: 'text-muted', text: 'Request cancelled. Ask again whenever you are ready.' }),
+          ui.el('p', { class: 'text-muted', text: 'Request stopped. The assistant may still finish saving this answer.' }),
         );
       }
-      setAiStatus('Request cancelled.');
+      setAiStatus('Request stopped.');
     } else {
       renderAiError(error);
     }
   } finally {
-    aiRequest.controller = null;
-    if (region) {
-      region.removeAttribute('aria-busy');
-      ui.markBlurReady(region);
+    if (aiRequest.controller === controller) {
+      aiRequest.controller = null;
+      if (region) {
+        region.removeAttribute('aria-busy');
+        ui.markBlurReady(region);
+      }
+      if (cancel) cancel.hidden = true;
+      if (submit) submit.hidden = false;
+      if (input) input.disabled = false;
+      syncQuestionCounter();
     }
-    if (cancel) cancel.hidden = true;
-    if (input) input.disabled = false;
-    syncQuestionCounter();
   }
 }
