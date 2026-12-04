@@ -113,6 +113,30 @@ async def test_revoke_all_sessions_revokes_every_session(db_engine, make_user) -
 
 
 @pytest.mark.postgres
+async def test_startup_invalidation_revokes_every_active_session(db_engine, make_user) -> None:
+    first = await make_user(roles=("doctor",))
+    second = await make_user(roles=("nurse",))
+    async with AsyncSession(db_engine, expire_on_commit=False) as db:
+        first_token, _ = await sessions_service.create_session(db, user_id=first.id)
+        second_token, _ = await sessions_service.create_session(db, user_id=second.id)
+        await db.commit()
+
+    from app.main import _invalidate_sessions_on_startup
+
+    revoked = await _invalidate_sessions_on_startup()
+    assert revoked >= 2
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as db:
+        assert await sessions_service.load_session(db, first_token) is None
+        assert await sessions_service.load_session(db, second_token) is None
+
+        # A session created after startup belongs to the new app lifetime.
+        fresh_token, _ = await sessions_service.create_session(db, user_id=first.id)
+        await db.commit()
+        assert await sessions_service.load_session(db, fresh_token) is not None
+
+
+@pytest.mark.postgres
 async def test_load_session_rejects_inactive_or_deleted_user(db_engine, make_user) -> None:
     inactive = await make_user(roles=("doctor",), is_active=False)
     async with AsyncSession(db_engine, expire_on_commit=False) as db:

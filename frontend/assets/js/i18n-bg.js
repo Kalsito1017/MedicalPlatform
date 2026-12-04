@@ -1470,6 +1470,7 @@ export const BG = {
   "Your questions about this patient": "Вашите въпроси за този пациент",
   "Your rights": "Вашите права",
   "Your session has expired or you are signed out. Please sign in again.": "Сесията ви е изтекла или сте излезли от профила си. Моля, влезте отново.",
+  "Your session ended or the application restarted. Please sign in again.": "Сесията ви приключи или приложението беше рестартирано. Моля, влезте отново.",
   "[BUSINESS ADDRESS — TO BE CONFIRMED]": "[АДРЕС НА БИЗНЕСА — ЗА ПОТВЪРЖДЕНИЕ]",
   "[CHILDREN / VULNERABLE-PERSON REVIEW — TO BE CONFIRMED]": "[ПРЕГЛЕД ЗА ДЕЦА / УЯЗВИМИ ЛИЦА — ЗА ПОТВЪРЖДЕНИЕ]",
   "[COOKIE REVIEW AND CONSENT MECHANISM — TO BE CONFIRMED]": "[МЕХАНИЗЪМ ЗА ПРЕГЛЕД И СЪГЛАСИЕ ЗА БИСКВИТКИ — ЗА ПОТВЪРЖДАНЕ]",

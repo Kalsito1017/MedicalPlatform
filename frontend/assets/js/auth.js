@@ -86,14 +86,16 @@ export async function login(email, password) {
 
 /** POST /api/v1/auth/logout. A 401 means the session is already gone. */
 export async function logout() {
+  let alreadyExpired = false;
   try {
     await api.post('/auth/logout', {});
   } catch (error) {
     if (!(error instanceof api.ApiError && error.status === 401)) throw error;
+    alreadyExpired = true;
   }
   // Per-tab response cache must never survive a user switch (or a sign-out).
   cache.clearCache();
-  window.location.assign('index.html');
+  window.location.assign(alreadyExpired ? 'index.html?expired=1' : 'index.html');
 }
 
 /**
@@ -106,7 +108,7 @@ export async function initAuthChrome({ active } = {}) {
   const user = await currentSession();
 
   if (!user) {
-    window.location.replace('index.html');
+    api.redirectToSignIn();
     return null;
   }
 

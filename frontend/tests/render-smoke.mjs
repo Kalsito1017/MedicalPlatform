@@ -4770,7 +4770,44 @@ await check('anonymous access to an authenticated page redirects to sign-in', as
   globalThis.location.redirectedTo = null;
   await freshPage('dashboard.js');
   await settle();
-  assertEqualLocal(globalThis.location.redirectedTo, 'index.html', 'no redirect on anonymous');
+  assertEqualLocal(globalThis.location.redirectedTo, 'index.html?expired=1', 'no redirect on anonymous');
+});
+
+await check('a mid-session 401 redirects to the expired sign-in route', async () => {
+  bootDom(['page-body']);
+  globalThis.location.pathname = '/dashboard.html';
+  globalThis.location.redirectedTo = null;
+  globalThis.fetch = async () => json(401, { error: { code: 'unauthenticated', message: '' } });
+  const api = await import(`${JS}api.js?session=${scenarioId + 1}`);
+  let caught = null;
+  try {
+    await api.get('/patients');
+  } catch (error) {
+    caught = error;
+  }
+  assert(caught && caught.status === 401, 'the original 401 must still reject the request');
+  assertEqualLocal(globalThis.location.redirectedTo, 'index.html?expired=1',
+    'a mid-session 401 must leave the stale clinical page');
+});
+
+await check('the sign-in page explains an ended or restarted session', async () => {
+  globalThis.fetch = async (url) => (
+    url.endsWith('/auth/me')
+      ? json(401, { error: { code: 'unauthenticated', message: '' } })
+      : json(401, { error: { code: 'unauthenticated', message: 'no' } })
+  );
+  const document = bootDom([
+    'global-status', 'login-form', 'email', 'password', 'login-submit',
+    'login-status', 'email-error', 'password-error', 'login-card', 'signed-in-card',
+  ]);
+  globalThis.location.search = '?expired=1';
+  await freshPage('login.js');
+  await settle();
+  assertContains(
+    textOf(document.getElementById('login-status')),
+    'Your session ended or the application restarted. Please sign in again.',
+    'expired-session notice missing',
+  );
 });
 
 /* ============================================ wave UI patterns (render) ==== */

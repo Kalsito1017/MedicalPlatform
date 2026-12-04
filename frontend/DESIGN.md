@@ -339,6 +339,12 @@ headings 700 weight, tight leading.
   patient (unambiguous attribution), otherwise they stay plain — never invented.
   Questions/answers are persisted in the per-user server-side conversation
   history and rendered in the page DOM; never in web storage or logs.
+- **Session ending** — logout, expiry, account deactivation and a backend restart
+  invalidate the server-side session. Any protected API `401` redirects to
+  `index.html?expired=1`, where the sign-in card explains that the session ended
+  or the application restarted. The login form keeps the uniform
+  invalid-credentials message for a failed sign-in. The live System Logs SSE
+  `auth_expired` event follows the same redirect.
 - **Landing / sign-in page** (`index.html`) — full-viewport dark hero with a
   CSP-safe ambient clinical background: a local, heavily blurred care-team
   photograph (`assets/images/doctor-background.webp` with a PNG fallback,

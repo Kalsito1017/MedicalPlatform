@@ -65,6 +65,33 @@ export class ApiError extends Error {
   }
 }
 
+/** True on the sign-in page, where a 401 is an expected login result. */
+function onSignInPage() {
+  if (typeof window === 'undefined' || !window.location) return true;
+  const path = String(window.location.pathname || '');
+  return path === '' || path === '/' || path.endsWith('/index.html');
+}
+
+/**
+ * One redirect path for an ended/expired session. The login page reads
+ * `expired=1` and explains why the user is back at sign-in.
+ */
+export function redirectToSignIn() {
+  if (onSignInPage()) return false;
+  const target = 'index.html?expired=1';
+  try {
+    window.location.replace(target);
+  } catch {
+    window.location.assign(target);
+  }
+  return true;
+}
+
+/** A 401 on these routes is rendered by the caller, not a global redirect. */
+function handlesOwnUnauthorized(path) {
+  return path === '/auth/login' || path === '/auth/logout';
+}
+
 /** Build an absolute/relative request URL with bounded query encoding. */
 export function buildUrl(path, query) {
   const base = API_BASE_URL.replace(/\/+$/, '');
@@ -175,6 +202,11 @@ export async function request(
     response.headers.get('X-Request-Id');
 
   if (!response.ok) {
+    if (response.status === 401 && !handlesOwnUnauthorized(path)) {
+      // Expired, revoked or restarted-session response: leave the stale page
+      // immediately instead of leaving clinical data visible behind an error.
+      redirectToSignIn();
+    }
     const envelope = (data && data.error) || {};
     const retryAfterHeader = response.headers.get('Retry-After');
     const retryAfter =

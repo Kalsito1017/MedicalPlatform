@@ -10,6 +10,14 @@ This guide deploys the current repository to **one AWS EC2 instance** using
 No load balancer, no NAT gateway, no public database, and no inbound 80/443
 ports are required.
 
+> **Phase 0 gate:** do not create anything until the owner verifies the AWS
+> account creation date, Free plan/credits, instance eligibility, and approves
+> provisioning. See `docs/AWS_DEPLOYMENT_READINESS.md`. If an account already
+> exists, do **not** create a second account to obtain more credits and do not
+> upgrade to Paid. The approved speech model is `large-v3-turbo-q8_0`; a 2 GB
+> instance cannot run it safely. Do not add a large swap file or silently
+> substitute Base/Q5_0.
+
 ```text
 Browser → Cloudflare edge (HTTPS) → cloudflared tunnel → app:8000
                                                          ├── PostgreSQL
@@ -30,21 +38,34 @@ Browser → Cloudflare edge (HTTPS) → cloudflared tunnel → app:8000
 
 ### Free-tier reality
 
-- **AWS:** $100 at sign-up + up to $100 for five activities ($20 each: EC2,
-  RDS, Lambda, Bedrock, AWS Budgets). The Free plan ends after **6 months** or
-  when credits run out. The account then closes; AWS retains data for 90 days.
-- **EC2:** `t3.micro`, `t3.small`, `t4g.micro`, `t4g.small`,
-  `c7i-flex.large`, and `m7i-flex.large` are listed as eligible for newer
-  accounts. Verify in the console.
+- **Two programmes:** accounts created **before 2025-07-15** keep the legacy
+  12-month Free Tier (for example 750 hours/month of an eligible micro
+  instance, then pay-as-you-go). Accounts created **on/after 2025-07-15** get
+  the credit-based Free plan. Verify which one applies before choosing an
+  instance.
+- **New Free plan:** $100 at sign-up + up to $100 for five activities ($20
+  each: EC2, RDS, Lambda, Bedrock, AWS Budgets). The plan ends after **6
+  months** or when credits run out, whichever first; the account then closes
+  and AWS retains data for 90 days.
+- **EC2:** `c7i-flex.large` (2 vCPU / 4 GB) is the candidate for the full stack,
+  but it is **not** an always-free size. Its usage consumes credits; at public
+  list prices continuous use exhausts $200 in roughly 2.6 months. A 2 GB
+  `t3.small`/`t4g.small` can run app + Postgres + cloudflared but **not** the
+  approved Q8_0 speech model. Verify eligibility in the console.
 - **Cloudflare Tunnel:** free on the Cloudflare free plan.
 - **EKS:** do **not** use EKS for this budget. The control plane alone is about
   **$73/month**. Use Docker Compose or optional k3s.
 - A public IPv4 address, EBS storage, ECR storage, and data transfer consume
-  credits. Set an AWS Budget before launching anything.
+  credits. Set an AWS Budget before launching anything. A budget is an alert,
+  not a hard cap.
 
 ---
 
 ## 1. Create the AWS account
+
+> If an account already exists, **do not create another one** for extra
+> credits. Verify its creation date, plan, credit balance and instance
+> eligibility first (`docs/AWS_DEPLOYMENT_READINESS.md` §3).
 
 1. Open <https://aws.amazon.com/free/>.
 2. Click **Create an AWS Account**.
@@ -72,7 +93,9 @@ Browser → Cloudflare edge (HTTPS) → cloudflared tunnel → app:8000
 4. Add your email address for alerts.
 5. Create the budget.
 
-This is also one of the activities that earns $20 in Free Tier credits.
+This is also one of the activities that earns $20 in Free Tier credits. A
+budget sends alerts; it is **not** a hard spending cap and does not stop
+charges. Always verify the Free plan/credit balance before launching.
 
 ### 1.3 Choose a region
 
@@ -135,16 +158,19 @@ Do not attach `AdministratorAccess`. Do not create access keys.
 3. AMI: **Ubuntu Server 24.04 LTS (64-bit x86)**.
    If you choose `t4g.small`, select the **ARM64** Ubuntu 24.04 AMI instead.
 4. Instance type:
-   - `t3.small` for the simplest x86 setup;
-   - `t4g.small` if you prefer ARM and your images support it.
+   - `c7i-flex.large` (2 vCPU / 4 GB) for the full stack with the approved
+     Q8_0 speech model, if the console confirms it is available on your plan;
+   - `t3.small` / `t4g.small` (2 GB) only for a speech-disabled demo. Do not
+     add a large swap file to force the Q8_0 model onto 2 GB.
 5. Key pair:
    - create `medicore-key.pem` and download it, or
    - choose **Proceed without a key pair** if you will use SSM Session Manager.
 6. Network settings:
    - allow **SSH (22)** from **My IP** only, or no SSH at all if using SSM;
    - do **not** open HTTP 80 or HTTPS 443;
-   - outbound traffic: allow HTTPS (443).
-7. Storage: **30 GiB gp3**.
+   - outbound traffic: allow HTTPS (443) and Cloudflare Tunnel **7844 TCP/UDP**.
+7. Storage: **30 GiB gp3**, encrypted (enable EBS encryption in the launch
+   wizard or confirm the account default is enabled).
 8. Advanced details:
    - IAM instance profile: `medicore-ec2-role`;
    - leave the rest at defaults.
@@ -152,7 +178,10 @@ Do not attach `AdministratorAccess`. Do not create access keys.
    checks.
 
 A public IPv4 address is assigned by default. It is fine for outbound Cloudflare
-Tunnel traffic, but you do not need to open any inbound web ports.
+Tunnel traffic, but you do not need to open any inbound web ports. Public IPv4
+is billed at about **$0.005/hour (~$3.65/month)**; accept that cost explicitly,
+or document and verify an IPv6-only egress design. Releasing the address when
+the instance is stopped avoids the idle charge.
 
 ### 3.3 Connect
 
@@ -209,18 +238,12 @@ curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker "$USER"
 ```
 
-### 4.1 Add swap (recommended on 2 GB)
+### 4.1 Do not mask insufficient RAM with swap
 
-```bash
-sudo fallocate -l 2G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-free -h
-```
-
-This helps if you later run the optional whisper.cpp speech container.
+The approved speech model needs a 4 GiB-class host. Do not create a large swap
+file to make a 2 GB instance appear sufficient: it degrades latency and can
+still OOM. If the 4 GB candidate is unstable, disable `speech-fast` first, keep
+one inference, then disable self-hosted speech. Manual scheduling still works.
 
 ---
 
@@ -255,6 +278,7 @@ NURSE_PASSWORD=$(openssl rand -hex 16)
 cat > .env <<EOF
 APP_ENV=development
 APP_PORT=127.0.0.1:8000
+POSTGRES_PORT=127.0.0.1:5432
 PUBLIC_ORIGIN=http://localhost:8000
 API_BASE_URL=http://localhost:8000
 ALLOWED_ORIGINS=http://localhost:8000
@@ -276,13 +300,18 @@ REQUEST_MAX_BODY_BYTES=1048576
 LLM_API_BASE_URL=https://opencode.ai/inference/go
 LLM_MODEL=deepseek-v4.1-flash
 LLM_CORRECTION_MODEL=gpt-6-luna
+# Optional. Inject from SSM/Secrets Manager at deploy time; leave empty for no AI.
 LLM_API_KEY=
 
 WHISPER_BASE_URL=http://speech:8080
-WHISPER_MODEL=large-v3-turbo-q5_0
-WHISPER_MODEL_NAME=large-v3-turbo-q5_0
+# Approved model for the 4 GB candidate; build on the same CPU family.
+WHISPER_MODEL=large-v3-turbo-q8_0
+WHISPER_MODEL_NAME=large-v3-turbo-q8_0
 WHISPER_TIMEOUT_SECONDS=300
-WHISPER_THREADS=4
+WHISPER_THREADS=2
+WHISPER_CPUS=2
+WHISPER_MEM_LIMIT=2g
+VOICE_MAX_CONCURRENT_INFERENCES=1
 VOICE_MAX_UPLOAD_BYTES=4194304
 VOICE_MAX_DURATION_SECONDS=60
 VOICE_FFMPEG_TIMEOUT_SECONDS=30
@@ -302,20 +331,42 @@ chmod 600 .env
 
 Notes:
 
-- `APP_PORT=127.0.0.1:8000` binds the app to localhost only. Cloudflare Tunnel
-  reaches it through the Compose network; the public internet cannot reach port
-  8000.
+- `APP_PORT=127.0.0.1:8000` and `POSTGRES_PORT=127.0.0.1:5432` bind the app and
+  database to localhost only. Cloudflare Tunnel reaches the app through the
+  Compose network; the public internet cannot reach either port. For stricter
+  isolation, use an AWS Compose overlay that removes the host `ports` entirely
+  (the tunnel only needs `app:8000` on the private network).
 - `APP_ENV=development` is for the initial local HTTP check. Switch to
   `production` after the HTTPS tunnel is working.
-- `LLM_API_KEY` is optional. Leave it empty to run without AI; AI endpoints will
-  return `503` and the rest of the app works.
+- `LLM_API_KEY` is optional. Leave it empty to run without AI; AI ask/interpret
+  endpoints return `503 dependency_unavailable` and the rest of the app works.
+  Keep the key in SSM/Secrets Manager and inject it at runtime; see §6.1.
 - `WHISPER_BASE_URL` can stay at the Compose default. If you do not start the
   speech profile, voice transcription returns `503`; manual scheduling works.
-- `WHISPER_MODEL` and `WHISPER_MODEL_NAME` must match. This guide uses
-  `large-v3-turbo-q5_0` because the target instance is 2 GB; use `large-v3`
-  (~2.9 GiB model, plan for ~8 GB RAM) only on a larger host.
+- `WHISPER_MODEL` and `WHISPER_MODEL_NAME` must match. This guide uses the
+  approved `large-v3-turbo-q8_0` on the 4 GB candidate; Q5_0 is only the
+  documented 2 GB memory fallback and must not be substituted silently. Full
+  `large-v3` needs roughly 8 GB of RAM and is not the demo default.
 - The demo passwords are in `.env`. Open it with `nano .env` or
   `grep DEMO_ .env` when you need to sign in. Do not share or commit them.
+
+### 6.1 LLM API key: backend secret only (optional)
+
+The AI Assistant and AI Patient need a provider key; login, patients,
+appointments, print/PDF and speech-to-text do not.
+
+Set `LLM_API_KEY`, `LLM_API_BASE_URL` and `LLM_MODEL` on the **backend/app
+service only**. Keep the key in AWS Secrets Manager or SSM Parameter Store and
+inject it into the repository-root `.env` (mode `600`, gitignored) at deploy
+time.
+Never put it in the static frontend, the Docker image, a build arg, Git, CI
+logs, user-data, the AMI, or a committed `.env`.
+
+Without the key, AI ask/interpret endpoints return `503
+dependency_unavailable`; the rest of the app works. The private whisper.cpp
+`speech`/`speech-fast` containers and the in-process MCP tools do **not** need
+an LLM key. Full IAM and injection commands:
+`docs/AWS_FREE_TIER_DEMO_PLAN.md` §5.3.1.
 
 ---
 
@@ -517,35 +568,45 @@ cleanest output; the app prints its own header/footer in the page margins.
 
 ## 10. Optional: enable speech
 
-Speech is optional and CPU/RAM-heavy. The AWS `.env` in §6 uses
-**`large-v3-turbo-q5_0`**, a quantized large-class model that can run on the
-2 GB instance. Full `large-v3` loads about **3.1 GB of weights**; plan for roughly
-**8 GB of RAM** (a planning estimate, not a benchmark). It will not run on 2 GB. On the measured host, full `large-v3`
-took ~40 seconds for an 11-second sample with 4 threads.
+Speech is optional and CPU/RAM-heavy. The `.env` in §6 uses the approved
+**`large-v3-turbo-q8_0`** model on the 4 GB `c7i-flex.large` candidate. It
+measured about **1.0–1.4 GiB RSS** with a **~2.0 GiB cgroup peak** on the
+development host; a 2 GB instance cannot run it safely. Do not add a large swap
+file or silently switch to Base/Q5_0; the README documents Q5_0 only as a
+2 GB memory fallback with the same large-class family.
 
-Build and start the model selected in `.env`:
+Build and start the model selected in `.env` **serially** (do not build app and
+speech in parallel on a 2-vCPU instance). Always name the `speech` service:
+`--profile speech up` without a service name also starts `speech-fast` with
+desktop-sized thread defaults.
 
 ```bash
 cd ~/MedicalPlatform
-docker compose --profile speech up -d --build speech
+docker compose build app
+docker compose --profile speech build speech
+docker compose --profile speech up -d speech
 docker compose ps
 ```
 
-For full `large-v3` on an 8 GB host, set both values in `.env` to `large-v3` and
-run the same command. `WHISPER_MODEL` selects the model baked into the image;
-`WHISPER_MODEL_NAME` is the label returned by the API and must match it.
+`WHISPER_MODEL` selects the model baked into the image; `WHISPER_MODEL_NAME` is
+the label returned by the API and must match it. On the 2-vCPU candidate set
+`WHISPER_THREADS=2` and `WHISPER_CPUS=2`; do not copy the 8/12-thread desktop
+defaults. Keep `VOICE_MAX_CONCURRENT_INFERENCES=1`.
 
-Set `WHISPER_THREADS` to the number of usable CPU cores (4 is a reasonable
-default; 8+ on a modern desktop). The app's Compose configuration already points
-`WHISPER_BASE_URL` at `http://speech:8080`. Restart the app:
+The app's Compose configuration points `WHISPER_BASE_URL` at
+`http://speech:8080`. Restart the app after changing speech settings:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d app
 ```
 
+Measure memory before enabling the optional `speech-fast` container. If the
+host is unstable, disable `speech-fast` first, then lower concurrency, then
+disable self-hosted speech. Manual scheduling remains available.
+
 Behind Cloudflare's free proxy, keep voice recordings short (about 30 seconds or
-less). The proxy times out around 100 seconds, and full `large-v3` on CPU is far
-slower than that.
+less). The proxy times out around 100 seconds, and CPU inference is slower than
+that on a 2-vCPU host.
 
 Test voice scheduling. If the instance runs out of memory:
 
@@ -558,7 +619,11 @@ Manual scheduling and AI text proposals continue to work without speech.
 
 ---
 
-## 11. Optional: Kubernetes bonus with k3s
+## 11. Kubernetes bonus — excluded from this deployment
+
+> **Do not install k3s or EKS for the strict-$0 deployment.** This is a
+> Docker Compose deployment on one EC2 instance. The section is retained only
+> as a historical/optional paid path and is not part of the acceptance criteria.
 
 Stop the Compose stack first; both stacks compete for ports and the database:
 
@@ -635,28 +700,48 @@ docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d app
 
 Purge the Cloudflare cache if you changed static assets.
 
-### Back up the database
+### Back up the database (encrypted)
+
+Install `age` on the instance and keep the private key **off** the instance.
+Generate the keypair on your workstation, keep the private key offline, and set
+`AGE_RECIPIENT` to the public recipient.
 
 ```bash
+sudo apt install -y age
 cd ~/MedicalPlatform
-docker compose exec -T db pg_dump -U app clinical_demo > ~/medicore-backup.sql
-ls -lh ~/medicore-backup.sql
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' \
+  | age --encrypt --recipient "$AGE_RECIPIENT" \
+      > "medicore-${STAMP}.dump.age"
+ls -lh "medicore-${STAMP}.dump.age"
 ```
 
-Copy the dump off the instance (for example with `scp`) and store it encrypted.
-Do not commit it. Test a restore before relying on it.
+Copy the encrypted dump off the instance immediately (for example with `scp`
+or SSM). A practical demo retention is **7 daily + 4 weekly** encrypted dumps,
+with deletion of older files; do not commit dumps or keys. Do not assume the
+container/root filesystem is a backup. Do not create S3 buckets or EBS
+snapshots without owner approval; both can consume credits.
 
-### Restore
+### Restore test
+
+Run this against an isolated PostgreSQL instance, not the live database:
 
 ```bash
-cd ~/MedicalPlatform
-cat ~/medicore-backup.sql | docker compose exec -T db psql -U app clinical_demo
+createdb clinical_demo_restore
+age --decrypt --identity /secure/age-key.txt \
+  medicore-YYYYMMDDTHHMMSSZ.dump.age \
+  | pg_restore --clean --if-exists --no-owner --no-acl \
+      --dbname clinical_demo_restore
 ```
 
-### EBS snapshot
+Then run migrations/readiness against the restored database and record the
+result. Delete the restore database when finished.
 
-Before a risky change, create an EBS snapshot of the instance volume in the EC2
-console. Delete old snapshots to avoid credit usage.
+### EBS snapshot (only with owner approval)
+
+Before a risky change, an EBS snapshot of the instance volume can be created in
+the EC2 console. Snapshots are billable; delete old snapshots and get explicit
+owner approval before creating them.
 
 ---
 
@@ -669,9 +754,11 @@ cd ~/MedicalPlatform
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml down
 ```
 
-`down` keeps the database volume. `down -v` deletes it permanently:
+`down` keeps the database volume. `down -v` **permanently deletes the database
+volume**; never use it during a routine deployment, update, or restart:
 
 ```bash
+# DESTRUCTIVE — only for an intentional full reset after exporting the data.
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml down -v
 ```
 
@@ -706,7 +793,7 @@ anything you need before then.
 | 403 CSRF | Cookies from a different hostname or a stale session | Use one hostname consistently; sign out/in; clear cookies |
 | Database unhealthy | Wrong password, DB not ready, or volume problem | `docker compose logs db`; check `POSTGRES_*`; wait for health |
 | App container restarts | Missing `APP_SECRET_KEY`, DB unavailable, or migration failure | `docker compose logs app`; fix `.env`; wait for DB |
-| Out of memory | Large-v3/whisper plus app/Postgres on 2 GB | Use `WHISPER_MODEL=large-v3-turbo-q5_0`, add swap, stop speech, or use `m7i-flex.large` |
+| Out of memory | Q8_0 Whisper plus app/Postgres on 4 GB is tight | Disable `speech-fast` first, keep one inference; if still unstable, disable speech and use manual scheduling. Do not add swap or silently downgrade the model. A larger instance needs explicit owner approval |
 | `docker: permission denied` | User not in the docker group | Log out/in or `newgrp docker` |
 | Port 8000 already in use | Another process or stack | Change `APP_PORT` or stop the other process |
 | Cloudflare serves stale JS/CSS | Edge cache | Purge cache; bypass `/api/*` and HTML |
@@ -729,12 +816,16 @@ curl -i http://127.0.0.1:8000/health/ready
 ## 15. Security and cost rules
 
 - **Synthetic data only.** Do not enter real patient data.
-- Do not open inbound 80/443, 5432, or 8080. Cloudflare Tunnel is outbound-only.
+- Do not open inbound 80/443, 5432, or 8080. Cloudflare Tunnel is outbound-only;
+  allow outbound 7844 TCP/UDP (and 443 fallback).
 - Use SSM Session Manager instead of public SSH where possible.
 - Keep the Cloudflare token and `.env` secret; rotate the token if exposed.
 - Do not commit `.env`, database dumps, keys, or tokens.
 - Use a least-privilege EC2 instance role; no `AdministratorAccess`.
 - Set an AWS Budget and check the credit balance.
+- A public IPv4 is billed hourly. IPv6-only egress is **not validated** for
+  Docker Hub/ECR, SSM and OpenCode; do not add a NAT Gateway. Verify the path
+  before choosing IPv6-only.
 - A domain is the only likely paid item; a quick tunnel is free but temporary.
 - EKS is not a free-tier path; use Compose or k3s for this demo.
 - Cloudflare and AWS see the demo traffic; the app is not HIPAA/GDPR certified
@@ -772,8 +863,8 @@ git pull
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml build app
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d app
 
-# Backup
-docker compose exec -T db pg_dump -U app clinical_demo > ~/medicore-backup.sql
+# Backup — use the encrypted pg_dump + restore-test procedure in §12.
+# Never leave a plaintext dump on the instance or commit it.
 
 # Stop
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml down

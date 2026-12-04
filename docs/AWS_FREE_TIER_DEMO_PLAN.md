@@ -3,6 +3,16 @@
 > **Status: plan only, not implemented.** Synthetic demo data only. Not a
 > medical device, not clinically validated, and not approved for real patient
 > data. See `docs/AWS_EKS_IAM_PLAN.md` for the full EKS/IAM fallback.
+>
+> **Phase 0 gate (2026-12-04):** do not create AWS resources until the owner
+> verifies account creation date, Free plan/credits, instance eligibility, and
+> explicitly approves provisioning. See
+> `docs/AWS_DEPLOYMENT_READINESS.md`. The 2 GB/Base/swap advice in older
+> revisions was superseded by the approved multilingual Q8_0 guidance below.
+>
+> **Deployment scope:** one EC2 + Docker Compose only. EKS, k3s, Kubernetes,
+> RDS, NAT Gateway, ALB, ElastiCache and Redis are **out of scope** for this
+> strict-$0 deployment.
 
 ## 1. Short answer
 
@@ -17,15 +27,19 @@ One EC2 instance
        └── speech (whisper.cpp, optional)
 ```
 
-Then, as the **Kubernetes bonus**, install **k3s** on the same EC2 and deploy
-the same Docker images as Kubernetes Deployments/StatefulSet/Services/Ingress.
-
-Do **not** start with EKS. The EKS control plane alone is roughly **$0.10/hour
-(~$73/month)** before nodes, storage, NAT, or load balancers. That consumes most
-of the credit before the demo is useful. EKS is a Plan B for a paid account or a
-short, deliberate EKS demonstration.
+No Kubernetes layer is added. Do **not** install k3s or EKS for this
+deployment: it adds memory/operational cost without serving the strict-$0 goal.
+The EKS control plane alone is roughly **$0.10/hour (~$73/month)** before nodes,
+storage, NAT, or load balancers. EKS remains a separately approved future plan,
+not part of this deployment.
 
 ## 2. What the Free Tier actually gives you
+
+There are two different programmes. Accounts created **before 2025-07-15**
+keep the legacy 12-month Free Tier (for example 750 hours/month of an eligible
+micro instance and 30 GiB EBS, then pay-as-you-go). Accounts created **on/after
+2025-07-15** get the credit-based Free plan below. Verify which one applies
+before choosing an instance; see `docs/AWS_DEPLOYMENT_READINESS.md` §2.
 
 AWS’s current new-customer offer (for accounts created on/after 2025-07-15):
 
@@ -60,6 +74,11 @@ Approximate costs to verify against current pricing:
 
 - `t4g.small` (2 vCPU burstable, 2 GB) ~$12–$15/month.
 - `t3.small` (2 vCPU burstable, 2 GB) ~$15–$18/month.
+- **`c7i-flex.large` candidate (2 vCPU, 4 GB) ~$0.0968/hour (~$70.66/month
+  at 730 hours)** — public list price, unverified for your account/region.
+  This is the smallest candidate that can hold the approved Q8_0 Whisper stack
+  with headroom; it is **not** an always-free size. At $200 credits, continuous
+  use lasts roughly 2.6 months, not the full 6-month plan.
 - `m7i-flex.large` (2 vCPU, 8 GB) ~$65–$75/month — comfortable for whisper.cpp,
   but consumes credits much faster.
 - 30 GB gp3 EBS ~$2.40/month.
@@ -70,8 +89,12 @@ Approximate costs to verify against current pricing:
 
 With $200 credits and a `t4g.small`, the infrastructure cost is roughly
 **$15–$25/month**, so the 6-month Free plan window is the limiting factor, not
-the credit balance. With EKS, the control plane alone consumes the credit in
-roughly 1.5–2.5 months.
+the credit balance. With the 4 GB `c7i-flex.large` candidate plus EBS and a
+public IPv4, continuous use is roughly **$77/month**; $200 lasts about
+**2.6 months**. To cover the full 6-month window at strict $0, plan on roughly
+9–10 hours/day of EC2 runtime or a cheaper speech-disabled configuration.
+With EKS, the control plane alone consumes the credit in roughly 1.5–2.5
+months.
 
 ## 4. Recommended architecture
 
@@ -79,7 +102,7 @@ roughly 1.5–2.5 months.
 flowchart LR
     U["Browser"] --> CF["Cloudflare edge<br/>HTTPS"]
     CF --> TUN["cloudflared<br/>outbound-only tunnel"]
-    TUN --> EC2["One EC2 instance<br/>t4g.small / t3.small"]
+    TUN --> EC2["One EC2 instance<br/>c7i-flex.large candidate<br/>2 vCPU / 4 GB"]
     subgraph EC2["Docker Compose"]
         APP["app container<br/>FastAPI + frontend"]
         DB[("PostgreSQL<br/>EBS-backed volume")]
@@ -99,8 +122,11 @@ flowchart LR
   static frontend.
 - PostgreSQL is synthetic and small; a Docker volume on EBS is sufficient for a
   demo. RDS adds cost and networking without improving the demo story.
-- whisper.cpp Base is CPU-only and optional. Run it only when demonstrating
-  voice; otherwise keep `WHISPER_BASE_URL` empty and use manual scheduling.
+- whisper.cpp is CPU-only and optional. The approved model is
+  `large-v3-turbo-q8_0`; it needs a 4 GiB-class host and about 2 GiB peak
+  container RSS. A 2 GiB host cannot run it safely. Do not silently switch to
+  Base or Q5_0; use the README's measured model guidance and disable voice if
+  the host cannot meet it.
 - **Cloudflare Tunnel** provides public HTTPS through an outbound-only
   connection, so the EC2 needs **no inbound 80/443 ports**, no public load
   balancer, and no ACM/Route 53 setup. Caddy is an optional alternative if you
@@ -110,21 +136,27 @@ flowchart LR
 
 | Instance | RAM | Fit |
 |---|---:|---|
-| `t4g.micro` / `t3.micro` | 1 GB | App + Postgres only; no whisper; likely too tight |
-| `t4g.small` / `t3.small` | 2 GB | App + Postgres + cloudflared; whisper only with swap and patience |
-| `m7i-flex.large` | 8 GB | Comfortable app + Postgres + whisper; costs credits faster |
+| `t4g.micro` / `t3.micro` | 1 GB | App + Postgres only; no approved whisper; build may OOM |
+| `t4g.small` / `t3.small` | 2 GB | App + Postgres + cloudflared, or a small speech model; **not** the approved Q8_0 stack |
+| **`c7i-flex.large`** | 4 GB | Candidate for app + Postgres + cloudflared + Q8_0 speech; tight, must be measured |
+| `m7i-flex.large` | 8 GB | Comfortable app + Postgres + speech; costs credits faster |
 
-Start with `t4g.small` (ARM) if the image supports it; the app image is
-multi-arch? Verify before choosing. If not, use `t3.small`. Add 2 GB swap for
-whisper.cpp on a 2 GB instance.
+Do **not** add a large swap file to pretend a 2 GB host meets the 4 GB
+requirement. If the 4 GB candidate is unstable, disable `speech-fast` first,
+keep one inference, then disable self-hosted speech; do not silently downgrade
+the Bulgarian model. The `speech-fast` container is optional and is the first
+service to remove on a constrained host.
 
 ## 5. Runbook — Docker Compose on one EC2
 
 ### 5.1 Account and guardrails
 
-1. Create the AWS account and choose the **Free plan**.
+1. Use the **existing** AWS account. Do not create a second account to obtain
+   more credits. Verify its plan/credits with the Phase 0 checklist; do not
+   upgrade to Paid.
 2. Set a **$10 / $50 / $100 AWS Budget** with email alerts. This is also one of
-   the $20 credit activities.
+   the $20 credit activities. A budget is an alert, not a hard spending cap;
+   it does not stop charges.
 3. Pick one region and stay there.
 4. Enable MFA on the root account; do not create root access keys.
 5. Create an EC2 instance role (no static keys) with:
@@ -136,11 +168,18 @@ whisper.cpp on a 2 GB instance.
    - **no inbound 80/443** — Cloudflare Tunnel is outbound-only;
    - `22` only from your IP, or **no SSH** and use SSM Session Manager;
    - **never** expose `5432` or `8080` publicly;
-   - outbound `443` must be allowed for Cloudflare, ECR, and the optional LLM.
+   - outbound `443` must be allowed for Cloudflare, ECR, and the optional LLM;
+   - outbound **7844 TCP and UDP** must be allowed for the Cloudflare Tunnel
+     connector (443 is the fallback). Do not create a NAT Gateway.
+7. Store the optional `LLM_API_KEY` in SSM Parameter Store (`SecureString`) or
+   Secrets Manager. Never put it in user-data, the AMI, the Docker image, Git,
+   the static frontend, or a committed `.env`. The instance role reads only that
+   one parameter/secret; see §5.3.1.
 
 ### 5.2 Launch
 
-1. Launch a Free-plan-eligible instance (`t4g.small` or `t3.small`).
+1. After the eligibility gate, launch the smallest approved instance that
+   passes the memory test (`c7i-flex.large` candidate: 2 vCPU / 4 GB).
 2. Attach the instance role and a 30 GB gp3 volume.
 3. Add cloud-init/user-data to install Docker, the Compose plugin, and Git.
 4. Connect with **SSM Session Manager**, not a public SSH key.
@@ -154,6 +193,8 @@ Parameter Store):
 
 ```dotenv
 APP_ENV=production
+APP_PORT=127.0.0.1:8000
+POSTGRES_PORT=127.0.0.1:5432
 PUBLIC_ORIGIN=https://demo.example.com
 API_BASE_URL=https://demo.example.com
 ALLOWED_ORIGINS=https://demo.example.com
@@ -167,7 +208,8 @@ CLINIC_TIMEZONE=Europe/Sofia
 LLM_API_BASE_URL=https://opencode.ai/inference/go
 LLM_MODEL=deepseek-v4.1-flash
 LLM_CORRECTION_MODEL=gpt-6-luna
-LLM_API_KEY=<optional>
+# Optional. Inject from SSM/Secrets Manager at deploy time; leave empty for no AI.
+LLM_API_KEY=
 WHISPER_BASE_URL=http://speech:8080
 WHISPER_AUTH_MODE=none
 DEMO_ADMIN_EMAIL=admin@example.com
@@ -180,6 +222,9 @@ DEMO_NURSE_PASSWORD=<generated>
 
 - `APP_ENV=production` only behind real HTTPS. On plain HTTP, use
   `APP_ENV=development` for the demo and accept the security caveat.
+- `APP_PORT` and `POSTGRES_PORT` are loopback bindings. For a strict “no
+  published host port” database/app, add an AWS overlay that removes both
+  `ports` entries; the tunnel only needs `app:8000` on the private network.
 - Do not reuse local demo passwords. Generate fresh values.
 - Do not set `DATABASE_URL` or `MIGRATION_DATABASE_URL` by hand. Compose builds
   both from `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`, pointing at
@@ -187,6 +232,82 @@ DEMO_NURSE_PASSWORD=<generated>
 - `LLM_API_KEY` is optional; the app works without AI. If used, set a budget cap
   in the OpenCode Console.
 - `WHISPER_BASE_URL` can be empty to disable voice; manual scheduling still works.
+
+#### 5.3.1 LLM API key: backend secret only (optional)
+
+The AI Assistant and AI Patient call an external LLM. Login, patients,
+appointments, print/PDF and speech-to-text do not; the app is fully usable
+without AI.
+
+Set these on the **backend/app service only**:
+
+| Variable | Purpose | Where it belongs |
+|---|---|---|
+| `LLM_API_KEY` | Provider credential | SSM `SecureString` or Secrets Manager; injected at runtime |
+| `LLM_API_BASE_URL` | OpenAI-compatible base URL | Runtime config (non-secret) |
+| `LLM_MODEL` | Main model id | Runtime config (non-secret) |
+| `LLM_CORRECTION_MODEL` | Optional fast model for "Did you mean?" | Runtime config (non-secret) |
+
+Rules:
+
+- The browser never receives the key. All LLM calls go through the
+  authenticated backend.
+- Never put the key in the static frontend, the Docker image, a build arg,
+  GitHub Actions, Git, user-data, the AMI, or a committed `.env`.
+- The canonical copy lives in AWS Secrets Manager or SSM Parameter Store. The
+  EC2 instance role may read only that one secret/parameter.
+- `/opt/medicore/.env` is a runtime injection file: mode `600`, gitignored, and
+  not the source of truth. `docker compose` loads it into the app container.
+
+Example (SSM `SecureString`):
+
+```bash
+# Read the key without echoing it; never paste it into a tracked file.
+read -rs LLM_API_KEY
+aws ssm put-parameter --name /medicore/llm-api-key --type SecureString \
+  --value "$LLM_API_KEY" --overwrite
+```
+
+Grant the instance role `ssm:GetParameter` on
+`arn:aws:ssm:<region>:<account>:parameter/medicore/llm-api-key` plus
+`kms:Decrypt` if the parameter uses a customer-managed key. For Secrets Manager,
+grant `secretsmanager:GetSecretValue` on that secret ARN instead. Do not grant
+`ssm:GetParametersByPath` or `secretsmanager:*`.
+
+Fetch it at deploy/restart time and recreate the app:
+
+```bash
+cd /opt/medicore
+umask 077
+LLM_API_KEY="$(aws ssm get-parameter --name /medicore/llm-api-key \
+  --with-decryption --query Parameter.Value --output text)"
+LLM_API_KEY="$LLM_API_KEY" python3 - <<'PY'
+import os, pathlib
+path = pathlib.Path('/opt/medicore/.env')
+lines = path.read_text().splitlines() if path.exists() else []
+lines = [line for line in lines if not line.startswith('LLM_API_KEY=')]
+lines.append(f"LLM_API_KEY={os.environ['LLM_API_KEY']}")
+path.write_text('\n'.join(lines) + '\n')
+path.chmod(0o600)
+PY
+unset LLM_API_KEY
+docker compose up -d --force-recreate app
+```
+
+If you use ECS instead of EC2/Compose, put the key in the task definition
+`secrets` block with `valueFrom` the SSM/Secrets Manager ARN. Do not put it in
+the plain `environment` block.
+
+Without the key: `LLM_API_KEY` empty/absent (or `LLM_ENABLED=false`) makes the
+AI ask/interpret endpoints return `503 dependency_unavailable`; the UI shows AI
+as unavailable. The optional transcript-correction analysis returns
+deterministic suggestions with `analysis_available: false` instead of failing
+the endpoint. Login, patients, appointments, print/PDF and speech-to-text still
+work. A non-empty key auto-enables AI unless `LLM_ENABLED=false` is set.
+
+What does **not** need the key: the private `speech`/`speech-fast` whisper.cpp
+containers (they need CPU/RAM and their model only) and the in-process MCP tools
+(part of the backend). Do not give either an LLM key.
 
 ### 5.4 Start and verify
 
@@ -207,7 +328,10 @@ Then start the Cloudflare Tunnel and verify:
 - `https://demo.example.com/health/ready` → `200`
 - login with a demo Doctor account
 - patient list, patient detail, appointments, print/PDF
-- optional AI and voice flows
+- no `LLM_API_KEY`: AI ask/interpret → `503 dependency_unavailable`; login,
+  patients, appointments and speech-to-text still work
+- with `LLM_API_KEY`: AI ask and appointment interpretation answer normally
+- optional voice flow works without the LLM key
 - logs show no secrets
 
 ### 5.5 Cloudflare Tunnel (primary path)
@@ -253,8 +377,8 @@ For extra safety, bind the app port to localhost only:
 APP_PORT=127.0.0.1:8000
 ```
 
-Then the EC2 security group needs only SSM/SSH; outbound `443` is enough for the
-tunnel.
+Then the EC2 security group needs only SSM/SSH inbound; outbound `443` and
+**7844 TCP/UDP** are required for the tunnel.
 
 #### Set the app's public origin
 
@@ -287,6 +411,8 @@ Cloudflare notes:
 
 - Keep the DNS record **proxied** (orange cloud); Cloudflare terminates HTTPS at
   the edge.
+- The connector needs outbound **7844 TCP/UDP** (and 443 as fallback). No
+  inbound port is required.
 - Optionally add a **Cloudflare Access** policy (email OTP) in front of the
   hostname for an extra layer; the app still has its own login.
 - Cloudflare may cache static assets. After a redeploy, purge the cache or add a
@@ -330,20 +456,43 @@ HTTP-01/TLS-ALPN. This is optional and not needed with Cloudflare Tunnel.
 docker compose --profile speech up -d speech
 ```
 
-On a 2 GB instance:
+Start with the approved `large-v3-turbo-q8_0` model on the 4 GB candidate:
 
-- add 2 GB swap;
-- run whisper.cpp Base, not a larger model;
-- keep `VOICE_MAX_DURATION_SECONDS=60`;
-- stop the speech container when not demonstrating.
+```dotenv
+WHISPER_MODEL=large-v3-turbo-q8_0
+WHISPER_MODEL_NAME=large-v3-turbo-q8_0
+WHISPER_THREADS=2
+WHISPER_CPUS=2
+WHISPER_MEM_LIMIT=2g
+VOICE_MAX_CONCURRENT_INFERENCES=1
+```
 
-If the instance becomes memory-bound, disable voice and keep manual scheduling.
+- Do **not** add a large swap file to disguise inadequate RAM.
+- Do **not** silently substitute Base/Q5_0; that changes Bulgarian clinical
+  accuracy. Use the README's measured model guidance.
+- Start without `speech-fast`; enable it only after measuring memory and CPU.
+  If either is unstable, disable `speech-fast` first, then lower concurrency,
+  then disable self-hosted speech.
+- Build the app and speech images **serially** on the instance, not in parallel.
+- Do not run `--profile speech up` without a service name on the 2-vCPU host:
+  it also starts `speech-fast` with the desktop 12-thread default. Target
+  `speech`, or set `WHISPER_FAST_THREADS=2` / `WHISPER_FAST_CPUS=2` first.
+- Stop the speech container when not demonstrating.
 
-## 6. Kubernetes bonus with k3s
+The speech containers never receive `LLM_API_KEY`; they only need their model,
+CPU and RAM. The MCP tools are in-process backend code and also need no separate
+key.
+
+## 6. Kubernetes bonus — excluded from this deployment
+
+> **Do not install k3s or EKS for the strict-$0 deployment.** This section is
+> retained only as a historical/optional paid path; the accepted architecture
+> is one EC2 with Docker Compose. Kubernetes is not part of the acceptance
+> criteria and must not be added without a new owner decision.
 
 k3s is a lightweight, CNCF-certified Kubernetes distribution that runs on one
-EC2 instance. It gives you the Kubernetes story without the EKS control-plane
-bill.
+EC2 instance. It gives you a Kubernetes story without the EKS control-plane
+bill, at the cost of extra memory and operational complexity.
 
 > **Run one stack at a time.** The Compose stack and k3s both want ports 80/443
 > and a PostgreSQL data directory. Stop the Compose stack before starting k3s
@@ -500,7 +649,7 @@ Full IAM/EKS detail: `docs/AWS_EKS_IAM_PLAN.md`.
 
 | Principal | Purpose | Permissions |
 |---|---|---|
-| **EC2 instance role** | SSM, ECR pull, optional backups | `AmazonSSMManagedInstanceCore`, `AmazonEC2ContainerRegistryReadOnly`, scoped S3 backup policy |
+| **EC2 instance role** | SSM, ECR pull, optional backups, optional LLM key read | `AmazonSSMManagedInstanceCore`, `AmazonEC2ContainerRegistryReadOnly`, scoped S3 backup policy, and `ssm:GetParameter` (or `secretsmanager:GetSecretValue`) on the one LLM secret ARN |
 | **GitHub Actions OIDC role** | Build/push/deploy | ECR push to one repo; `ssm:SendCommand` to the one instance; no static keys |
 | **Human SSO role** | Console/SSM access | Least privilege; MFA; no root |
 | **Break-glass** | Recovery | Time-bounded admin, alarmed |
@@ -514,6 +663,9 @@ Rules:
 - Use SSM Session Manager instead of public SSH.
 - Store secrets in SSM Parameter Store/Secrets Manager or a `600` env file;
   never commit them.
+- Scope the instance's LLM-key permission to the one parameter/secret ARN. The
+  key is injected into the backend at runtime; it is never a build arg, image
+  layer, frontend value, or GitHub Actions secret used by `docker build`.
 
 ## 9. CI/CD on a budget
 
@@ -528,13 +680,22 @@ Rules:
 5. For k3s, `kubectl set image` or `kubectl apply -k` over SSM.
 6. Keep one previous image tag for rollback.
 
-No long-lived AWS keys, no self-hosted runner required for the demo.
+No long-lived AWS keys, no self-hosted runner required for the demo. The image
+build must not receive `LLM_API_KEY`; the instance fetches it from SSM/Secrets
+Manager when the app starts, so the key never enters the image, build args, or
+CI logs.
 
 ## 10. Backups and teardown
 
-- **Database:** nightly `pg_dump` to S3 with the instance role, or an EBS
-  snapshot before risky changes. Test one restore.
+- **Database:** encrypted `pg_dump` copied off the instance, with a documented
+  retention (for example 7 daily + 4 weekly) and a tested restore. Do not leave
+  plaintext dumps on the instance. S3 uploads and EBS snapshots consume credits
+  and require explicit owner approval.
 - **Secrets:** keep an encrypted offline copy; do not put them in the repository.
+- **Routine updates:** `docker compose up -d app` keeps the volume. Never use
+  `docker compose down -v` during a deployment, update, or restart; it deletes
+  the PostgreSQL volume. Reserve it for a deliberate full reset after exporting
+  the data.
 - **Teardown:** stop/terminate the instance, delete the EBS volume/snapshot,
   ECR images, S3 backup objects, SSM parameters, Elastic IP, and any k3s
   resources. The Free plan account closes after 6 months/credits; export
@@ -543,12 +704,16 @@ No long-lived AWS keys, no self-hosted runner required for the demo.
 
 ## 11. Recommendation
 
-1. **Start with one `t4g.small`/`t3.small` EC2 + Docker Compose.**
+1. **Confirm Free plan eligibility and credits first**; then start with one
+   `c7i-flex.large` (2 vCPU / 4 GB) if the account/region permits it. Use a
+   cheaper 2 GB instance only for a speech-disabled demo.
 2. Add **Cloudflare Tunnel** for HTTPS (Caddy only as a fallback).
 3. Keep PostgreSQL in Docker; skip RDS for the demo.
-4. Run speech only when demonstrating; otherwise leave it disabled.
-5. Add **k3s on the same EC2** for the Kubernetes bonus.
-6. Keep **EKS as Plan B** only if the task requires it or the account is paid.
+4. Run the approved Q8_0 speech model only when demonstrating and only after a
+   measured memory test; disable `speech-fast` first if the host is tight.
+5. **Do not add k3s, EKS or any Kubernetes layer** for this deployment.
+6. Keep **EKS as a separately approved future plan** only if a later task
+   explicitly requires it; it is not part of this deployment.
 
 This gives the best demo value per credit and still tells the full
 **Kubernetes → Docker → Services** story.
@@ -566,8 +731,11 @@ This gives the best demo value per credit and still tells the full
 
 ## 13. References
 
+- `docs/AWS_DEPLOYMENT_READINESS.md` — Phase 0 eligibility report, inspection
+  findings, cost estimate, and the no-cost stop gate.
 - `docs/AWS_EKS_IAM_PLAN.md` — full EKS/IAM fallback.
-- `Instructions.md` — step-by-step AWS account, EC2, Docker Compose, and Cloudflare Tunnel runbook.
+- `docs/Instructions.md` — step-by-step AWS account, EC2, Docker Compose, and
+  Cloudflare Tunnel runbook.
 - `docs/KUBERNETES.md` — local production-shaped manifests.
 - `docs/DEPLOYMENT.md` — current Cloudflare/Render/Neon deployment.
 - `docs/ICD10_DIAGNOSIS_CODING.md` — ICD-10 catalogue and print feature.

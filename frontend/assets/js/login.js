@@ -197,6 +197,12 @@ ui.onReady(async () => {
   const landingHeader = document.querySelector('.landing-header');
   ui.mountHeaderSwitchers(landingHeader, 'landing-header__actions');
   initLoginForm();
+  if (new URLSearchParams(window.location.search).get('expired') === '1') {
+    showFormError('Your session ended or the application restarted. Please sign in again.');
+    if (window.history && typeof window.history.replaceState === 'function') {
+      window.history.replaceState(null, '', 'index.html');
+    }
+  }
   // Pre-rendering (prefetch.js): a successful sign-in lands on the dashboard,
   // so warm its module on idle (link hint only — nothing is executed early).
   prefetch.warmModules(['assets/js/dashboard.js']);

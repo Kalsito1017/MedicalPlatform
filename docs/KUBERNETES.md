@@ -198,7 +198,7 @@ Helpers: `scripts/k8s/up.sh`, `down.sh`, `seed.sh`, `status.sh`,
 
 Configuration arrives as environment variables (ConfigMap `app-config` +
 Secret `app-secret` via `envFrom`); the canonical list is `backend/app/config.py`
-and the deployment template in `Instructions.md`. Names and purpose only — values live in
+and the deployment template in `docs/Instructions.md`. Names and purpose only — values live in
 `k8s/secret.yaml` locally and are never documented here.
 
 | Variable | Source | Purpose |

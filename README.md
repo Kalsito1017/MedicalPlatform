@@ -57,7 +57,7 @@ the AI can only propose an appointment and a doctor must confirm it. Full detail
 Presentation/defense overview (problem, example questions, agent-vs-REST comparison,
 diagrams): **`docs/CONCEPT.md`**. Feature-by-feature guide with diagrams and a demo
 script: **`docs/FEATURES_EXPLAINED.md`**. AWS/Cloudflare step-by-step deployment:
-**`Instructions.md`**.
+**`docs/Instructions.md`**.
 
 ---
 
@@ -80,7 +80,7 @@ git clone <repository-url> MedicalPlatform
 cd MedicalPlatform
 
 # 2. Configure environment (create .env; never commit it)
-# A full template is in Instructions.md. Set APP_SECRET_KEY, DATABASE_URL
+# A full template is in docs/Instructions.md. Set APP_SECRET_KEY, DATABASE_URL
 # (match docker-compose db credentials), and DEMO_* accounts. The LLM
 # auto-enables when LLM_API_KEY is set; leave it blank for no AI calls.
 
@@ -104,7 +104,7 @@ uv run uvicorn app.main:app --reload
 # The backend serves the static frontend at http://localhost:8000 (single origin:
 # API at /api/v1, health at /health/*). http://localhost:5173 remains pre-allowed
 # in the deployment environment for anyone serving frontend/ with a separate
-# static server (see Instructions.md for the full environment template).
+# static server (see docs/Instructions.md for the full environment template).
 ```
 
 Health check: `curl http://localhost:8000/health/ready` should return 200 once the
@@ -167,6 +167,10 @@ characters), while each answer still runs through the same tool authorization,
 citation checks and audit metadata. Legacy exchanges remain available and were
 backfilled into historical threads. Threads are private workflow data (not audit
 data) and are never stored in the browser.
+
+Sessions are server-side. Logging out, session expiry, account deactivation and a
+backend restart all end the session; the browser is sent back to sign-in with a
+short explanation. `SESSION_INVALIDATE_ON_STARTUP` defaults to `true`.
 
 The **AI Patient** tab is a bounded conversational workspace inside the
 patient record: a compact one-row action toolbar whose suggestions collapse
@@ -328,7 +332,6 @@ pull requests from forks receive nothing sensitive.
 MedicalPlatform/
 ├── PLAN.md                  execution plan (phases 0–15) and progress log
 ├── README.md                this file
-├── Instructions.md          AWS EC2 + Cloudflare Tunnel step-by-step
 ├── docker-compose.yml       local stack (Postgres + app container)
 ├── docker-compose.tunnel.yml optional Cloudflare Tunnel overlay
 ├── frontend/                static HTML/CSS/JS (Cloudflare Pages)
@@ -347,6 +350,8 @@ MedicalPlatform/
 │   ├── CONCEPT.md           product and AI concept overview
 │   ├── BACKLOG.md           deferred production requirements
 │   ├── DEPLOYMENT.md        provider setup, verification, rollback
+│   ├── Instructions.md      AWS EC2 + Cloudflare Tunnel step-by-step
+│   ├── AWS_DEPLOYMENT_READINESS.md  Phase 0 eligibility gate and readiness report
 │   ├── KUBERNETES.md        local Kubernetes workflow
 │   ├── AWS_FREE_TIER_DEMO_PLAN.md  one-EC2 Docker/k3s demo plan
 │   ├── ICD10_DIAGNOSIS_CODING.md  ICD-10 catalogue, assignment, print, limitations
@@ -366,6 +371,9 @@ MedicalPlatform/
   roughly 30–60 s after idle); Neon free databases **autosuspend** (slow first query);
   quotas and limits apply; **$0/month is a baseline expectation, not a guarantee**. See
   `docs/DEPLOYMENT.md` §10.
+- **AWS EC2 deployment is not provisioned.** The Phase 0 assessment is blocked on
+  owner-verified Free plan eligibility and credit balance. No AWS resources have been
+  created. See `docs/AWS_DEPLOYMENT_READINESS.md`.
 - **AI is optional.** Put `LLM_API_KEY` in `.env` and the provider auto-enables;
   `LLM_ENABLED=false` is the explicit kill switch. The current Go configuration
   uses `https://opencode.ai/inference/go` with `deepseek-v4.1-flash`, which

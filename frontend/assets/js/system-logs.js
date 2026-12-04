@@ -521,6 +521,7 @@ function openStream(query) {
     closeStream();
     setConnection('disconnected', 'Disconnected');
     setStatus('The session expired. Reload the page to reconnect.');
+    api.redirectToSignIn();
   });
   stream.onerror = () => {
     if (state.stream !== stream || state.manualClose) return;

@@ -273,6 +273,11 @@ function assertContainsText(text, expected) {
   }
 }
 
+await check('session-ending notices are localized', () => {
+  const key = 'Your session ended or the application restarted. Please sign in again.';
+  assert(BG[key] && BG[key].trim(), `missing Bulgarian session notice: ${key}`);
+});
+
 await check('AI Patient workspace labels and record counts are localized', async () => {
   for (const key of [
     'About:',

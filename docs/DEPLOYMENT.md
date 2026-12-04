@@ -19,11 +19,12 @@ Legend: `[ ]` = not yet done/verified.
 Expected cost: **$0/month baseline** (free tiers) + optional LLM pay-per-use **with a
 spend cap set in the OpenCode Console**. $0 is not guaranteed forever; see §9.
 
-> **Plan B (not implemented): AWS EKS + IAM.** If AWS hosting is required, read
-> **`docs/AWS_EKS_IAM_PLAN.md`** before creating any resource. For the
-> $100–$200 Free Tier demo, the cheaper path is **one EC2 + Docker Compose**,
-> with optional **k3s** for the Kubernetes bonus: see
-> **`docs/AWS_FREE_TIER_DEMO_PLAN.md`**. EKS is not a free-tier path.
+> **Plan B (not implemented): AWS EC2 / EKS.** If AWS hosting is required, read
+> the Phase 0 eligibility report **`docs/AWS_DEPLOYMENT_READINESS.md`** first.
+> No AWS resource may be created until the owner confirms the account plan,
+> credits and instance eligibility. For the one-EC2 Docker Compose path, see
+> **`docs/AWS_FREE_TIER_DEMO_PLAN.md`** and **`docs/Instructions.md`**; EKS is
+> documented in **`docs/AWS_EKS_IAM_PLAN.md`** and is not a free-tier path.
 
 ---
 
@@ -41,7 +42,7 @@ spend cap set in the OpenCode Console**. $0 is not guaranteed forever; see §9.
    limited to the app schemas/tables) and its database.
 3. [ ] Optionally create a separate `migrator` role for migrations when elevated rights
    are needed (matches `MIGRATION_DATABASE_URL` in the deployment template in
-   `Instructions.md`).
+   `docs/Instructions.md`).
 4. [ ] Copy the connection string; it must use TLS (`sslmode=require` — Neon enforces TLS
    by default). It becomes `DATABASE_URL` in Render (SQLAlchemy async form:
    `postgresql+asyncpg://…`).
@@ -150,6 +151,7 @@ real values.**
 | `MIGRATION_DATABASE_URL` | migration-only connection (elevated role) | local / CI, Render if migrated there | `postgresql+asyncpg://migrator:change-me@host/db` |
 | `SESSION_COOKIE_NAME` | session cookie name | Render | `cap_session` |
 | `SESSION_TTL_HOURS` | session lifetime | Render | `8` |
+| `SESSION_INVALIDATE_ON_STARTUP` | revoke all active sessions before accepting traffic after a restart (default `true`) | Render | `true` |
 | `LLM_ENABLED` | optional kill switch; omit/`true` auto-enables when a key is present, `false` force-disables | Render | *(unset)* or `false` |
 | `LLM_API_BASE_URL` | OpenCode inference base URL (standard or Go) | Render | `https://opencode.ai/inference/go` |
 | `LLM_API_KEY` | service-account key ("Models: Request" only); present key auto-enables AI | Render (secret) | `oc_sk_replace_me` |

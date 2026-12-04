@@ -86,6 +86,15 @@ def test_invalid_variable_reported_by_name_only(monkeypatch) -> None:
     assert SECRET_SENTINEL not in message
 
 
+def test_session_invalidation_on_startup_defaults_true() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_secret_key=SECRET_SENTINEL,
+        database_url="postgresql+asyncpg://app:x@localhost:5432/db",
+    )
+    assert settings.session_invalidate_on_startup is True
+
+
 def test_secret_values_never_in_repr() -> None:
     settings = Settings(
         _env_file=None,

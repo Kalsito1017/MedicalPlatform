@@ -163,3 +163,20 @@ async def revoke_all_sessions(db: AsyncSession, user_id: uuid.UUID) -> int:
     )
     await db.flush()
     return int(result.rowcount or 0)
+
+
+async def revoke_all_active_sessions(db: AsyncSession) -> int:
+    """Revoke every active session in the deployment.
+
+    Run before the application accepts traffic on startup so a process restart
+    ends every existing browser session. New sessions created after startup are
+    unaffected. Returns the number of rows revoked.
+    """
+    now = _now()
+    result = await db.execute(
+        update(UserSession)
+        .where(UserSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await db.flush()
+    return int(result.rowcount or 0)

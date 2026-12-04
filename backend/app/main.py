@@ -653,6 +653,17 @@ async def _record_startup_event() -> None:
     )
 
 
+async def _invalidate_sessions_on_startup() -> int:
+    """Revoke every active session before the restarted app accepts traffic."""
+    from app.auth.sessions import revoke_all_active_sessions
+    from app.db.base import get_session_factory
+
+    async with get_session_factory()() as db:
+        revoked = await revoke_all_active_sessions(db)
+        await db.commit()
+    return revoked
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the FastAPI application. Raises ConfigurationError on bad config."""
     settings = settings or get_settings()
@@ -663,6 +674,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         logger.info("application starting", extra={"app_env": settings.app_env})
+        if settings.session_invalidate_on_startup:
+            # Security-critical and awaited: the old sessions must be dead
+            # before the first request is accepted after a restart.
+            revoked_sessions = await _invalidate_sessions_on_startup()
+            logger.info(
+                "startup sessions invalidated",
+                extra={"count": revoked_sessions},
+            )
         # Fire-and-forget so an unavailable database can never delay startup.
         startup_event = asyncio.create_task(
             _record_startup_event()

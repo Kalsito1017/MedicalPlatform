@@ -1687,3 +1687,32 @@ Start with **Phase 0 only**. Inspect the repository, establish the baseline, and
   - 320px wide table: 903px scroll width / 211px client width inside the answer, no page overflow. Long-table and 7-line draft checks passed.
   - Screenshots: `/tmp/opencode/ai-patient-before-after-1548.png`, `/tmp/opencode/ai-patient-before-after-1440-compact.png`, `/tmp/opencode/ai-patient-1548x785-before.png`, `/tmp/opencode/ai-patient-1548x785-after.png`, `/tmp/opencode/ai-patient-1440x900-before.png`, `/tmp/opencode/ai-patient-1440x900-after.png`.
 - No backend API, model or schema changes.
+
+### 2026-12-04 — Session invalidation on expiry/end/restart
+- Added `SESSION_INVALIDATE_ON_STARTUP` (default `true`). The app lifecycle now awaits a database update that revokes **every active server-side session before accepting traffic**; sessions created after startup are unaffected. The setting is in `.env.example` and the deployment env table.
+- Kept the existing per-request checks: expired, revoked, inactive and soft-deleted sessions all resolve to anonymous. Logout and account deactivation still revoke server-side immediately.
+- Centralized client handling: any protected API `401` now redirects to `index.html?expired=1`; the sign-in page shows “Your session ended or the application restarted. Please sign in again.” and then cleans the query. Login `401` still shows the uniform invalid-credentials message; logout `401` follows the expired route; the System Logs SSE `auth_expired` event also redirects.
+- Regression coverage: startup revocation of multiple users’ sessions and survival of a post-startup session; config default; protected-page 401 redirect; expired-sign-in notice; dictionary key; existing frontend/backend suites.
+- Verification:
+  - Backend: `uv run ruff check .` PASS; `uv run pytest -q` **777 passed, 5 skipped**.
+  - Frontend: smoke **275/275**, render **136/136**, i18n **17/17**, voice **6/6**, Markdown **21/21**, graphify **4/4**, print **10/10**; security **PASS** (0 findings, 0 warnings).
+  - Real Chromium restart test: signed in → `dashboard.html`, restarted the `app` container (startup log counted 1 revoked session), reloaded → `index.html` with the session-ended notice, signed in again successfully → `dashboard.html`; no page errors. After the test, 0 active sessions remained.
+  - Runtime health: `/health/ready` ready after the restart.
+  - Screenshot: `/tmp/opencode/session-expired-notice.png`.
+- No API schema or database migration changes. Limitation: startup invalidation assumes one application process (the current uvicorn/docker deployment); multiple replicas would need a deployment-wide boot epoch instead of each process revoking the shared table. There is no refresh-token flow.
+
+### 2026-12-04 — AWS free-tier LLM key is a backend-only secret
+- Documented the AWS free-tier/EC2 path explicitly: `LLM_API_KEY` is a backend/app-only secret; `LLM_API_BASE_URL` and `LLM_MODEL` are matching runtime config. The canonical copy lives in SSM Parameter Store (`SecureString`) or Secrets Manager, is read by the instance role under a one-parameter/secret ARN, and is injected into the gitignored `600` runtime `.env` only at deploy/restart time. It is never in the static frontend, Docker image, build args, Git, CI logs, user-data, the AMI, or a committed `.env`.
+- Documented behavior without the key: AI ask/interpret endpoints return `503 dependency_unavailable`; login, patients, appointments, print/PDF and speech-to-text still work. The transcript-correction analysis degrades to deterministic suggestions with `analysis_available: false`. A non-empty key auto-enables AI unless `LLM_ENABLED=false`.
+- Documented the boundary: the private `speech`/`speech-fast` whisper.cpp containers and the in-process MCP tools do **not** need an LLM key.
+- Files: `docs/AWS_FREE_TIER_DEMO_PLAN.md` (§5.1, §5.3.1, §5.4, §5.6, §8, §9), `docs/Instructions.md` (§6, §6.1), this entry.
+- Verification: `python3 scripts/security_check.py` **PASS — 0 findings, 0 warnings**; `git diff --check` clean. Docs-only change; no application behavior or dependencies changed.
+
+### 2026-12-04 — AWS EC2 Phase 0 eligibility gate
+- Added `docs/AWS_DEPLOYMENT_READINESS.md`: the Phase 0 eligibility report, repository inspection (services, profiles, ports, health, volumes, startup), blockers, candidate one-EC2 architecture, itemized public-list-price estimate, post-approval execution gates, and strict-free fallback.
+- Documented both AWS programmes: legacy accounts created before 2025-07-15 (12-month micro/EBS/IPv4 allowances, then pay-as-you-go) and credit-based Free plan accounts created on/after 2025-07-15 ($100 + up to $100, six months or credit depletion, selected services). The owner must verify creation date, plan, credits, expiration, instance eligibility and usage in Billing before any resource is created.
+- No AWS resources were created and no `aws` CLI command was run. Deployment is **BLOCKED** pending explicit owner confirmation and evidence.
+- Corrected the AWS runbook’s unsafe older advice: removed the 2 GB + Base + swap recommendation, documented the approved `large-v3-turbo-q8_0` requirement and the 4 GB `c7i-flex.large` candidate, 2/2 speech threads, `speech-fast` as the first service to disable, and “do not mask insufficient RAM with swap”.
+- Added encrypted `pg_dump` + restore-test guidance, 7-daily/4-weekly retention, a destructive `down -v` warning, EBS encryption at launch, and no S3/snapshot creation without owner approval.
+- Fixed stale `Instructions.md` links to `docs/Instructions.md`; added the Phase 0 report to README/DEPLOYMENT references.
+- Verification: `python3 scripts/security_check.py` **PASS — 0 findings, 0 warnings**; `git diff --check` clean. Docs-only change; no AWS resources, application behavior or dependencies changed.

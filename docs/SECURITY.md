@@ -96,7 +96,7 @@ browser storage.
 - Only the hash is stored (`admin.staff_user.password_hash`). Plaintext passwords exist
   only transiently at login/seed time and are never logged, echoed, or committed.
 - Demo account passwords are supplied at **seed time** via `DEMO_*` environment
-  variables (see `Instructions.md`), never committed to the repository.
+  variables (see `docs/Instructions.md`), never committed to the repository.
 
 ### Sessions
 
@@ -106,10 +106,17 @@ browser storage.
   DELETE from carrying the cookie; top-level GET navigation is tolerated so links into
   the app work), **`Path=/`**.
 - Expiry: `SESSION_TTL_HOURS` (default 8). Expired sessions are rejected with `401`.
+- Restart invalidation: `SESSION_INVALIDATE_ON_STARTUP=true` (default) revokes every
+  active session before the app accepts traffic. Restarting the backend therefore
+  forces every browser back to sign-in; sessions created after startup are unaffected.
 - Revocation: logout (`POST /api/v1/auth/logout`) invalidates the session server-side;
   deactivating a user (`PATCH /api/v1/staff/{user_id}` with `is_active: false`) prevents
   further use because the session resolves to a user that is no longer active. A "revoke
   all sessions for a user" admin UI is a backlog item (`docs/BACKLOG.md`).
+- Client handling: any protected API `401` redirects to
+  `index.html?expired=1`, which explains that the session ended or the application
+  restarted. The login page keeps the uniform invalid-credentials message for a
+  failed sign-in.
 
 ### CSRF
 
@@ -404,7 +411,7 @@ Controls:
 ## 5. Secrets handling
 
 - All secrets live in **environment variables** (local `.env`; host dashboard in
-  production). `.env` is gitignored; the deployment template in `Instructions.md`
+  production). `.env` is gitignored; the deployment template in `docs/Instructions.md`
   contains placeholders only and no real values.
 - Nothing secret is committed: no keys, no passwords, no database dumps, no real data.
   This is verified before each publish (repo + git history review).
@@ -460,8 +467,10 @@ Public availability is not the same as being compliant or safe for clinical use.
   (Redis or a database table) is required before scaling out. There is no edge
   WAF/DDoS protection beyond what the hosting providers provide.
 - Sessions expire after `SESSION_TTL_HOURS` (default 8 hours) and are then
-  rejected with `401`; there is no refresh-token or "log out everywhere" UI
-  (deactivating a user revokes all their sessions server-side).
+  rejected with `401`; an application restart also revokes all active sessions.
+  There is no refresh-token or multi-replica shared-session-epoch design yet;
+  the startup invalidation assumes one application process (the current
+  deployment), and scaling to replicas needs a deployment-wide boot epoch.
 - CSP is strict but hash-based for the single inline page bootstrap: pages may
   not add inline scripts/styles/handlers without breaking, and page edits
   require a backend restart to recompute the hashes. The dev docs UI uses a

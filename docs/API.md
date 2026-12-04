@@ -51,6 +51,9 @@ Filter parameters are bounded and validated; unknown filters are a `validation_e
 - Session cookie: `cap_session`, `HttpOnly; Secure; SameSite=Lax; Path=/`.
 - CSRF: double-submit. Non-GET requests require header `X-CSRF-Token` matching the `csrf_token` cookie.
 - Every protected endpoint is authorized **server-side**. UI hiding is never the control.
+- Expiry/restart: expired sessions, logout and a backend restart all invalidate the
+  server-side session. A protected request then returns `401 unauthenticated`; the
+  browser redirects to sign-in with a session-ended notice.
 
 ### Idempotent mutations (`Idempotency-Key`, wave UI-B)
 

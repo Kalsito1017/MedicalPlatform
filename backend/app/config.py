@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     # --- Sessions (consumed by the Phase 5 auth agent) ---
     session_cookie_name: str = "cap_session"
     session_ttl_hours: int = 8
+    # Revoke every server-side session before accepting traffic on startup.
+    # This makes an application restart end all existing browser sessions.
+    session_invalidate_on_startup: bool = True
     # Session/CSRF cookie `Secure` attribute: None = automatic (Secure when
     # APP_ENV=production or the request arrives over HTTPS); True/False force it.
     session_cookie_secure: bool | None = None
