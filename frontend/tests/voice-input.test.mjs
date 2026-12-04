@@ -29,6 +29,16 @@ function assertContainsLocal(text, needle, message) {
   assert(String(text).includes(needle), `${message} — expected to find ${JSON.stringify(needle)}`);
 }
 
+/** Wait for a timer-driven DOM change instead of assuming an exact CI tick. */
+async function waitFor(predicate, timeoutMs = 3000, stepMs = 25) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await settle(stepMs);
+  }
+  return predicate();
+}
+
 function installFakeMedia() {
   let stoppedTracks = 0;
   let contextsClosed = 0;
@@ -347,8 +357,10 @@ await check('voice-input processing can be cancelled and stale results are ignor
     assert(surface.getAttribute('aria-busy') === 'true', 'processing surface must be busy');
     const processingTimer = surface.querySelector('.voice-input__processing-timer');
     assert(processingTimer && !processingTimer.hidden, 'processing elapsed timer missing');
-    await settle(1050);
-    assert(/^00:0[1-9]$/.test(textOf(processingTimer)), 'processing elapsed timer did not advance');
+    const timerAdvanced = await waitFor(
+      () => /^00:0[1-9]$/.test(textOf(processingTimer)),
+    );
+    assert(timerAdvanced, 'processing elapsed timer did not advance');
     const cancel = surface.querySelector('.voice-input__view.voice-input__processing')
       .querySelectorAll('button')
       .find((button) => textOf(button) === 'Cancel');
