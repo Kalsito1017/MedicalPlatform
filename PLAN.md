@@ -1716,3 +1716,11 @@ Start with **Phase 0 only**. Inspect the repository, establish the baseline, and
 - Added encrypted `pg_dump` + restore-test guidance, 7-daily/4-weekly retention, a destructive `down -v` warning, EBS encryption at launch, and no S3/snapshot creation without owner approval.
 - Fixed stale `Instructions.md` links to `docs/Instructions.md`; added the Phase 0 report to README/DEPLOYMENT references.
 - Verification: `python3 scripts/security_check.py` **PASS — 0 findings, 0 warnings**; `git diff --check` clean. Docs-only change; no AWS resources, application behavior or dependencies changed.
+
+### 2026-12-04 — Short Bulgarian speech profile measured and rejected
+- Benchmarked 50 manually authored synthetic Bulgarian clinical phrases (2.0–18.1 s; 47 at ≤15 s, Piper `bg_BG-dimitar-medium`, 16 kHz mono) through the live private services with the production request form: full-context `large-v3-turbo-q8_0`, `large-v3-turbo-q5_0`, `base-q5_1`, and both large models with `audio_ctx=768`.
+- Q8_0 full context on the ≤15 s subset: WER/CER 0.317/0.162, critical facts 64.7%, number recall 92.0%, 25/47 clinically clean, median 19.16 s. Q5_0 was slower (24.96 s) and changed 14/47 transcripts. Base was fast (2.48 s) but failed names/medications/numbers (21.2% facts, 44.0% numbers).
+- The 768-position profile nearly halved latency (Q8_0 9.20 s median) but regressed critical facts to 60.0%, number recall to 86.0%, clean items to 22/47, and changed 27/47 transcripts. Q5_0+ctx was no better and slightly slower. This fails the no-regression gate.
+- Decision: **no fast Bulgarian route**; explicit Bulgarian and Auto remain on the full-context Q8_0 model. No production routing, model, Compose or dependency change was made. The synthetic absolute accuracy is still not clinical validation (drug-name and creatinine/eGFR errors remain).
+- Files: `docs/SPEECH_RECOGNITION.md` (new short-BG benchmark section and corrected `audio_ctx` history), this entry.
+- Verification: security scan PASS; diff check clean. No application code changed.

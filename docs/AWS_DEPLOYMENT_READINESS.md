@@ -224,6 +224,10 @@ flowchart LR
   443.
 - `speech-fast` is optional and is the first service to disable if the 4 GiB
   host is unstable. `VOICE_MAX_CONCURRENT_INFERENCES=1` remains.
+- Do **not** add a second large multilingual model for a Bulgarian fast route:
+  the 2026-12-04 50-phrase benchmark measured a reduced-context Q8 profile and
+  rejected it for critical-fact/number regressions (see
+  `docs/SPEECH_RECOGNITION.md`).
 - The app never receives AWS administrative credentials. The optional
   `LLM_API_KEY` is server-side only (SSM/Secrets Manager, injected at runtime).
 

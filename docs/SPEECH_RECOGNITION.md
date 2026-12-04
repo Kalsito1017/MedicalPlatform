@@ -4,8 +4,9 @@
 whisper.cpp), with no claim of production readiness. The automated tests cover
 the API, sync and async job paths, binding, conversion, cleanup, ownership,
 capacity, and a mocked speech-service boundary. A synthetic BG/EN benchmark was
-run on 2026-11-30 on the development host; it is not a clinical validation.
-Physical microphone/Brave/Chrome permission prompts remain a manual check.
+run on 2026-11-30, and a 50-phrase short-BG benchmark on 2026-12-04 rejected a
+reduced-context fast route; neither is a clinical validation. Physical
+microphone/Brave/Chrome permission prompts remain a manual check.
 
 The whisper.cpp image is pinned to release **v1.9.5** (source tarball SHA-256
 `ff1a9053…0dc1720`). The default model is the measured
@@ -105,6 +106,44 @@ used about 2.7× the memory. F16 Turbo was slightly more accurate in English but
 slower and used ~1.9 GiB. Base Q5_1 was fast but unusable for Bulgarian clinical
 text. Accuracy errors in the accepted models still included names and drug
 spellings; the benchmark is not a substitute for clinical validation.
+
+### Short Bulgarian fast profile — measured and rejected (2026-12-04)
+
+The short-BG route was re-benchmarked with 50 manually authored synthetic
+Bulgarian clinical phrases (2.0-18.1 s; 47 at <= 15 s), generated with Piper
+`bg_BG-dimitar-medium` at 16 kHz mono. The same clips used the production
+request form: explicit `bg`, VAD, the Bulgarian medical prompt at >= 8 s,
+`best_of=1`, no timestamps and no language probabilities. WER/CER and critical
+facts were scored against the authored references, not Whisper output.
+
+| Profile (route subset <= 15 s) | Items | WER | CER | Critical facts | Numbers | Text = Q8 full | Median | p90 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Q8_0 full context | 47 | 0.317 | 0.162 | 64.7% | 92.0% | 47/47 | 19.16 s | 21.82 s |
+| Q5_0 full context | 47 | 0.316 | 0.152 | 63.5% | 92.0% | 33/47 | 24.96 s | 27.20 s |
+| Base Q5_1 full context | 47 | 0.963 | 0.419 | 21.2% | 44.0% | 0/47 | 2.48 s | 3.82 s |
+| Q8_0 `audio_ctx=768` | 47 | 0.465 | 0.253 | 60.0% | 86.0% | 20/47 | 9.20 s | 10.10 s |
+| Q5_0 `audio_ctx=768` | 47 | 0.463 | 0.255 | 60.0% | 86.0% | 20/47 | 9.29 s | 11.30 s |
+
+Findings:
+
+- The 768-position profile nearly halved latency but **regressed clinical
+  accuracy**: route-subset critical facts fell from 64.7% to 60.0%, number
+  recall from 92.0% to 86.0%, clean items from 25/47 to 22/47, and only 20/47
+  normalized transcripts matched full context. That is not acceptable for
+  Bulgarian clinical terminology.
+- Q5_0 was marginally different in WER but slower than Q8_0 in both profiles;
+  it is a lower-memory fallback, not a fast Bulgarian model.
+- Base Q5_1 remained fast but failed names, medications and numbers; it must
+  never handle Bulgarian or Auto.
+- **Decision: no fast Bulgarian route is added.** Explicit Bulgarian, Auto and
+  English recordings continue to use the existing routes; Bulgarian stays on
+  the full-context Q8_0 model. The measured `audio_ctx` speedup does not justify
+  the accuracy regression, and a second large multilingual service is not
+  introduced without a passing benchmark.
+- The absolute synthetic accuracy is still not clinical validation: even the
+  full-context model missed drug names and changed creatinine/eGFR terms on
+  this Piper corpus. Real de-identified Bulgarian audio and clinician review
+  remain required.
 
 ### Inference parameters tested
 
@@ -233,8 +272,10 @@ throttling (196.6 s throttled) and was slower. No thread increase was adopted.
 
 Reduced `audio_ctx` was tested and **rejected**: `audio_ctx=512` made the exact
 English phrase 3.7 s explicit, but a Bulgarian clinical clip dropped from WER
-0.625 to 4.0 and lost metformin/number terms. Contexts 768/1024 preserved the
-Bulgarian score but lost English key terms. Full context is retained because the
+0.625 to 4.0 and lost metformin/number terms. The 2026-12-04 50-phrase
+short-BG benchmark confirmed that `audio_ctx=768` nearly halved latency but
+regressed critical facts (64.7% -> 60.0%) and number recall (92.0% -> 86.0%);
+see “Short Bulgarian fast profile” above. Full context is retained because the
 task requires avoiding a Bulgarian recognition regression.
 
 Residual: the safe explicit-language path is ~14-22 s stop-to-preview depending
