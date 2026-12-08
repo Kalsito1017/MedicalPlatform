@@ -62,7 +62,7 @@ services:
       # Optional speech profile. Without it the voice endpoint fails closed
       # with 503 and manual scheduling keeps working. Override in repo-root
       # .env when pointing at a different private speech origin.
-      WHISPER_BASE_URL: ${WHISPER_BASE_URL:-http://speech:8080}
+      WHISPER_BASE_URL: ${WHISPER_BASE_URL-http://speech:8080}
       # Optional fast English-only service; set it to an empty value to
       # disable the fast path and keep every recording on the large model.
       WHISPER_FAST_BASE_URL: ${WHISPER_FAST_BASE_URL-http://speech-fast:8080}
