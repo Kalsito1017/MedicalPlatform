@@ -13266,6 +13266,7 @@ body.ai-patient-tab-active .tabs {
   width: 100%;
   max-width: none;
   margin-inline: 0;
+  padding-top: var(--space-3);
   padding-inline: var(--space-5);
 }
 
@@ -13341,7 +13342,7 @@ body.ai-patient-tab-active .tabs {
   }
 
   .appointments-page #main {
-    padding-top: var(--space-4);
+    padding-top: var(--space-3);
   }
 }
 

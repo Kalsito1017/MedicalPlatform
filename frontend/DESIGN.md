@@ -1009,7 +1009,9 @@ not a permanent sidebar or top panel. The nav item appears only with
 `appointment:read`; New/Cancel/Voice Scheduling only with
 `appointment:write`; Availability only with
 `appointment:manage_availability`. Hiding is UX only — the backend returns 403
-for a nurse and for a doctor naming another doctor.
+for a nurse and for a doctor naming another doctor. The appointments page uses
+a compact `--space-3` top inset so the page heading starts directly below the
+topbar instead of leaving an empty band above the calendar.
 
 **Calendar views.** Month (6×7 grid, Monday-first), week (seven day columns),
 day (timeline + working hours + available-slot buttons), and upcoming (next 30

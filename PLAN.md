@@ -1798,3 +1798,8 @@ Start with **Phase 0 only**. Inspect the repository, establish the baseline, and
 - Cleanup now happens exactly once on the native `close` event; no double timers, no stale scroll lock and no focus dropped on a hidden confirmation button. Reopening starts clean.
 - Tests added: Keep working returns focus to the transcript; a second Escape dismisses the guard without closing and returns focus to the work area; the existing empty/Escape/discard/focus-restoration assertions remain.
 - Verification: frontend smoke **284/284**, render-path **148/148**, i18n **17/17**, graphify **4/4**, print **10/10**, Markdown **21/21**, voice **6/6**; security scan PASS. Real Chromium: empty close ~226ms, reduced-motion close ~28ms, guard Keep focus restored to the transcript, Escape dismissed the guard while keeping the modal open, discard closed and returned focus to **Voice Scheduling**, reopening was clean, and no page errors occurred.
+
+### 2026-12-09 — Compact Appointments page header inset
+- Reduced the Appointments-specific main top inset from `--space-6`/`--space-4` to `--space-3`, removing the empty band between the sticky topbar and the page heading at every breakpoint.
+- Measured real Chromium: at 1570×853 the heading moved from y=109 to y=89 and the calendar card from y=222 to y=202; at 1920×1080 the heading moved from y=125 to y=100. Mobile uses the same compact inset. No horizontal overflow at 1920, 1570, 1440, 1280, 1041, 768 or 390 widths.
+- Updated `docs/screenshots/appointments-calendar-1570x853.png` and `appointments-calendar-390x844.png`; added the CSS marker to the smoke contract. Frontend smoke **284/284**, render **148/148**, other frontend suites unchanged.

@@ -431,6 +431,7 @@ await check('appointments uses a full-width calendar and guarded voice modal', a
   for (const marker of [
     '.appointments-page #main',
     'max-width: none;',
+    'padding-top: var(--space-3);',
     '.voice-modal {',
     'width: min(720px, calc(100vw - 48px));',
     'max-height: 85vh;',
