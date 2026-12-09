@@ -58,7 +58,7 @@ The product surface includes a permission-scoped **My Day** dashboard, patient r
 - ✅ **Appointments:** calendar, availability, conflict-safe writes under PostgreSQL advisory locks, history and CSV export.
 - ✅ **Voice scheduling:** optional private whisper.cpp transcription with explicit doctor review before a transcript reaches the AI.
 - ✅ **AI Patient and AI Assistant:** guarded tool calls, citations, source references and Markdown rendered through an XSS-safe boundary.
-- ✅ **Background AI jobs:** durable PostgreSQL status rows, global completion notifications and page-reload recovery.
+- ✅ **Background AI jobs:** durable PostgreSQL status rows, animated global completion toasts, a persistent topbar notification center and page-reload recovery.
 - ✅ **Internal messaging:** caller-private inbox/sent views, unread counts and bounded attachments.
 - ✅ **Admin operations:** staff/role management, audit history, analytics and live system logs.
 - ✅ **EN/BG localization:** English and Bulgarian strings, responsive layouts and three theme modes.

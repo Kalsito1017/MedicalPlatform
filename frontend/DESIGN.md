@@ -1419,3 +1419,42 @@ With JavaScript, the stored/system choice wins and updates live.
   does not erase the rest of the page. No clinical payload, prompt or answer is
   stored in browser storage. English/Bulgarian strings are translated through
   the shared i18n dictionary.
+
+## 21. Global AI completion notifications (2026-12-09)
+
+- **Placement:** `.ai-toast-region` is fixed at the viewport's top-right, 24px
+  from the right edge and 88px from the top on a one-row topbar. The topbar can
+  wrap to two or three rows at tablet/phone widths, and on the mobile shell the
+  sticky topbar can start below the sidebar. `notification-center.js` measures
+  the topbar's actual viewport bottom on mount, resize and scroll and publishes
+  one `--ai-notification-top` custom property on the document element; CSS owns
+  the rest of the offset. This is the second sanctioned style write (the first
+  is `--sheet-dy`), and `smoke.mjs` asserts it is the only write in the module.
+  At ≤620px the region spans the viewport with 12px safe-area margins, the
+  toast becomes full-width, and the region/panel cap their height to the
+  remaining viewport so the stack cannot cover navigation controls.
+- **Toast motion:** completion toasts enter with opacity 0 → 1,
+  `translateY(14px) → 0` and `scale(0.96) → 1` over 300ms using `--ease-out`.
+  Exit is a 200ms opacity/`translateY(-6px)` transition. The global
+  `prefers-reduced-motion` rule disables both. There are no gradients,
+  flashing, bouncing or attention loops.
+- **Card anatomy:** a success check or warning/alert icon, title, description,
+  one primary action and a keyboard-focusable close button. Copy is generic
+  and content-free: no question, answer, patient name, MRN, transcript or
+  clinical text is rendered or logged.
+- **Stacking and timing:** at most three toasts are visible; further jobs wait
+  in memory while the persistent center lists every unacknowledged terminal
+  job. Auto-dismiss is 8s, pauses while hovered or focused, and deliberately
+  does **not** acknowledge the job. Only the action or the close button
+  acknowledges it. A dismissed toast never deletes the durable result.
+- **Persistent center:** the topbar bell is mounted on every authenticated page
+  by `ai-jobs.startAiJobNotifications`. It shows an unread badge and a
+  non-modal, scrollable panel. The panel is backed by the existing owner-scoped
+  `/api/v1/ai/jobs` read model — there is no second job tracker and no browser
+  storage of job content. Clicking an item marks it read and opens the exact
+  thread or patient AI tab.
+- **Accessibility:** the toast region is `role="status"` with
+  `aria-live="polite"`; the bell exposes `aria-haspopup`, `aria-expanded` and an
+  updated accessible name. Close/action are real buttons, Escape dismisses the
+  focused toast and the open center, and focus is never moved automatically.
+  Error/success colors use the existing semantic tokens in both themes.

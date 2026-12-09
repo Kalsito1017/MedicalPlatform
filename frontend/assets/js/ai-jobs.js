@@ -13,8 +13,7 @@
 // ---------------------------------------------------------------------------
 
 import * as api from './api.js';
-import * as i18n from './i18n.js';
-import * as toast from './toast.js';
+import * as notificationCenter from './notification-center.js';
 
 const POLL_MS = 5000;
 const RETRY_MS = 15000;
@@ -107,34 +106,50 @@ function ackQuietly(jobId) {
   });
 }
 
-function notify(job) {
-  const assistant = job.kind !== 'patient';
-  const failed = job.status === 'failed';
-  const title = failed
-    ? (assistant
-      ? i18n.t('AI Assistant request failed')
-      : i18n.t('AI Patient request failed'))
-    : (assistant
-      ? i18n.t('AI Assistant has finished!')
-      : i18n.t('AI Patient response is ready!'));
-  const detail = failed
-    ? i18n.t('Open the conversation to review what happened.')
-    : (assistant
-      ? i18n.t('Your response is ready. Open the conversation to view it.')
-      : i18n.t('Your requested analysis has been completed. Open the patient conversation to view it.'));
-  const actionLabel = assistant ? i18n.t('Open Conversation') : i18n.t('View Response');
+const PATIENT_BRIEF_PREFIXES = [
+  'Summarize this patient:',
+  'Обобщете този пациент:',
+];
 
-  toast.showToast({
-    message: `${title} ${detail}`,
+/** A bounded label hint; the stored question is never rendered or logged. */
+export function isPatientBriefJob(job) {
+  return job
+    && job.kind === 'patient'
+    && typeof job.question === 'string'
+    && PATIENT_BRIEF_PREFIXES.some((prefix) => job.question.startsWith(prefix));
+}
+
+/** Generic, content-free notification copy for both the toast and the center. */
+function describeJob(job) {
+  const failed = job.status === 'failed';
+  const brief = isPatientBriefJob(job);
+  const patient = job.kind === 'patient';
+  if (brief) {
+    return {
+      tone: failed ? 'error' : 'success',
+      titleKey: failed ? 'Patient Brief failed' : 'Patient Brief is ready',
+      messageKey: failed
+        ? 'The request did not complete. Open the conversation to review what happened.'
+        : 'Your appointment preparation is complete.',
+      actionKey: 'View Patient Brief',
+    };
+  }
+  return {
     tone: failed ? 'error' : 'success',
-    actionLabel,
-    onAction: async () => {
-      ackQuietly(job.id);
-      window.location.assign(jobUrl(job));
-    },
-    onDismiss: () => ackQuietly(job.id),
-    duration: 0,
-  });
+    titleKey: failed
+      ? (patient ? 'AI Patient — Task failed' : 'AI Assistant — Task failed')
+      : (patient ? 'AI Patient — Task completed' : 'AI Assistant — Task completed'),
+    messageKey: failed
+      ? 'The request did not complete. Open the conversation to review what happened.'
+      : (patient
+        ? 'Your patient-scoped response is ready. Open the conversation to view it.'
+        : 'Your response is ready. You can continue where you left off.'),
+    actionKey: failed ? 'View details' : 'View response',
+  };
+}
+
+function notify(job) {
+  notificationCenter.publish(job);
 }
 
 function schedule(ms) {
@@ -151,8 +166,10 @@ async function refresh() {
   if (state.stopped || state.inFlight || !state.user) return;
   state.inFlight = true;
   try {
-    const page = await listJobs({ limit: 50 });
+    const page = await listJobs({ limit: 100 });
     const items = Array.isArray(page && page.items) ? page.items : [];
+    const terminal = items.filter((job) => job && (job.status === 'completed' || job.status === 'failed'));
+    notificationCenter.syncJobs(terminal);
     let active = 0;
     for (const job of items) {
       if (!job || !job.id) continue;
@@ -164,7 +181,8 @@ async function refresh() {
       state.notified.add(String(job.id));
       if (isViewingJob(job)) {
         // The page already has the conversation open. Let it refresh in place
-        // and suppress the redundant toast.
+        // and suppress the redundant toast/center entry.
+        notificationCenter.forget(job.id);
         ackQuietly(job.id);
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
           window.dispatchEvent(new CustomEvent('medicore:ai-job-finished', { detail: { job } }));
@@ -197,11 +215,25 @@ function onJobCreated() {
 }
 
 export function startAiJobNotifications(user) {
-  if (!userCanRead(user)) return;
+  if (!userCanRead(user)) {
+    stopAiJobNotifications();
+    return;
+  }
   // Called once per authenticated page load. Reset any module state left by a
   // prior page (the real app does a full navigation; the test DOM reuses the
   // module instance), then perform the immediate recovery read.
   stopAiJobNotifications();
+  notificationCenter.mount({
+    user,
+    describeJob,
+    onOpen: (job) => {
+      ackQuietly(job.id);
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.assign(jobUrl(job));
+      }
+    },
+    onAck: (job) => ackQuietly(job.id),
+  });
   state.user = user;
   state.stopped = false;
   state.needsRefresh = false;
@@ -215,6 +247,7 @@ export function startAiJobNotifications(user) {
 
 export function stopAiJobNotifications() {
   state.stopped = true;
+  notificationCenter.unmount();
   state.user = null;
   state.inFlight = false;
   state.needsRefresh = false;
