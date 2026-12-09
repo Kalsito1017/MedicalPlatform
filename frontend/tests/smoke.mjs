@@ -426,6 +426,78 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
 });
 
+await check('appointments uses a full-width calendar and guarded voice modal', async () => {
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.appointments-page #main',
+    'max-width: none;',
+    'padding-top: var(--space-3);',
+    '.voice-modal {',
+    'width: min(720px, calc(100vw - 48px));',
+    'max-height: 85vh;',
+    '@keyframes voice-modal-in',
+    'voice-backdrop-in',
+    'backdrop-filter: blur(6px)',
+    'body.voice-modal-open',
+    '@media (max-width: 767px)',
+    'inset: auto 12px 12px;',
+    '.voice-modal__confirm',
+  ]) {
+    assert(css.includes(marker), `appointments layout missing ${marker}`);
+  }
+  const js = await readFile(path.join(jsDir, 'appointments.js'), 'utf8');
+  for (const marker of [
+    'voice-scheduling-dialog',
+    'voiceHasWork',
+    'VOICE_SILENCE_MS',
+    'silenceAutoStop',
+    'Were you talking?',
+    'closeVoiceModal',
+    'voice-close-confirm',
+    'dismissVoiceCloseConfirm',
+    'focusVoiceWork',
+    'onVoiceDialogClosed',
+    'VOICE_MODAL_EXIT_MS',
+    'showModal',
+    'trapVoiceModalFocus',
+    'AbortController',
+  ]) {
+    assert(js.includes(marker), `appointments voice modal missing ${marker}`);
+  }
+  assert(!js.includes('interpretAndOpenModal'), 'voice workflow must render proposals inside the modal');
+  const html = await readFile(path.join(frontendRoot, 'appointments.html'), 'utf8');
+  const calendar = html.indexOf('id="appointments-calendar-card"');
+  const voice = html.indexOf('id="voice-scheduling-dialog"');
+  assert(calendar > 0 && voice > calendar, 'calendar must precede the on-demand voice dialog');
+  assert(!html.includes('class="card voice-card"'), 'voice scheduling must not be a permanent page panel');
+});
+
+await check('shared dialogs stay within the viewport and expose a close control', async () => {
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.dialog {',
+    'max-height: calc(100dvh - 2rem);',
+    '.dialog__inner {',
+    '.dialog__body {',
+    'overflow-y: auto;',
+    'overscroll-behavior: contain;',
+    '.dialog__close {',
+    '.dialog__close svg',
+    '85dvh',
+  ]) {
+    assert(css.includes(marker), `responsive dialog layout missing ${marker}`);
+  }
+  const js = await readFile(path.join(jsDir, 'ui.js'), 'utf8');
+  for (const marker of [
+    'dialog__close',
+    "aria-label': 'Close'",
+    'ICONS.x',
+    'closeButton.addEventListener',
+  ]) {
+    assert(js.includes(marker), `dialog close control missing ${marker}`);
+  }
+});
+
 await check('voice-input component is integrated and AI-independent', async () => {
   const source = stripComments(await readFile(path.join(jsDir, 'voice-input.js'), 'utf8'));
   for (const marker of [
@@ -508,6 +580,12 @@ await check('appointments.html: calendar, voice, and availability surfaces prese
     'id="view-switcher"',
     'id="appointments-calendar"',
     'id="appointments-upcoming"',
+    'id="voice-open"',
+    'id="voice-scheduling-dialog"',
+    'id="voice-modal-close"',
+    'id="voice-close-confirm"',
+    'id="voice-close-keep"',
+    'id="voice-close-discard"',
     'id="voice-listener"',
     'id="voice-record"',
     'id="voice-waveform"',
@@ -517,6 +595,7 @@ await check('appointments.html: calendar, voice, and availability surfaces prese
     'value="auto" selected',
     'id="voice-suggestions"',
     'id="voice-interpret"',
+    'Propose Appointment',
     'id="voice-example"',
     'id="voice-example-text"',
     'id="voice-example-use"',

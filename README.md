@@ -55,8 +55,8 @@ The product surface includes a permission-scoped **My Day** dashboard, patient r
 - ✅ **My Day:** one bounded dashboard request with today's schedule, upcoming visits, recent completions, unread messages, AI activity and explicit follow-up availability.
 - ✅ **Role-aware authorization:** Doctor, Nurse and Admin permissions enforced server-side; the UI is never the control.
 - ✅ **Clinical records:** synthetic patients, encounters, diagnoses with ICD-10 coding, labs, prescriptions and printable records.
-- ✅ **Appointments:** calendar, availability, conflict-safe writes under PostgreSQL advisory locks, history and CSV export.
-- ✅ **Voice scheduling:** optional private whisper.cpp transcription with explicit doctor review before a transcript reaches the AI.
+- ✅ **Appointments:** a full-width month/week/day/year/upcoming calendar, availability, conflict-safe writes under PostgreSQL advisory locks, history and CSV export.
+- ✅ **Voice scheduling:** an on-demand, focus-trapped modal with optional private whisper.cpp transcription, guarded discard and explicit doctor review before a transcript reaches the AI.
 - ✅ **AI Patient and AI Assistant:** guarded tool calls, citations, source references and Markdown rendered through an XSS-safe boundary.
 - ✅ **Background AI jobs:** durable PostgreSQL status rows, animated global completion toasts, a persistent topbar notification center and page-reload recovery.
 - ✅ **Internal messaging:** caller-private inbox/sent views, unread counts and bounded attachments.
@@ -82,6 +82,18 @@ MediCore will not claim a clinical or security property it does not have:
 </p>
 
 <p align="center"><sub>My Day — permission-scoped schedule, unread messages, AI activity and follow-up availability (synthetic data).</sub></p>
+
+<p align="center">
+  <img src="./docs/screenshots/appointments-calendar-1570x853.png" alt="MediCore Appointments full-width month calendar with a secondary Voice Scheduling action" width="900">
+</p>
+
+<p align="center"><sub>Appointments — the calendar keeps the full workspace; voice scheduling opens only when requested (synthetic data).</sub></p>
+
+<p align="center">
+  <img src="./docs/screenshots/appointments-voice-modal-1570x853.png" alt="MediCore Voice Scheduling modal over the appointment calendar" width="900">
+</p>
+
+<p align="center"><sub>Voice Scheduling — guarded modal with explicit transcription, proposal review and creation confirmation (synthetic data).</sub></p>
 
 ## Get started
 
@@ -176,7 +188,7 @@ Full detail: `docs/ARCHITECTURE.md`.
 3. Search for a patient and review demographics, summary, labs, prescriptions, encounters, diagnoses and the printable record.
 4. Open **AI Patient** for a patient-scoped question or the existing summary workflow.
 5. Open **AI Assistant** for a general lookup or a server-side conversation thread.
-6. Use **Appointments** for the calendar, availability, history and voice-assisted scheduling.
+6. Use **Appointments** for the full calendar, availability, history and optional voice-assisted scheduling in the guarded modal.
 7. Admins can manage staff, review audit history, open analytics and follow live system logs.
 
 ## Security and limits

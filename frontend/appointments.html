@@ -26,7 +26,7 @@
     window.__APP_CONFIG__ = window.__APP_CONFIG__ || {};
   </script>
 </head>
-<body>
+<body class="appointments-page">
 
   <div class="app-shell">
     <aside class="sidebar">
@@ -90,80 +90,16 @@
             <button class="btn btn-secondary" type="button" id="availability-open" hidden>
               Availability
             </button>
+            <button class="btn btn-secondary" type="button" id="voice-open" aria-haspopup="dialog" aria-controls="voice-scheduling-dialog" hidden>
+              <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path d="M9.5 21h5"/></svg>
+              Voice Scheduling
+            </button>
             <button class="btn btn-primary" type="button" id="appointment-new" hidden>
               <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
               New appointment
             </button>
           </div>
         </div>
-
-        <section class="card voice-card" id="voice-region" aria-label="Voice scheduling" hidden>
-          <div class="voice-card__head voice-card__head--compact">
-            <label class="field field--inline">
-              <span class="visually-hidden">Transcript language (auto-detect or manual)</span>
-              <select id="voice-language">
-                <option value="auto" selected>Auto-detect</option>
-                <option value="bg">Bulgarian</option>
-                <option value="en">English</option>
-              </select>
-            </label>
-          </div>
-          <div class="voice-listener" id="voice-listener" data-state="idle">
-            <button class="voice-listener__orb" id="voice-record" type="button"
-                    aria-label="Start voice recording" aria-describedby="voice-listener-help">
-              <span class="voice-listener__core">
-                <span class="voice-listener__mic" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path d="M9.5 21h5"/></svg>
-                </span>
-                <span class="voice-listener__spinner" aria-hidden="true"></span>
-              </span>
-            </button>
-            <p class="voice-listener__status" id="voice-status" role="status" aria-live="polite">Tap to speak</p>
-            <p class="voice-listener__timer" id="voice-timer" aria-hidden="true"></p>
-            <div class="voice-waveform" id="voice-waveform" data-level="0" aria-hidden="true">
-              <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-            </div>
-            <p class="voice-listener__hint" id="voice-listener-help">
-              Tap the circle to start; tap again to stop and transcribe. You can cancel while listening.
-            </p>
-            <div class="voice-listener__actions">
-              <button class="btn btn-ghost btn-sm" type="button" id="voice-cancel" hidden>
-                Cancel recording
-              </button>
-              <button class="btn btn-ghost btn-sm" type="button" id="voice-clear" hidden>
-                Clear
-              </button>
-            </div>
-          </div>
-          <div class="voice-example" id="voice-example">
-            <div class="voice-example__head">
-              <p class="voice-example__title">What to say</p>
-              <span class="badge badge--neutral">Example</span>
-            </div>
-            <p class="voice-example__intro">
-              Include the patient's name or MRN, the day and time, the duration or visit type, and a short reason.
-            </p>
-            <p class="voice-example__sample" id="voice-example-text">
-              Example: Запиши 30-минутна контролна визита за Елена Георгиева, MRN-0001, следващия понеделник от 10:00. Причина: контрол на кръвното налягане.
-            </p>
-            <button class="btn btn-secondary btn-sm" type="button" id="voice-example-use">
-              Insert example request
-            </button>
-          </div>
-          <div class="field">
-            <label for="voice-transcript">Transcript (editable)</label>
-            <textarea id="voice-transcript" rows="3" maxlength="2000" placeholder="The transcript appears here. You can type or edit it before asking the AI to propose an appointment."></textarea>
-            <div class="voice-suggestions" id="voice-suggestions" role="status" aria-live="polite"
-                 aria-label="Transcription correction suggestions" hidden></div>
-            <p class="field-hint" id="voice-hint">Manual text works without a microphone. Nothing is saved until you confirm an appointment.</p>
-          </div>
-          <div class="form-actions">
-            <button class="btn btn-primary" type="button" id="voice-interpret" disabled>
-              Propose appointment
-            </button>
-          </div>
-          <div id="voice-proposal" class="voice-proposal" hidden></div>
-        </section>
 
         <section class="card calendar-card" id="appointments-calendar-card" aria-labelledby="calendar-heading">
           <div class="calendar-toolbar">
@@ -273,6 +209,108 @@
     </div>
   </div>
 
-  <script type="module" src="assets/js/appointments.js?v=20261113c"></script>
+  <dialog id="voice-scheduling-dialog" class="dialog voice-modal" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title" aria-describedby="voice-modal-desc">
+      <div class="voice-modal__shell">
+        <header class="voice-modal__head">
+          <span class="voice-modal__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path d="M9.5 21h5"/></svg>
+          </span>
+          <div class="voice-modal__heading">
+            <h2 id="voice-modal-title">Voice Scheduling</h2>
+            <p id="voice-modal-desc">Describe the appointment you want to schedule.</p>
+          </div>
+          <button class="voice-modal__close" type="button" id="voice-modal-close" aria-label="Close voice scheduling">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6 18 18M18 6 6 18"/></svg>
+          </button>
+        </header>
+
+        <div class="voice-modal__body" id="voice-region" aria-label="Voice scheduling">
+          <div class="voice-modal__language">
+            <label class="field field--inline">
+              <span>Spoken language</span>
+              <select id="voice-language">
+                <option value="auto" selected>Auto-detect</option>
+                <option value="bg">Bulgarian</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="voice-listener" id="voice-listener" data-state="idle">
+            <button class="voice-listener__orb" id="voice-record" type="button"
+                    aria-label="Start voice recording" aria-describedby="voice-listener-help">
+              <span class="voice-listener__core">
+                <span class="voice-listener__mic" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path d="M9.5 21h5"/></svg>
+                </span>
+                <span class="voice-listener__spinner" aria-hidden="true"></span>
+              </span>
+            </button>
+            <p class="voice-listener__status" id="voice-status" role="status" aria-live="polite">Tap to speak</p>
+            <p class="voice-listener__timer" id="voice-timer" aria-hidden="true"></p>
+            <div class="voice-waveform" id="voice-waveform" data-level="0" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <p class="voice-listener__hint" id="voice-listener-help">
+              Tap the circle to start; tap again to stop and transcribe. You can cancel while listening.
+            </p>
+            <div class="voice-listener__actions">
+              <button class="btn btn-ghost btn-sm" type="button" id="voice-cancel" hidden>
+                Cancel recording
+              </button>
+              <button class="btn btn-ghost btn-sm" type="button" id="voice-clear" hidden>
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <details class="voice-example" id="voice-example">
+            <summary class="voice-example__summary">
+              <span>What to say <span class="text-muted">/ Example request</span></span>
+              <span class="badge badge--neutral">Example</span>
+            </summary>
+            <div class="voice-example__body">
+              <p class="voice-example__intro">
+                Include the patient's name or MRN, the day and time, the duration or visit type, and a short reason.
+              </p>
+              <p class="voice-example__sample" id="voice-example-text">
+                Example: Запиши 30-минутна контролна визита за Елена Георгиева, MRN-0001, следващия понеделник от 10:00. Причина: контрол на кръвното налягане.
+              </p>
+              <button class="btn btn-secondary btn-sm" type="button" id="voice-example-use">
+                Insert example request
+              </button>
+            </div>
+          </details>
+
+          <div class="field">
+            <label for="voice-transcript">Transcript (editable)</label>
+            <textarea id="voice-transcript" rows="4" maxlength="2000" placeholder="The transcript appears here. You can type or edit it before asking the AI to propose an appointment."></textarea>
+            <div class="voice-suggestions" id="voice-suggestions" role="status" aria-live="polite"
+                 aria-label="Transcription correction suggestions" hidden></div>
+            <p class="field-hint" id="voice-hint">Manual text works without a microphone. Nothing is saved until you confirm an appointment.</p>
+          </div>
+
+          <div id="voice-proposal" class="voice-proposal" hidden></div>
+
+          <div class="voice-modal__confirm" id="voice-close-confirm" role="alert" hidden>
+            <p class="voice-modal__confirm-title">Discard this voice scheduling work?</p>
+            <p class="voice-modal__confirm-text">A recording, transcript or proposal is still active. Keep working to review it, or discard it explicitly.</p>
+            <div class="voice-modal__confirm-actions">
+              <button class="btn btn-secondary" type="button" id="voice-close-keep">Keep working</button>
+              <button class="btn btn-danger" type="button" id="voice-close-discard">Discard and close</button>
+            </div>
+          </div>
+        </div>
+        <footer class="voice-modal__footer">
+          <div class="form-actions voice-modal__actions">
+            <button class="btn btn-primary" type="button" id="voice-interpret" disabled>
+              Propose Appointment
+            </button>
+          </div>
+        </footer>
+      </div>
+    </dialog>
+
+  <script type="module" src="assets/js/appointments.js?v=20261209a"></script>
 </body>
 </html>
