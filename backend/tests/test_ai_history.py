@@ -117,7 +117,13 @@ async def test_ask_persists_the_patient_mode_exchange(
     assert item["used_tools"] == ["get_patient_summary"]
     assert item["model"] == STUB_MODEL_NAME
     assert item["patient_id"] == patient_id
-    assert {"type": "patient", "id": patient_id} in item["citations"]
+    patient_citation = next(
+        citation
+        for citation in item["citations"]
+        if citation["type"] == "patient" and citation["id"] == patient_id
+    )
+    assert patient_citation["label"] == clinical_data.patient_name
+    assert patient_citation["detail"] == clinical_data.patient_mrn
     assert item["created_at"].endswith("Z")
 
 

@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from app.schemas.common import Timestamp
 
@@ -35,10 +35,23 @@ CitationType = Literal["patient", "encounter", "clinical_note", "lab_result", "p
 
 
 class Citation(BaseModel):
-    """Reference to one record used to build the answer."""
+    """Reference to one record used to build the answer.
+
+    ``label`` and ``detail`` are optional, authorized display metadata added by
+    the API after the tool loop (patient name/MRN, visit/lab/medication context).
+    They are presentation hints only; clients must keep ``type`` and ``id`` as
+    the canonical reference and must not invent labels for unknown records.
+    """
 
     type: CitationType
     id: str
+    label: str | None = Field(default=None, max_length=160)
+    detail: str | None = Field(default=None, max_length=240)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_metadata(self, handler):
+        data = handler(self)
+        return {key: value for key, value in data.items() if value is not None}
 
 
 class AskRequest(BaseModel):

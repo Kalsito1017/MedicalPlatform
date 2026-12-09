@@ -720,19 +720,10 @@ function renderUserMessage(container, message) {
   );
 }
 
-function emptyStateNode() {
-  return ui.el('p', {
-    class: 'text-muted',
-    id: 'ai-empty-note',
-    text: i18n.t('No question asked yet. Ask a general question, or open a patient record for patient-specific questions.'),
-  });
-}
-
 function showEmptyState() {
   const region = document.getElementById('ai-response-region');
   if (!region) return;
   ui.clear(region);
-  region.append(emptyStateNode());
   state.messages = [];
   setSuggestionsVisible(true);
   renderSuggestedQuestions();
@@ -774,7 +765,6 @@ function renderThreadMessages({ preserveScroll = false, restoreScrollTop = null 
   ui.clear(region);
   const pending = Array.isArray(state.pendingJobs) ? state.pendingJobs : [];
   if ((!Array.isArray(state.messages) || state.messages.length === 0) && pending.length === 0) {
-    region.append(emptyStateNode());
     setSuggestionsVisible(true);
     renderSuggestedQuestions();
     setAiContext();

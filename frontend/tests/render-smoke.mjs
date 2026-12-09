@@ -421,7 +421,10 @@ const AI_ANSWER = {
 const AI_GENERAL_ANSWER = {
   answer: 'One patient is on metformin.\n\nThe record consulted is listed below.',
   used_tools: ['search_authorized_patients', 'get_recent_prescriptions'],
-  citations: [{ type: 'patient', id: 'p1' }, { type: 'prescription', id: 'rx1' }],
+  citations: [
+    { type: 'patient', id: 'p1', label: 'Ann Test', detail: 'MRN-0001' },
+    { type: 'prescription', id: 'rx1', label: 'Metformin', detail: 'Ann Test · MRN-0001 · active' },
+  ],
   model: 'model-1',
   ai_generated: true,
 };
@@ -923,7 +926,6 @@ const AI_PAGE_IDS = [
   'ai-voice-surface-host',
   'ai-voice-preview',
   'ai-status',
-  'ai-empty-note',
   'ai-context-label',
   'ai-history',
   'ai-history-list',
@@ -2193,7 +2195,10 @@ await check('AI page sends a general question and renders bubbles, chips, and li
   assertContains(region, 'search_authorized_patients', 'tool chip missing');
   assertContains(region, 'Records consulted', 'citations label missing');
   assertContains(region, 'Patient record', 'patient citation label missing');
+  assertContains(region, 'Ann Test', 'patient citation name missing');
+  assertContains(region, 'MRN-0001', 'patient citation MRN missing');
   assertContains(region, 'Prescription', 'prescription citation label missing');
+  assertContains(region, 'Metformin', 'prescription citation medication missing');
   assert(!region.includes('Model:'), 'model name must not render');
   assert(!region.includes('model-1'), 'model identifier must not render');
 
@@ -3918,7 +3923,8 @@ await check('AI page thread rail selects saved answers, filters, and clears behi
   assertEqualLocal(list.querySelectorAll('.ai-thread').length, 2, 'clearing search must restore both threads');
 
   await document.getElementById('ai-new-conversation').dispatch('click');
-  assertContains(textOf(region), 'No question asked yet.', 'new chat must show the empty conversation state');
+  assertEqualLocal(textOf(region), '', 'new chat must leave the transcript empty');
+  assertEqualLocal(document.getElementById('ai-suggestions').hidden, false, 'new chat must keep suggestions visible');
   assertEqualLocal(document.getElementById('ai-question').value, '', 'new chat must clear the draft');
   assertEqualLocal(list.querySelectorAll('.ai-thread.is-active').length, 0, 'new chat must clear the selected thread');
 
@@ -3932,7 +3938,7 @@ await check('AI page thread rail selects saved answers, filters, and clears behi
   assert(calls.some((call) => call.url.endsWith('/ai/threads') && (call.init.method || 'GET') === 'DELETE'),
     'clearing must DELETE the caller thread history');
   assertContains(textOf(list), 'No conversations yet.', 'empty history note missing after clearing');
-  assertContains(textOf(region), 'No question asked yet.', 'clearing a viewed thread must reset the main pane');
+  assertEqualLocal(textOf(region), '', 'clearing a viewed thread must reset the main pane');
   assertContains(textOf(document.getElementById('ai-history-status')), 'cleared', 'clearing must be announced');
   assertEqualLocal(search.value, '', 'clearing history must reset the search');
 });
@@ -3979,7 +3985,7 @@ await check('AI page deletes one thread without clearing the rest', async () => 
   assertEqualLocal(list.querySelectorAll('.ai-thread').length, 1, 'only the selected thread must be removed');
   assert(!textOf(list).includes('What is the latest haemoglobin?'), 'deleted thread still in rail');
   assertContains(textOf(list), 'Which patients are on metformin?', 'remaining thread must stay');
-  assertContains(textOf(region), 'No question asked yet.', 'deleting the open thread must reset the main pane');
+  assertEqualLocal(textOf(region), '', 'deleting the open thread must reset the main pane');
   assertContains(textOf(document.getElementById('ai-history-status')), 'deleted', 'single delete must be announced');
 });
 
@@ -4047,7 +4053,7 @@ await check('AI page creates a thread for a new chat and deletes it from the rai
       && (call.init.method || 'GET') === 'DELETE',
   ), 'new thread must delete only its own server row');
   assertEqualLocal(list.querySelectorAll('.ai-thread').length, 0, 'deleted thread must leave the rail');
-  assertContains(textOf(document.getElementById('ai-response-region')), 'No question asked yet.', 'deleted thread must reset the pane');
+  assertEqualLocal(textOf(document.getElementById('ai-response-region')), '', 'deleted thread must reset the pane');
 });
 
 await check('AI page conversation rail opens and closes as a mobile drawer', async () => {

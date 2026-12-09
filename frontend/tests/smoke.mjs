@@ -433,6 +433,11 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(css.includes('@media (max-width: 1180px)'), 'AI conversation drawer breakpoint missing');
   const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
+  assert(!assistant.includes('No question asked yet. Ask a general question'), 'AI Assistant must not render the redundant empty-state sentence');
+  const citationSource = await readFile(path.join(jsDir, 'ai-citations.js'), 'utf8');
+  for (const marker of ['citation.label', 'citation.detail']) {
+    assert(citationSource.includes(marker), `AI citations missing authorized metadata fallback ${marker}`);
+  }
   for (const marker of [
     'setRailCollapsed',
     'setReadingExpanded',

@@ -38,6 +38,7 @@ from app.mcp.server import mcp_server
 from app.models.admin import Role, StaffUser, UserRole
 from app.models.ai import AiJob
 from app.services import ai_history, ai_threads
+from app.services.ai_citations import enrich_citations
 from app.services.access import check_patient_access
 
 logger = logging.getLogger(__name__)
@@ -344,7 +345,7 @@ async def complete_job(
     *,
     job_id: uuid.UUID,
     outcome,
-    citations: list[dict[str, str]],
+    citations: list[dict[str, str | None]],
 ) -> None:
     job = await db.get(AiJob, job_id)
     if job is None or job.status in TERMINAL_STATUSES:
@@ -524,6 +525,7 @@ class AiJobManager:
                             citations.append(
                                 {"type": reference["type"], "id": reference["id"]}
                             )
+                    citations = await enrich_citations(db, citations, principal)
                     await complete_job(
                         db, job_id=job_id, outcome=outcome, citations=citations
                     )

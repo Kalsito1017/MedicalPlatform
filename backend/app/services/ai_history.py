@@ -52,14 +52,28 @@ def decode_used_tools(row: AiConversation) -> list[str]:
     return [str(tool) for tool in decode_list(row.used_tools)]
 
 
+def decode_citation_entry(entry: Any) -> dict[str, str] | None:
+    """Decode one stored citation, preserving optional display metadata."""
+    if not isinstance(entry, dict):
+        return None
+    entry_type = entry.get("type")
+    entry_id = entry.get("id")
+    if not isinstance(entry_type, str) or not isinstance(entry_id, str):
+        return None
+    citation = {"type": entry_type, "id": entry_id}
+    for key in ("label", "detail"):
+        value = entry.get(key)
+        if isinstance(value, str) and value.strip():
+            citation[key] = value.strip()
+    return citation
+
+
 def decode_citations(row: AiConversation) -> list[dict[str, str]]:
     citations: list[dict[str, str]] = []
     for entry in decode_list(row.citations):
-        if isinstance(entry, dict):
-            entry_type = entry.get("type")
-            entry_id = entry.get("id")
-            if isinstance(entry_type, str) and isinstance(entry_id, str):
-                citations.append({"type": entry_type, "id": entry_id})
+        citation = decode_citation_entry(entry)
+        if citation is not None:
+            citations.append(citation)
     return citations
 
 

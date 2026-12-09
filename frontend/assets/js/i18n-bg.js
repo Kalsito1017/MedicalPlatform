@@ -804,7 +804,6 @@ export const BG = {
   "No prescriptions recorded.": "Няма записани рецепти.",
   "No prescriptions written in this period": "Няма издадени рецепти през този период",
   "No question asked yet.": "Все още не е зададен въпрос.",
-  "No question asked yet. Ask a general question, or open a patient record for patient-specific questions.": "Все още не е зададен въпрос. Задайте общ въпрос или отворете досие на пациент за въпроси, свързани с конкретен пациент.",
   "No questions about this patient yet.": "Все още няма въпроси за този пациент.",
   "No questions yet.": "Все още няма въпроси.",
   "No record tools called": "Няма извикани инструменти за запис",

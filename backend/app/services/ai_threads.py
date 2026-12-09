@@ -16,7 +16,7 @@ from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai import AiMessage, AiThread
-from app.services.ai_history import decode_list, encode_list
+from app.services.ai_history import decode_citation_entry, decode_list, encode_list
 
 TITLE_MAX = 80
 TITLE_FALLBACK = "New conversation"
@@ -273,6 +273,7 @@ def message_lists(message: AiMessage) -> tuple[list[str], list[dict[str, str]]]:
     tools = [str(tool) for tool in decode_list(message.used_tools)]
     citations: list[dict[str, str]] = []
     for entry in decode_list(message.citations):
-        if isinstance(entry, dict) and isinstance(entry.get("type"), str) and isinstance(entry.get("id"), str):
-            citations.append({"type": entry["type"], "id": entry["id"]})
+        citation = decode_citation_entry(entry)
+        if citation is not None:
+            citations.append(citation)
     return tools, citations

@@ -275,9 +275,16 @@ headings 700 weight, tight leading.
     references and 13px metadata. User messages are right-aligned bubbles;
     assistant answers are readable Markdown with heading hierarchy, lists,
     tables in keyboard-focusable scroll regions, source chips,
-    record-citation links and a **Copy** action with feedback. Pending answers
-    show the heart loader and **Stop**; 503, 429 and generic errors stay inline.
-    Suggested questions fill the composer and are never auto-sent.
+    record-citation links and a **Copy** action with feedback. The
+    **Records consulted** disclosure uses authorized citation labels/details:
+    patient name + MRN, visit type + date, lab test + value/date, and
+    medication/status where the server resolved them. Embedded labels never
+    override the safer metadata already loaded by a patient page; unknown or
+    inaccessible references fall back to the generic type label and never expose
+    a raw id. Pending answers show the heart loader and **Stop**; 503, 429 and
+    generic errors stay inline. Suggested questions fill the composer and are
+    never auto-sent. The empty conversation has no redundant placeholder
+    sentence; the suggestion chips and composer are the empty state.
   - viewport layout: the page body/app shell is exactly `100dvh` with no page
     scroll. The main column is a flex column; the AI card is a flex column with
     fixed 74px header / 40px strip, a `flex: 1; min-height: 0` transcript that

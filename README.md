@@ -57,7 +57,7 @@ The product surface includes a permission-scoped **My Day** dashboard, patient r
 - ✅ **Clinical records:** synthetic patients, encounters, diagnoses with ICD-10 coding, labs, prescriptions and printable records.
 - ✅ **Appointments:** a full-width month/week/day/year/upcoming calendar, availability, conflict-safe writes under PostgreSQL advisory locks, history and CSV export.
 - ✅ **Voice scheduling:** an on-demand, focus-trapped modal with optional private whisper.cpp transcription, guarded discard and explicit doctor review before a transcript reaches the AI.
-- ✅ **AI Patient and AI Assistant:** a reading-first assistant workspace with a collapsed-rail/expanded reading view, guarded tool calls, citations, source references and Markdown rendered through an XSS-safe boundary.
+- ✅ **AI Patient and AI Assistant:** a reading-first assistant workspace with a collapsed-rail/expanded reading view, patient-labelled record citations, guarded tool calls, source references and Markdown rendered through an XSS-safe boundary.
 - ✅ **Background AI jobs:** durable PostgreSQL status rows, animated global completion toasts, a persistent topbar notification center and page-reload recovery.
 - ✅ **Internal messaging:** caller-private inbox/sent views, unread counts and bounded attachments.
 - ✅ **Admin operations:** staff/role management, audit history, analytics and live system logs.
