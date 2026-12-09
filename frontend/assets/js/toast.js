@@ -54,9 +54,9 @@ function detach(region, node) {
   region.removeChild(node);
 }
 
-function scheduleDismiss(region, node, duration) {
+function scheduleDismiss(region, node, duration, dismiss = null) {
   if (!(duration > 0)) return;
-  const timer = setTimeout(() => detach(region, node), duration);
+  const timer = setTimeout(() => (typeof dismiss === 'function' ? dismiss() : detach(region, node)), duration);
   // In Node (tests) a pending timer would keep the process alive.
   if (timer && typeof timer.unref === 'function') timer.unref();
 }
@@ -71,6 +71,8 @@ function scheduleDismiss(region, node, duration) {
  *                  rejects.
  *   duration     — auto-dismiss delay in ms (default 6000; 0 keeps it until
  *                  dismissed).
+ *   onDismiss    — optional callback when the toast is closed (action, X or
+ *                  auto-dismiss). Used by background-job acknowledgement.
  * Returns { dismiss }.
  */
 export function showToast({
@@ -79,6 +81,7 @@ export function showToast({
   actionLabel = null,
   onAction = null,
   duration = TOAST_DURATION_MS,
+  onDismiss = null,
 } = {}) {
   const region = toastRegion();
 
@@ -88,7 +91,15 @@ export function showToast({
   );
   const actions = node.querySelector('.toast__actions');
 
-  const dismiss = () => detach(region, node);
+  let dismissed = false;
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    if (typeof onDismiss === 'function') {
+      try { onDismiss(); } catch { /* notification cleanup is best-effort */ }
+    }
+    detach(region, node);
+  };
 
   if (actionLabel && typeof onAction === 'function') {
     const actionButton = el('button', {
@@ -116,7 +127,7 @@ export function showToast({
   }, 'Close'));
 
   region.append(node);
-  scheduleDismiss(region, node, duration);
+  scheduleDismiss(region, node, duration, dismiss);
   return { dismiss };
 }
 

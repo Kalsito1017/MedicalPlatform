@@ -42,6 +42,7 @@ from app.config import (
 )
 from app.db.base import dispose_engine
 from app.errors import AppError, RateLimited
+from app.services.ai_jobs import AiJobManager
 from app.services.voice import (
     VOICE_TRANSCRIPTION_JOB_PATH,
     VOICE_TRANSCRIPTION_PATH,
@@ -670,6 +671,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     setup_logging(settings.log_level)
     voice_guard = asyncio.Semaphore(settings.voice_max_concurrent_inferences)
     voice_jobs = VoiceJobManager(settings, voice_guard)
+    ai_jobs = AiJobManager(
+        settings, max_concurrent=settings.ai_job_max_concurrent
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -682,11 +686,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "startup sessions invalidated",
                 extra={"count": revoked_sessions},
             )
+        interrupted_jobs = await ai_jobs.recover_interrupted()
+        if interrupted_jobs:
+            logger.warning(
+                "interrupted AI jobs marked failed",
+                extra={"count": interrupted_jobs},
+            )
         # Fire-and-forget so an unavailable database can never delay startup.
         startup_event = asyncio.create_task(
             _record_startup_event()
         )
         yield
+        await ai_jobs.shutdown()
         await voice_jobs.shutdown()
         startup_event.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -706,6 +717,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.voice_inference_semaphore = voice_guard
     app.state.voice_jobs = voice_jobs
+    app.state.ai_jobs = ai_jobs
     frontend_dir = settings.resolved_frontend_dir
     app.state.frontend_dir = frontend_dir
     hashes = inline_script_hashes(frontend_dir)

@@ -50,6 +50,7 @@ MATRIX: tuple[EndpointCase, ...] = (
     EndpointCase("POST", "/api/v1/auth/login", PUBLIC, 200, body_kind="login"),
     EndpointCase("POST", "/api/v1/auth/logout", AUTHENTICATED, 204),
     EndpointCase("GET", "/api/v1/auth/me", AUTHENTICATED, 200),
+    EndpointCase("GET", "/api/v1/dashboard/my-day", AUTHENTICATED, 200),
     EndpointCase("GET", "/api/v1/patients", "patient:read", 200),
     EndpointCase(
         "POST", "/api/v1/patients", "patient:write", 201, body_kind="patient_create"
@@ -307,6 +308,27 @@ MATRIX: tuple[EndpointCase, ...] = (
         200,
         body_kind="ai_ask",
         needs_patient=True,
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/ai/jobs",
+        "patient:read",
+        202,
+        body_kind="ai_ask",
+        needs_patient=True,
+    ),
+    EndpointCase("GET", "/api/v1/ai/jobs", "patient:read", 200),
+    EndpointCase(
+        "GET",
+        "/api/v1/ai/jobs/{job_id}",
+        "patient:read",
+        404,
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/ai/jobs/{job_id}/ack",
+        "patient:read",
+        404,
     ),
     # Conversation history (wave V): per-user private, always scoped to the
     # caller server-side. The delete-by-id probe below targets an id the caller
@@ -573,7 +595,7 @@ async def test_anonymous_requests_get_401(case, clinical_data, make_user, make_c
 )
 @pytest.mark.parametrize("role", ALL_ROLE_KEYS)
 async def test_role_permission_matrix_at_api_layer(
-    case, role, clinical_data, make_user, auth_client
+    case, role, clinical_data, make_user, auth_client, app
 ) -> None:
     if case.template.endswith("/stream"):
         pytest.skip("SSE endpoint covered by dedicated system-log tests")
@@ -586,6 +608,8 @@ async def test_role_permission_matrix_at_api_layer(
 
     if has_permission([role], case.permission):
         assert response.status_code == case.success_status, response.text
+        if case.method == "POST" and case.template == "/api/v1/ai/jobs":
+            await app.state.ai_jobs.wait_for_idle()
     else:
         assert response.status_code == 403, response.text
         assert response.json()["error"]["code"] == "forbidden"

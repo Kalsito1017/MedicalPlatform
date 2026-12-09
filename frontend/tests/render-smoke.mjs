@@ -56,6 +56,7 @@ const cache = await import(JS + 'cache.js');
 // Wave UI-B pattern modules (shared instances with the page modules).
 const prefetch = await import(JS + 'prefetch.js');
 const toast = await import(JS + 'toast.js');
+const notificationCenter = await import(JS + 'notification-center.js');
 let scenarioId = 0;
 const results = [];
 
@@ -1125,7 +1126,37 @@ const PATIENT_DIAGNOSES = {
   offset: 0,
 };
 
-function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIENT_DIAGNOSES, labs, trend = LAB_TRENDS, prescriptions, encounters = ENCOUNTERS, staff, audit, ai, conversations, threads, threadMessages = THREAD_MESSAGES, analytics, messages, messageRecipients, messageCounts, routes = [], calls = [] }) {
+const EMPTY_MY_DAY = {
+  current_user: { id: 'u1', display_name: 'Dr Ada Example', roles: ['doctor'] },
+  date: '2026-12-09',
+  timezone: 'Europe/Sofia',
+  scope: 'personal',
+  generated_at: new Date().toISOString(),
+  appointments: {
+    available: true,
+    reason: null,
+    counts: { total: 0, upcoming: 0, completed: 0, cancelled: 0, no_show: 0 },
+    items: [],
+  },
+  upcoming_visits: [],
+  recent_completed: [],
+  messages: { available: true, reason: null, unread_total: 0 },
+  ai_activity: {
+    available: true,
+    reason: null,
+    active_count: 0,
+    completed_unacknowledged: 0,
+    failed_unacknowledged: 0,
+    items: [],
+  },
+  follow_ups: {
+    available: false,
+    reason: 'Structured, clinician-approved follow-up requirements are not recorded in MediCore yet. No follow-up count is shown rather than inferring one from past visits, abnormal labs or AI suggestions.',
+    items: [],
+  },
+};
+
+function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIENT_DIAGNOSES, labs, trend = LAB_TRENDS, prescriptions, encounters = ENCOUNTERS, staff, audit, ai, conversations, threads, threadMessages = THREAD_MESSAGES, analytics, messages, messageRecipients, messageCounts, dashboard = EMPTY_MY_DAY, routes = [], calls = [] }) {
   // A payload carrying a numeric `status` (and no `ok` flag) is an error
   // response: { status, code?, message?, retryAfter? }. A non-200 success
   // carries `ok: true` (e.g. { status: 204, ok: true }).
@@ -1178,6 +1209,9 @@ function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIEN
 
     if (path.endsWith('/auth/me')) {
       return respond(me);
+    }
+    if (path.endsWith('/dashboard/my-day') && method === 'GET') {
+      return respond(dashboard);
     }
     if (path.endsWith('/auth/login')) return json(200, me);
     if (path.endsWith('/auth/logout')) return json(204, null);
@@ -1888,6 +1922,28 @@ await check('patient detail shows friendly state without an id', async () => {
 
 /* --------------------------------------------------------- AI assistant panel */
 
+await check('Prepare Patient Brief deep link opens AI Patient and submits the summary question', async () => {
+  const calls = [];
+  globalThis.fetch = makeFetch({
+    calls,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    encounters: ENCOUNTERS,
+    ai: AI_ANSWER,
+  });
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+  globalThis.location.search = '?id=p1&brief=1';
+  await freshPage('patient.js');
+  await settle(40);
+
+  const askCall = calls.find((call) => call.url.includes('/ai/ask'));
+  assert(askCall, 'brief must use the existing AI ask workflow');
+  assertEqualLocal(JSON.parse(askCall.init.body).patient_id, 'p1', 'brief must stay on this patient');
+  assertContains(JSON.parse(askCall.init.body).question, 'Summarize this patient', 'brief question missing');
+});
+
 await check('AI panel renders the answer with tools and citations', async () => {
   const calls = [];
   globalThis.fetch = makeFetch({
@@ -2141,6 +2197,582 @@ await check('AI page sends a general question and renders bubbles, chips, and li
 
   const hrefs = document.getElementById('ai-response-region').querySelectorAll('a').map((a) => a.getAttribute('href'));
   assert(hrefs.includes('patient.html?id=p1'), 'patient citation link missing');
+});
+
+await check('AI Assistant submits a background job and keeps the composer usable', async () => {
+  const calls = [];
+  const jobs = [];
+  const messages = {};
+  const routes = [
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs',
+      response: ({ body }) => {
+        const job = {
+          id: 'job-bg-1',
+          kind: 'assistant',
+          status: 'queued',
+          patient_id: null,
+          thread_id: body.thread_id,
+          question: body.question,
+          source: body.source,
+          created_at: new Date().toISOString(),
+          started_at: null,
+          completed_at: null,
+          acknowledged: false,
+          answer_available: false,
+          error: null,
+        };
+        jobs.push(job);
+        return { status: 202, ok: true, body: job };
+      },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: jobs.slice(), total: jobs.length, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads: { items: [], total: 0 },
+    threadMessages: messages,
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'Review the latest potassium result.';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  assert(
+    calls.some((call) => call.url.endsWith('/ai/jobs') && (call.init.method || 'GET') === 'POST'),
+    'background job endpoint not called',
+  );
+  assert(!calls.some((call) => call.url.includes('/ai/ask')), 'job flow must not call the sync endpoint');
+  assertContains(
+    textOf(document.getElementById('ai-response-region')),
+    'working in the background',
+    'background status missing',
+  );
+  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send must return after 202');
+  assertEqualLocal(document.getElementById('ai-question').disabled, false, 'composer input must remain usable');
+
+  const job = jobs[0];
+  job.status = 'completed';
+  job.answer = 'The latest potassium is 4.1 mmol/L.';
+  job.completed_at = new Date().toISOString();
+  job.answer_available = true;
+  messages[job.thread_id] = {
+    items: [
+      {
+        id: 'm-user',
+        role: 'user',
+        content: job.question,
+        source: 'typed',
+        used_tools: [],
+        citations: [],
+        model: null,
+        created_at: job.created_at,
+      },
+      {
+        id: 'm-assistant',
+        role: 'assistant',
+        content: job.answer,
+        source: 'typed',
+        used_tools: [],
+        citations: [],
+        model: 'stub-model',
+        created_at: job.completed_at,
+      },
+    ],
+    total: 2,
+    limit: 100,
+    offset: 0,
+  };
+  dispatchWindowEvent('medicore:ai-job-finished', { detail: { job } });
+  await settle();
+  assertContains(
+    textOf(document.getElementById('ai-response-region')),
+    'The latest potassium is 4.1 mmol/L.',
+    'completed background answer did not render',
+  );
+});
+
+await check('AI notification manager shows one actionable completion toast', async () => {
+  const completed = {
+    id: 'job-toast-1',
+    kind: 'assistant',
+    status: 'completed',
+    patient_id: null,
+    thread_id: 'thread-toast',
+    question: 'Background question',
+    source: 'typed',
+    created_at: new Date().toISOString(),
+    started_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    acknowledged: false,
+    answer_available: true,
+    error: null,
+  };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: [completed], total: 1, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: DOCTOR,
+    patients: { items: [], total: 0, limit: 8, offset: 0 },
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  await freshPage('dashboard.js');
+  await settle(80);
+
+  const host = document.getElementById('ai-toast-region');
+  assertContains(textOf(host), 'AI Assistant — Task completed', 'completion toast missing');
+  assertContains(textOf(host), 'View response', 'toast action missing');
+  dispatchWindowEvent('medicore:ai-job-created');
+  await settle(80);
+  assertEqualLocal(
+    (textOf(host).match(/AI Assistant — Task completed/g) || []).length,
+    1,
+    'the same completed job must not produce a second toast',
+  );
+  const action = host.querySelector('.ai-toast__action');
+  assert(action, 'completion toast action missing');
+  await action.dispatch('click');
+  await settle();
+  assertEqualLocal(
+    globalThis.location.redirectedTo,
+    'ai.html?thread=thread-toast&job=job-toast-1',
+    'toast must open the completed conversation',
+  );
+});
+
+await check('AI notification manager shows a failed AI Patient job and links to the record', async () => {
+  const failed = {
+    id: 'job-patient-failed',
+    kind: 'patient',
+    status: 'failed',
+    patient_id: 'p1',
+    thread_id: null,
+    question: 'Background patient question',
+    source: 'typed',
+    created_at: new Date().toISOString(),
+    started_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    acknowledged: false,
+    answer_available: false,
+    error: { code: 'timeout', message: 'The AI request timed out.' },
+  };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: [failed], total: 1, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: DOCTOR,
+    patients: { items: [], total: 0, limit: 8, offset: 0 },
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  await freshPage('dashboard.js');
+  await settle(80);
+
+  const host = document.getElementById('ai-toast-region');
+  assertContains(textOf(host), 'AI Patient — Task failed', 'failure toast missing');
+  assertContains(textOf(host), 'View details', 'patient toast action missing');
+  const action = host.querySelector('.ai-toast__action');
+  await action.dispatch('click');
+  await settle();
+  assertEqualLocal(
+    globalThis.location.redirectedTo,
+    'patient.html?id=p1&job=job-patient-failed#tab-ai-patient',
+    'failure toast must open the patient AI tab',
+  );
+});
+
+await check('AI Patient Brief completion uses the dedicated title, action and exact target', async () => {
+  const calls = [];
+  const now = new Date().toISOString();
+  const brief = {
+    id: 'job-brief-1',
+    kind: 'patient',
+    status: 'completed',
+    patient_id: 'p1',
+    thread_id: null,
+    question: 'Summarize this patient: active problems, latest lab results, current medications, and the proposed plan.',
+    source: 'typed',
+    created_at: now,
+    started_at: now,
+    completed_at: now,
+    acknowledged: false,
+    answer_available: true,
+    error: null,
+  };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: [brief], total: 1, limit: 100, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    patients: { items: [], total: 0, limit: 8, offset: 0 },
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  await freshPage('dashboard.js');
+  await settle(80);
+
+  const host = document.getElementById('ai-toast-region');
+  assertContains(textOf(host), 'Patient Brief is ready', 'Patient Brief title missing');
+  assertContains(textOf(host), 'Your appointment preparation is complete.', 'Patient Brief message missing');
+  assertContains(textOf(host), 'View Patient Brief', 'Patient Brief action missing');
+  const action = host.querySelector('.ai-toast__action');
+  assert(action, 'Patient Brief toast action missing');
+  await action.dispatch('click');
+  await settle();
+  assertEqualLocal(
+    globalThis.location.redirectedTo,
+    'patient.html?id=p1&job=job-brief-1#tab-ai-patient',
+    'Patient Brief must open the exact patient AI result',
+  );
+});
+
+await check('AI notifications stack at most three visible toasts and keep all in the center', async () => {
+  const calls = [];
+  const now = new Date().toISOString();
+  const jobs = Array.from({ length: 4 }, (_, index) => ({
+    id: `job-stack-${index}`,
+    kind: 'assistant',
+    status: 'completed',
+    patient_id: null,
+    thread_id: `thread-stack-${index}`,
+    question: `Background question ${index}`,
+    source: 'typed',
+    created_at: now,
+    started_at: now,
+    completed_at: now,
+    acknowledged: false,
+    answer_available: true,
+    error: null,
+  }));
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: jobs.slice(), total: jobs.length, limit: 100, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: ({ path }) => {
+        const id = decodeURIComponent(path.split('/').at(-2));
+        const index = jobs.findIndex((job) => job.id === id);
+        if (index >= 0) jobs.splice(index, 1);
+        return { status: 204, ok: true };
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({ calls, me: DOCTOR, patients: { items: [], total: 0, limit: 8, offset: 0 }, routes });
+  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  await freshPage('dashboard.js');
+  await settle(120);
+
+  const region = document.getElementById('ai-toast-region');
+  assertEqualLocal(region.getAttribute('role'), 'status', 'toast region must be an accessible status region');
+  assertEqualLocal(region.getAttribute('aria-live'), 'polite', 'toast announcements must be polite');
+  assertEqualLocal(region.querySelectorAll('.ai-toast').length, 3, 'only three toasts may be visible at once');
+  const trigger = document.getElementById('ai-notification-trigger');
+  assertEqualLocal(trigger.getAttribute('aria-haspopup'), 'true', 'notification trigger must expose the center');
+  assertEqualLocal(trigger.getAttribute('aria-expanded'), 'false', 'notification trigger must start collapsed');
+  assert(trigger, 'persistent notification trigger missing');
+  assertEqualLocal(trigger.querySelector('.ai-notification-badge').textContent, '4', 'center badge must count all unread jobs');
+  const panel = document.getElementById('ai-notification-panel');
+  assertEqualLocal(panel.querySelectorAll('.ai-notification-item').length, 4, 'center must retain all jobs');
+
+  const firstClose = region.querySelector('.ai-toast__close');
+  assert(firstClose, 'toast close button missing');
+  await firstClose.dispatch('click');
+  await settle(280);
+  assertEqualLocal(region.querySelectorAll('.ai-toast').length, 3, 'queued toast must replace the dismissed one');
+  assertEqualLocal(
+    calls.filter((call) => /\/ai\/jobs\/[^/]+\/ack$/.test(call.url)).length,
+    1,
+    'manual dismissal must acknowledge exactly one job',
+  );
+
+  dispatchWindowEvent('medicore:ai-job-created');
+  await settle(80);
+  assertEqualLocal(
+    (textOf(region).match(/AI Assistant — Task completed/g) || []).length,
+    3,
+    'a refresh must not duplicate visible completion toasts',
+  );
+
+  await trigger.dispatch('click');
+  assertEqualLocal(panel.hidden, false, 'notification center must open');
+  assertEqualLocal(trigger.getAttribute('aria-expanded'), 'true', 'notification trigger must report the open center');
+  assertEqualLocal(panel.querySelectorAll('.ai-notification-item').length, 3, 'center must keep the remaining jobs');
+  assertEqualLocal(region.querySelectorAll('.ai-toast').length, 0, 'opening the center must hide transient toasts without acknowledging');
+});
+
+await check('AI notification auto-dismiss pauses on hover and keeps the persistent center entry', async () => {
+  const acked = [];
+  notificationCenter.unmount();
+  const document = bootDom([...CHROME_IDS]);
+  notificationCenter.mount({
+    user: DOCTOR,
+    describeJob: () => ({
+      tone: 'success',
+      titleKey: 'AI Assistant — Task completed',
+      messageKey: 'Your response is ready. You can continue where you left off.',
+      actionKey: 'View response',
+    }),
+    onOpen: () => {},
+    onAck: (job) => acked.push(job.id),
+  });
+  const job = {
+    id: 'job-auto-1',
+    kind: 'assistant',
+    status: 'completed',
+    patient_id: null,
+    thread_id: 'thread-auto',
+    question: 'Background question',
+    source: 'typed',
+    created_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    acknowledged: false,
+    answer_available: true,
+    error: null,
+  };
+  notificationCenter.publish(job, { duration: 40 });
+  const region = document.getElementById('ai-toast-region');
+  const toastNode = region.querySelector('.ai-toast');
+  assert(toastNode, 'toast missing before auto-dismiss test');
+  await toastNode.dispatch('mouseenter');
+  await settle(100);
+  assertContains(textOf(region), 'AI Assistant — Task completed', 'hover must pause auto-dismiss');
+  await toastNode.dispatch('mouseleave');
+  await settle(320);
+  assert(!textOf(region).includes('AI Assistant — Task completed'), 'toast must auto-dismiss after hover ends');
+  assertContains(
+    textOf(document.getElementById('ai-notification-panel')),
+    'AI Assistant — Task completed',
+    'auto-dismiss must preserve the persistent center entry',
+  );
+  assertEqualLocal(acked.length, 0, 'auto-dismiss must not acknowledge the job');
+  assertEqualLocal(notificationCenter.currentTopbarOffset(), 88, 'desktop fallback topbar offset must be 88px');
+  assertEqualLocal(
+    document.documentElement.style.getPropertyValue('--ai-notification-top'),
+    '88px',
+    'the measured offset must be published as one CSS custom property',
+  );
+  notificationCenter.unmount();
+});
+
+await check('AI notification center suppresses new toasts while the center is open', async () => {
+  notificationCenter.unmount();
+  const document = bootDom([...CHROME_IDS]);
+  notificationCenter.mount({
+    user: DOCTOR,
+    describeJob: () => ({
+      tone: 'success',
+      titleKey: 'AI Assistant — Task completed',
+      messageKey: 'Your response is ready. You can continue where you left off.',
+      actionKey: 'View response',
+    }),
+    onOpen: () => {},
+    onAck: () => {},
+  });
+  const base = {
+    kind: 'assistant', status: 'completed', patient_id: null, question: 'Background question',
+    source: 'typed', created_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(), acknowledged: false, answer_available: true, error: null,
+  };
+  notificationCenter.publish({ ...base, id: 'job-center-1' }, { duration: 0 });
+  await document.getElementById('ai-notification-trigger').dispatch('click');
+  notificationCenter.publish({ ...base, id: 'job-center-2' }, { duration: 0 });
+  assertEqualLocal(document.getElementById('ai-toast-region').querySelectorAll('.ai-toast').length, 0, 'center must hide transient toasts');
+  assertEqualLocal(document.getElementById('ai-notification-panel').querySelectorAll('.ai-notification-item').length, 2, 'new jobs must join the open center');
+  notificationCenter.unmount();
+});
+
+await check('AI notification center restores an undismissed job after a reload', async () => {
+  const now = new Date().toISOString();
+  const job = {
+    id: 'job-reload-1',
+    kind: 'assistant',
+    status: 'completed',
+    patient_id: null,
+    thread_id: 'thread-reload',
+    question: 'Background question',
+    source: 'typed',
+    created_at: now,
+    completed_at: now,
+    acknowledged: false,
+    answer_available: true,
+    error: null,
+  };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: [job], total: 1, limit: 100, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({ me: DOCTOR, patients: { items: [], total: 0, limit: 8, offset: 0 }, routes });
+  let document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  await freshPage('dashboard.js');
+  await settle(80);
+  document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  await freshPage('dashboard.js');
+  await settle(80);
+  assertEqualLocal(
+    document.getElementById('ai-notification-trigger').querySelector('.ai-notification-badge').textContent,
+    '1',
+    'reload must restore the unacknowledged center count',
+  );
+  assertContains(
+    textOf(document.getElementById('ai-toast-region')),
+    'AI Assistant — Task completed',
+    'reload must restore the completion notification',
+  );
+});
+
+await check('AI Patient submits a background job and renders the completed answer', async () => {
+  const calls = [];
+  const jobs = [];
+  const routes = [
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs',
+      response: ({ body }) => {
+        const job = {
+          id: 'job-patient-1',
+          kind: 'patient',
+          status: 'queued',
+          patient_id: body.patient_id,
+          thread_id: null,
+          question: body.question,
+          source: body.source,
+          created_at: new Date().toISOString(),
+          started_at: null,
+          completed_at: null,
+          acknowledged: false,
+          answer_available: false,
+          error: null,
+        };
+        jobs.push(job);
+        return { status: 202, ok: true, body: job };
+      },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: jobs.slice(), total: jobs.length, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs/job-patient-1',
+      response: () => ({
+        ...jobs[0],
+        status: 'completed',
+        completed_at: new Date().toISOString(),
+        answer_available: true,
+        answer: 'The latest haemoglobin is 13.5 g/dL.',
+        used_tools: [],
+        citations: [],
+        model: 'stub-model',
+      }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    conversations: EMPTY_CONVERSATIONS,
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+
+  await document.getElementById('tab-ai-patient').dispatch('click');
+  await settle();
+  const input = document.getElementById('ai-question');
+  input.value = 'What is the latest haemoglobin?';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  assert(
+    calls.some((call) => call.url.endsWith('/ai/jobs') && (call.init.method || 'GET') === 'POST'),
+    'AI Patient background job endpoint not called',
+  );
+  assert(!calls.some((call) => call.url.includes('/ai/ask')), 'AI Patient job flow must not call sync ask');
+  assertContains(
+    textOf(document.getElementById('ai-response-region')),
+    'AI Patient is working in the background',
+    'AI Patient background status missing',
+  );
+
+  jobs[0].status = 'completed';
+  jobs[0].answer = 'The latest haemoglobin is 13.5 g/dL.';
+  dispatchWindowEvent('medicore:ai-job-finished', { detail: { job: jobs[0] } });
+  await settle();
+  assertContains(
+    textOf(document.getElementById('ai-response-region')),
+    'The latest haemoglobin is 13.5 g/dL.',
+    'AI Patient completed answer missing',
+  );
 });
 
 await check('AI page fills suggestion chips in the active language', async () => {
@@ -4455,21 +5087,21 @@ await check('admin page denies a nurse honestly and shows no fake controls', asy
 
 /* ------------------------------------------- dashboard + patient detail UI */
 
-await check('dashboard renders welcome, role badges, quick actions, and recent patient cards', async () => {
+await check('dashboard renders My Day KPIs, schedule empty states, and quick actions', async () => {
   const calls = [];
-  globalThis.fetch = makeFetch({
-    calls,
-    patients: {
-      items: [
-        PATIENT,
-        { id: 'p2', display_name: 'Bob Test', mrn: 'MRN-0002', date_of_birth: '1975-01-20', sex: 'M' },
-      ],
-      total: 2,
-      limit: 8,
-      offset: 0,
-    },
-  });
-  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  globalThis.fetch = makeFetch({ calls, me: DOCTOR, dashboard: EMPTY_MY_DAY });
+  const document = bootDom([
+    ...CHROME_IDS,
+    'page-body',
+    'welcome-heading',
+    'my-day-date',
+    'my-day-title',
+    'my-day-subtitle',
+    'my-day-clock',
+    'my-day-refreshed',
+    'my-day-refresh',
+    'my-day-status',
+  ]);
   await freshPage('dashboard.js');
   await settle();
 
@@ -4481,57 +5113,152 @@ await check('dashboard renders welcome, role badges, quick actions, and recent p
   const topPhoto = topAvatar.querySelector('img');
   assert(topPhoto, 'doctor top-bar avatar must contain a local image');
   assertContains(topPhoto.getAttribute('src'), 'assets/images/staff/doctor-', 'seeded doctor top-bar photo must be the dedicated demo image');
-  assertEqualLocal(
-    document.getElementById('page-body').querySelectorAll('.profile-card__head').length,
-    0,
-    'dashboard must not render the Your session profile card',
-  );
-  assertContains(textOf(document.getElementById('welcome-heading')), 'Welcome back, Dr Ada Example', 'welcome heading missing');
+
+  assertContains(textOf(document.getElementById('welcome-heading')), 'Dr Ada Example', 'personalized greeting missing');
+  assertContains(textOf(document.getElementById('my-day-title')), 'My Day', 'My Day title missing');
+  assertContains(textOf(document.getElementById('my-day-date')), '2026', 'localized dashboard date missing');
+  assertContains(textOf(document.getElementById('my-day-refreshed')), 'Last refreshed', 'refresh timestamp missing');
+
   const body = textOf(document.getElementById('page-body'));
+  assertContains(body, "Today's Appointments", 'appointments KPI missing');
+  assertContains(body, "Today's Schedule", 'schedule section missing');
+  assertContains(body, 'Your schedule is clear for today.', 'empty schedule state missing');
+  assertContains(body, 'Upcoming Patient Visits', 'upcoming visits section missing');
+  assertContains(body, 'Structured follow-ups are not available yet', 'honest follow-up state missing');
+  assertContains(body, 'AI Assistant Activity', 'AI activity section missing');
+  assertContains(body, 'Recently Completed', 'completed section missing');
   assertContains(body, 'Quick actions', 'quick actions heading missing');
-  assertContains(body, 'Recent patients', 'recent patients heading missing');
-  assertContains(body, 'MRN-0001', 'recent patient card missing');
-  assertContains(body, 'MRN-0002', 'second patient card missing');
-  assert(!body.includes('Your session'), 'Your session profile card must be removed');
-  assertEqualLocal(
-    document.getElementById('page-body').querySelectorAll('.badge--role').length,
-    0,
-    'dashboard must not render a role badge above Quick actions',
-  );
-  assertEqualLocal(
-    document.getElementById('page-body').querySelectorAll('.card--notice').length,
-    0,
-    'no disclosure card may render on the dashboard',
-  );
+  assert(!body.includes('Recent patients'), 'recent patients must not replace My Day');
 
   const hrefs = document.getElementById('page-body').querySelectorAll('a').map((a) => a.getAttribute('href'));
-  assert(hrefs.includes('patient.html?id=p1'), 'patient card link missing');
   assert(hrefs.includes('patients.html'), 'quick action link to patients missing');
-  const patientCalls = calls.filter((call) => call.url.includes('/api/v1/patients'));
-  assertEqualLocal(patientCalls.length, 1, 'exactly one recent-patients fetch expected');
-  assertContains(patientCalls[0].url, 'limit=8', 'recent patients fetch must be bounded');
+  assert(hrefs.some((href) => href && href.startsWith('appointments.html?date=')), 'appointments KPI date link missing');
+  assert(hrefs.some((href) => href === 'messages.html'), 'messages link missing');
+  assert(hrefs.some((href) => href === '#my-day-ai'), 'AI activity link missing');
+  assertEqualLocal(
+    calls.filter((call) => call.url.includes('/api/v1/patients')).length,
+    0,
+    'My Day must use its aggregate endpoint, not the recent-patients fetch',
+  );
+  assertEqualLocal(
+    calls.filter((call) => call.url.includes('/api/v1/dashboard/my-day')).length,
+    1,
+    'exactly one My Day aggregate fetch expected',
+  );
+});
+
+await check('My Day renders real appointments, unread messages and AI job activity', async () => {
+  const completed = {
+    id: 'appt-completed',
+    patient_id: 'p1',
+    patient_display_name: 'Ann Test',
+    patient_mrn: 'MRN-0001',
+    doctor_id: 'u1',
+    doctor_display_name: 'Dr Ada Example',
+    start_at: '2026-12-09T08:00:00Z',
+    end_at: '2026-12-09T08:30:00Z',
+    duration_minutes: 30,
+    appointment_type: 'Routine consultation',
+    status: 'completed',
+    display_status: 'completed',
+  };
+  const upcoming = {
+    ...completed,
+    id: 'appt-upcoming',
+    start_at: '2026-12-09T10:30:00Z',
+    end_at: '2026-12-09T11:00:00Z',
+    appointment_type: 'Follow-up Visit',
+    status: 'scheduled',
+    display_status: 'scheduled',
+  };
+  const sample = {
+    ...EMPTY_MY_DAY,
+    appointments: {
+      available: true,
+      reason: null,
+      counts: { total: 2, upcoming: 1, completed: 1, cancelled: 0, no_show: 0 },
+      items: [completed, upcoming],
+    },
+    upcoming_visits: [upcoming],
+    recent_completed: [completed],
+    messages: { available: true, reason: null, unread_total: 3 },
+    ai_activity: {
+      available: true,
+      reason: null,
+      active_count: 1,
+      completed_unacknowledged: 1,
+      failed_unacknowledged: 0,
+      items: [
+        { id: 'job-1', kind: 'assistant', status: 'running', patient_id: null, thread_id: 'thread-1', created_at: '2026-12-09T09:00:00Z', completed_at: null, acknowledged: false },
+        { id: 'job-2', kind: 'patient', status: 'completed', patient_id: 'p1', thread_id: null, created_at: '2026-12-09T08:00:00Z', completed_at: '2026-12-09T08:01:00Z', acknowledged: false },
+      ],
+    },
+  };
+  globalThis.fetch = makeFetch({ dashboard: sample, me: DOCTOR });
+  const document = bootDom([
+    ...CHROME_IDS,
+    'page-body',
+    'welcome-heading',
+    'my-day-date',
+    'my-day-title',
+    'my-day-subtitle',
+    'my-day-clock',
+    'my-day-refreshed',
+    'my-day-refresh',
+    'my-day-status',
+  ]);
+  await freshPage('dashboard.js');
+  await settle(40);
+
+  assertEqualLocal(
+    textOf(document.getElementById('my-day-kpi-appointments').querySelector('.kpi-tile__value')),
+    '2',
+    'today appointment count missing',
+  );
+  assertContains(textOf(document.getElementById('my-day-kpi-appointments')), '1 upcoming · 1 completed', 'appointment breakdown missing');
+  assertEqualLocal(
+    textOf(document.getElementById('my-day-kpi-messages').querySelector('.kpi-tile__value')),
+    '3',
+    'unread count missing',
+  );
+  assertEqualLocal(
+    textOf(document.getElementById('my-day-kpi-ai').querySelector('.kpi-tile__value')),
+    '1',
+    'active AI job count missing',
+  );
+  const schedule = textOf(document.getElementById('my-day-schedule'));
+  assertContains(schedule, 'Ann Test', 'schedule patient missing');
+  assertContains(schedule, 'Routine consultation', 'schedule type missing');
+  assertContains(schedule, 'Completed', 'schedule status missing');
+  assertContains(textOf(document.getElementById('my-day-upcoming')), 'Prepare Patient Brief', 'brief action missing');
+  assertContains(textOf(document.getElementById('my-day-ai')), 'AI Assistant', 'AI task kind missing');
+  assertContains(textOf(document.getElementById('my-day-completed')), 'Ann Test', 'completed appointment missing');
+  const hrefs = document.getElementById('page-body').querySelectorAll('a').map((a) => a.getAttribute('href'));
+  assert(hrefs.includes('appointments.html?appointment=appt-upcoming'), 'appointment detail link missing');
+  assert(hrefs.includes('patient.html?id=p1&brief=1#tab-ai-patient'), 'patient brief link missing');
+  assert(hrefs.includes('ai.html?thread=thread-1&job=job-1'), 'AI job link missing');
+  assert(hrefs.includes('patient.html?id=p1&job=job-2#tab-ai-patient'), 'patient AI job link missing');
+  assert(hrefs.includes('appointments.html?view=history'), 'appointment history link missing');
 });
 
 await check('dashboard hides patient content without patient:read and keeps admin access', async () => {
-  const calls = [];
-  globalThis.fetch = makeFetch({
-    calls,
-    me: NO_PATIENT_READ,
-    patients: { items: [PATIENT], total: 1, limit: 8, offset: 0 },
-  });
-  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  const noPatientDashboard = {
+    ...EMPTY_MY_DAY,
+    current_user: { id: 'u8', display_name: 'Oli Ops', roles: [] },
+    appointments: { ...EMPTY_MY_DAY.appointments, available: false, reason: 'Appointment access is not enabled for this account.' },
+    messages: { available: false, reason: 'Message access is not enabled for this account.', unread_total: null },
+    ai_activity: { ...EMPTY_MY_DAY.ai_activity, available: false, reason: 'AI activity requires patient-record access.' },
+  };
+  globalThis.fetch = makeFetch({ me: NO_PATIENT_READ, dashboard: noPatientDashboard });
+  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading', 'my-day-refresh', 'my-day-status']);
   await freshPage('dashboard.js');
   await settle();
 
   const body = textOf(document.getElementById('page-body'));
-  assert(!body.includes('Recent patients'), 'recent patients must not render without patient:read');
-  assert(!body.includes('MRN-0001'), 'no patient data may render without patient:read');
+  assert(!body.includes('MRN-'), 'no patient identifiers may render without patient:read');
   assertContains(body, 'Staff management', 'admin quick action missing');
-  assertEqualLocal(
-    calls.filter((call) => call.url.includes('/api/v1/patients')).length,
-    0,
-    'no patient fetch may happen without patient:read',
-  );
+  const hrefs = document.getElementById('page-body').querySelectorAll('a').map((a) => a.getAttribute('href'));
+  assert(!hrefs.includes('patients.html'), 'patient search link must be hidden without patient:read');
 });
 
 await check('patient header renders the avatar initials and copies the MRN', async () => {

@@ -178,3 +178,10 @@ def test_clinical_data_layer_migration_up_down_up(migrated_test_db: str, test_db
         assert asyncio.run(_table_exists(test_db_url, table)) is True, table
     for table, column in CLINICAL_LAYER_COLUMNS:
         assert asyncio.run(_column_exists(test_db_url, table, column)) is True, f"{table}.{column}"
+
+
+def test_background_ai_job_table_exists(migrated_test_db: str, test_db_url: str) -> None:
+    """The durable job envelope exists after the head migration."""
+    assert asyncio.run(_table_exists(test_db_url, "admin.ai_job")) is True
+    for column in ("status", "acknowledged_at", "thread_id", "patient_id", "conversation_id"):
+        assert asyncio.run(_column_exists(test_db_url, "admin.ai_job", column)) is True, column

@@ -405,9 +405,25 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     '.ai-viewport-page .ai-composer',
     'flex: 0 0 auto',
     'env(safe-area-inset-bottom)',
+    '--ai-chat-max-width: 960px',
+    'max-width: min(1520px, 100%)',
+    'grid-template-columns: clamp(270px, 19vw, 300px) minmax(0, 1fr)',
+    '.ai-viewport-page .ai-page-card',
+    'font-size: 1.15625rem',
+    'line-height: 1.68',
+    'min-height: clamp(6.25rem, 12vh, 6.5rem)',
+    'font-size: clamp(1.875rem, 1.35rem + 0.8vw, 2.125rem)',
+    'font-size: clamp(1.25rem, 1rem + 0.35vw, 1.375rem)',
+    'font-size: 0.9375rem;',
+    'font-size: 0.8125rem;',
+    '.ai-viewport-page .ai-thread__title',
+    '.ai-viewport-page .ai-thread__meta',
   ]) {
     assert(layoutCss.includes(marker), `AI viewport layout missing ${marker}`);
   }
+  assert(css.includes('@media (max-width: 1180px)'), 'AI conversation drawer breakpoint missing');
+  const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
+  assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
 });
 
 await check('voice-input component is integrated and AI-independent', async () => {
@@ -889,18 +905,28 @@ await check('no inline style attributes anywhere (CSP style-src self)', async ()
     const found = source.match(/\sstyle\s*=\s*["'][^"']*["']/g) || [];
     assert(found.length === 0, `${file} has inline style attributes`);
   }
-  // ALLOWLIST (one entry, documented in DESIGN.md "Swipe-to-dismiss sheets" and
-  // verified exactly below): sheet.js may write the `--sheet-dy` CSS custom
-  // property on the SHEET ELEMENT ONLY — the lead's pre-authorized exception
-  // for finger-following swipe-to-dismiss (a running pixel offset cannot be
-  // encoded as an HTML attribute). Nothing else in the app may write styles;
-  // every other module keeps the full ban.
+  // ALLOWLIST (two entries, documented in DESIGN.md): sheet.js may write the
+  // `--sheet-dy` custom property on the sheet element for finger-following
+  // swipe-to-dismiss, and notification-center.js may write exactly one
+  // `--ai-notification-top` custom property on the document element because the
+  // mobile shell can place the sticky topbar below the sidebar and wrap it to
+  // several rows. Nothing else may write styles; every other module keeps the
+  // full ban. Both exceptions are asserted exactly below.
   const STYLE_WRITE_ALLOWLIST = new Set(['sheet.js']);
   for (const file of jsFiles) {
     const source = stripComments(await readFile(path.join(jsDir, file), 'utf8'));
     assert(!/\bstyle\s*[:=]\s*['"`]/.test(source), `assets/js/${file} sets inline styles`);
     assert(!/setAttribute\(\s*['"]style['"]/.test(source), `assets/js/${file} sets a style attribute`);
     assert(!/cssText/.test(source), `assets/js/${file} mutates element styles directly`);
+    if (file === 'notification-center.js') {
+      const writes = source.match(/setProperty\s*\(/g) || [];
+      assertEqual(writes.length, 1, 'notification-center.js must contain exactly one style write');
+      assert(
+        source.includes("document.documentElement.style.setProperty('--ai-notification-top'"),
+        'notification-center.js may only write --ai-notification-top on the document element',
+      );
+      continue;
+    }
     if (STYLE_WRITE_ALLOWLIST.has(file)) continue;
     assert(!/\.style\b/.test(source), `assets/js/${file} touches element styles directly`);
     assert(!/setProperty\s*\(/.test(source), `assets/js/${file} mutates CSS custom properties`);
@@ -1012,6 +1038,40 @@ await check('styles.css defines the wave UI-B pattern utilities', async () => {
   }
   const code = css.replace(/\/\*[\s\S]*?\*\//g, '');
   assert(!/https?:\/\//.test(code), 'external URL referenced from the stylesheet');
+});
+
+await check('styles.css defines the global AI notification placement and motion', async () => {
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.ai-toast-region',
+    'top: var(--ai-notification-top, 88px);',
+    'right: max(var(--space-5), env(safe-area-inset-right));',
+    'max-width: 380px;',
+    'max-height: calc(100dvh - var(--ai-notification-top, 88px) - var(--space-3));',
+    '.ai-notification-panel',
+    '.ai-notification-trigger',
+    '@keyframes ai-toast-in',
+    'translateY(14px) scale(0.96)',
+    'animation: ai-toast-in 300ms var(--ease-out);',
+    'transition: opacity 200ms var(--ease-in-out), transform 200ms var(--ease-in-out);',
+    '.ai-toast.is-closing',
+    'transform: translateY(-6px);',
+    '.ai-toast__icon',
+    '.ai-notification-empty',
+  ]) {
+    assert(css.includes(marker), `styles.css missing AI notification marker ${marker}`);
+  }
+  assert(
+    css.includes('left: max(12px, env(safe-area-inset-left));')
+      && css.includes('right: max(12px, env(safe-area-inset-right));'),
+    'mobile AI notifications must use 12px safe-area margins',
+  );
+  const source = stripComments(await readFile(path.join(jsDir, 'notification-center.js'), 'utf8'));
+  assert(source.includes('getBoundingClientRect'), 'the notification layer must measure the real topbar');
+  assert(
+    source.includes("setProperty('--ai-notification-top'"),
+    'the notification layer must publish the measured viewport offset',
+  );
 });
 
 await check('styles.css defines the restrained motion system', async () => {

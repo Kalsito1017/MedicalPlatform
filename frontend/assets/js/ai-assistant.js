@@ -24,6 +24,7 @@
 // ---------------------------------------------------------------------------
 
 import * as aiCitations from './ai-citations.js?v=20261203g';
+import * as aiJobs from './ai-jobs.js';
 import * as api from './api.js';
 import * as aiThreads from './ai-threads.js';
 import * as auth from './auth.js';
@@ -62,6 +63,7 @@ const state = {
   generation: 0,
   sending: false,
   messages: [],
+  pendingJobs: [],
   threads: { pinned: [], recent: [] },
   scrollPositions: new Map(),
   searchQuery: '',
@@ -767,7 +769,8 @@ function renderThreadMessages({ preserveScroll = false, restoreScrollTop = null 
   if (!region) return;
   const previous = preserveScroll ? region.scrollTop : 0;
   ui.clear(region);
-  if (!Array.isArray(state.messages) || state.messages.length === 0) {
+  const pending = Array.isArray(state.pendingJobs) ? state.pendingJobs : [];
+  if ((!Array.isArray(state.messages) || state.messages.length === 0) && pending.length === 0) {
     region.append(emptyStateNode());
     setSuggestionsVisible(true);
     renderSuggestedQuestions();
@@ -780,6 +783,12 @@ function renderThreadMessages({ preserveScroll = false, restoreScrollTop = null 
     if (message.role === 'user') renderUserMessage(region, message);
     else renderAssistantMessage(region, message);
   }
+  for (const job of pending) {
+    if (!job || job.status === 'completed' || job.status === 'failed') continue;
+    if (job.thread_id && state.selectedThreadId
+        && String(job.thread_id) !== String(state.selectedThreadId)) continue;
+    renderBackgroundPending(region, job);
+  }
   if (typeof restoreScrollTop === 'number') {
     region.scrollTop = restoreScrollTop;
   } else if (preserveScroll) {
@@ -787,6 +796,27 @@ function renderThreadMessages({ preserveScroll = false, restoreScrollTop = null 
   } else {
     scrollToBottom();
   }
+}
+
+function renderBackgroundPending(container, job) {
+  const question = typeof job.question === 'string' ? job.question.trim() : '';
+  if (question) {
+    container.append(chatBubble('user',
+      ui.el('p', { class: 'chat-bubble__question', text: question, 'data-no-i18n': '' }),
+    ));
+  }
+  container.append(ui.el('div', {
+    class: 'state-panel ai-background-pending',
+    role: 'status',
+    'data-job-id': job.id,
+  },
+    ui.el('div', { class: 'state-panel__media' }, ui.heartLoader({ size: 'lg', label: '' })),
+    ui.el('p', { class: 'state-panel__title', text: i18n.t('AI Assistant is working in the background.') }),
+    ui.el('p', {
+      class: 'state-panel__text',
+      text: i18n.t('You can continue using MediCore. We\'ll notify you when the response is ready.'),
+    }),
+  ));
 }
 
 function renderPendingTurn(container) {
@@ -859,7 +889,7 @@ function drawerBreakpointMatches() {
     return Boolean(
       typeof window !== 'undefined'
       && typeof window.matchMedia === 'function'
-      && window.matchMedia('(max-width: 959px)').matches,
+      && window.matchMedia('(max-width: 1180px)').matches,
     );
   } catch {
     return false;
@@ -1075,6 +1105,97 @@ function resetRequestControls() {
   syncQuestionCounter();
 }
 
+function setAiView(threadId) {
+  if (typeof window === 'undefined') return;
+  window.__MEDICORE_AI_VIEW = {
+    threadId: threadId == null ? null : String(threadId),
+    patientId: null,
+    tab: 'assistant',
+  };
+}
+
+async function loadPendingJobs(threadId) {
+  try {
+    const page = await aiJobs.listJobs({ limit: 50 });
+    const items = Array.isArray(page && page.items) ? page.items : [];
+    state.pendingJobs = items.filter((job) => (
+      job
+      && (job.status === 'queued' || job.status === 'running')
+      && job.thread_id
+      && String(job.thread_id) === String(threadId)
+    ));
+  } catch {
+    state.pendingJobs = [];
+  }
+}
+
+async function reloadSelectedConversation() {
+  const threadId = state.selectedThreadId;
+  if (!threadId) return;
+  try {
+    const page = await aiThreads.fetchThreadMessages(threadId, { limit: 100 });
+    if (state.selectedThreadId !== threadId) return;
+    state.messages = Array.isArray(page.items) ? page.items : [];
+    await loadPendingJobs(threadId);
+    renderThreadMessages({ preserveScroll: true });
+  } catch {
+    // The notification remains actionable; a transient refresh error must not
+    // replace the current transcript with an error page.
+  }
+}
+
+async function showJobFailure(job) {
+  const region = chatScrollRegion();
+  if (!region) return;
+  region.append(ui.el('div', { class: 'state-panel state-panel--empty', role: 'alert' },
+    ui.el('h3', { class: 'state-panel__title', text: i18n.t('AI Assistant request failed') }),
+    ui.el('p', {
+      class: 'state-panel__text',
+      text: (job && job.error && job.error.message) || i18n.t('The request did not complete. Please try again.'),
+    }),
+  ));
+  scrollToBottom();
+}
+
+async function handleBackgroundJobFinished(event) {
+  const job = event && event.detail ? event.detail.job : null;
+  if (!job || !job.thread_id) return;
+  if (String(job.thread_id) !== String(state.selectedThreadId)) return;
+  state.pendingJobs = state.pendingJobs.filter((item) => String(item.id) !== String(job.id));
+  if (job.status === 'failed') {
+    await showJobFailure(job);
+    return;
+  }
+  await reloadSelectedConversation();
+}
+
+async function openBackgroundDeepLink() {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search);
+  const threadId = params.get('thread');
+  if (!threadId) return;
+  try {
+    const thread = await aiThreads.fetchThread(threadId);
+    await selectThread(thread);
+    const jobId = params.get('job');
+    if (jobId) {
+      const job = await aiJobs.fetchJob(jobId);
+      if (job && (job.status === 'queued' || job.status === 'running')) {
+        state.pendingJobs = [
+          { ...job, question: job.question || '' },
+          ...state.pendingJobs.filter((item) => String(item.id) !== String(job.id)),
+        ];
+        renderThreadMessages({ preserveScroll: true });
+      } else if (job && job.status === 'failed') {
+        await showJobFailure(job);
+      }
+    }
+  } catch {
+    // A deleted/foreign thread is concealed by the API; keep the normal empty
+    // state instead of exposing an error detail.
+  }
+}
+
 async function selectThread(thread) {
   if (!thread || !thread.id) return;
   const threadId = String(thread.id);
@@ -1106,6 +1227,12 @@ async function selectThread(thread) {
     const page = await aiThreads.fetchThreadMessages(threadId, { limit: 100 });
     if (state.selectedThreadId !== threadId) return;
     state.messages = Array.isArray(page.items) ? page.items : [];
+    setAiView(threadId);
+    await loadPendingJobs(threadId);
+    if (typeof window !== 'undefined' && window.location.pathname.endsWith('ai.html')
+        && typeof window.history?.replaceState === 'function') {
+      window.history.replaceState(null, '', `ai.html?thread=${encodeURIComponent(threadId)}`);
+    }
     renderThreadMessages({
       restoreScrollTop: state.scrollPositions.has(threadId)
         ? state.scrollPositions.get(threadId)
@@ -1131,6 +1258,12 @@ function newChat() {
   state.generation += 1;
   state.selectedThreadId = null;
   state.selectedThread = null;
+  state.pendingJobs = [];
+  setAiView(null);
+  if (typeof window !== 'undefined' && window.location.pathname.endsWith('ai.html')
+      && typeof window.history?.replaceState === 'function') {
+    window.history.replaceState(null, '', 'ai.html');
+  }
   if (aiRequest.controller) aiRequest.controller.abort();
   resetRequestControls();
   showEmptyState();
@@ -1235,6 +1368,11 @@ async function askAssistant(
       });
       state.selectedThreadId = String(created.id);
       state.selectedThread = created;
+      setAiView(state.selectedThreadId);
+      if (typeof window !== 'undefined' && window.location.pathname.endsWith('ai.html')
+          && typeof window.history?.replaceState === 'function') {
+        window.history.replaceState(null, '', `ai.html?thread=${encodeURIComponent(state.selectedThreadId)}`);
+      }
       state.threads.recent = [created, ...state.threads.recent];
       state.recentOffset += 1;
       state.recentTotal += 1;
@@ -1280,6 +1418,38 @@ async function askAssistant(
   if (!keepDraft) syncQuestionCounter();
 
   try {
+    let job = null;
+    try {
+      job = await aiJobs.createJob({
+        question,
+        threadId,
+        source: fromVoice ? 'voice' : 'typed',
+      });
+    } catch (jobError) {
+      // Compatibility with a backend that predates the job endpoint. The
+      // current deployment always has it; the synchronous path is kept for
+      // older API consumers and local test fixtures.
+      const jobStatus = jobError instanceof api.ApiError ? jobError.status : 0;
+      const endpointMissing = jobStatus === 404 || jobStatus === 0;
+      if (!endpointMissing) throw jobError;
+    }
+    if (job) {
+      if (pending) ui.clear(pending);
+      if (state.selectedThreadId === threadId) {
+        // The job's pending bubble renders the question while it runs; remove
+        // the optimistic duplicate from the message list.
+        state.messages = state.messages.filter((message) => message.id !== localUser.id);
+        state.pendingJobs = [
+          { ...job, question },
+          ...state.pendingJobs.filter((item) => String(item.id) !== String(job.id)),
+        ];
+        renderThreadMessages();
+      }
+      setSending(false);
+      setAiStatus(i18n.t('AI Assistant is working in the background.'));
+      aiJobs.notifyAiJobCreated();
+      return;
+    }
     const payload = await api.post(
       '/ai/ask',
       {
@@ -1488,6 +1658,10 @@ function initAiPage(user) {
   showEmptyState();
   renderThreadLists();
   loadThreads();
+  void openBackgroundDeepLink();
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('medicore:ai-job-finished', handleBackgroundJobFinished);
+  }
   setDrawerOpen(false);
   setAiContext();
   syncQuestionCounter();

@@ -588,6 +588,53 @@ async def list_appointments(
     return rows, int(total)
 
 
+async def list_day_appointments(
+    db: AsyncSession,
+    *,
+    start: datetime,
+    end: datetime,
+    doctor_id: uuid.UUID | None,
+    limit: int = 200,
+) -> list[tuple[Appointment, str, str, str]]:
+    """Every visible appointment whose start falls in one clinic-local day.
+
+    Unlike the active calendar query, this keeps completed/no-show/cancelled
+    rows so the My Day timeline and counts can show the day as it happened.
+    Explicit calendar removal still hides a cancelled row. The result is
+    bounded by `limit` and joined in one query (no N+1).
+    """
+    start = _as_utc(start)
+    end = _as_utc(end)
+    if end <= start:
+        raise ValidationFailed("The appointment day end must be after start.")
+    filters = [
+        Appointment.start_at >= start,
+        Appointment.start_at < end,
+        Appointment.patient_id.in_(
+            select(Patient.id).where(Patient.not_deleted())
+        ),
+        Appointment.calendar_removed_at.is_(None),
+    ]
+    if doctor_id is not None:
+        filters.append(Appointment.doctor_id == doctor_id)
+    rows = (
+        await db.execute(
+            select(
+                Appointment,
+                Patient.display_name.label("patient_display_name"),
+                Patient.mrn.label("patient_mrn"),
+                StaffUser.display_name.label("doctor_display_name"),
+            )
+            .join(Patient, Patient.id == Appointment.patient_id)
+            .join(StaffUser, StaffUser.id == Appointment.doctor_id)
+            .where(*filters)
+            .order_by(Appointment.start_at, Appointment.id)
+            .limit(max(1, min(limit, 500)))
+        )
+    ).all()
+    return list(rows)
+
+
 async def list_appointment_history(
     db: AsyncSession,
     *,

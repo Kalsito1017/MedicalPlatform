@@ -1,6 +1,6 @@
-"""Idempotency-Key support for the two POSTs whose double-apply would hurt.
+"""Idempotency-Key support for the POSTs whose double-apply would hurt.
 
-`POST /api/v1/staff` and `POST /api/v1/ai/ask` accept an optional
+`POST /api/v1/staff`, `POST /api/v1/ai/ask`, and `POST /api/v1/ai/jobs` accept an optional
 `Idempotency-Key` request header (docs/API.md "Idempotent mutations"):
 
 * Scope: (user_id, endpoint, key). The key NEVER crosses users or endpoints -
@@ -64,6 +64,7 @@ KEY_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{1,200}$")
 # Endpoint scope identifiers (stable strings; never derived from request data).
 ENDPOINT_STAFF_CREATE = "POST /api/v1/staff"
 ENDPOINT_AI_ASK = "POST /api/v1/ai/ask"
+ENDPOINT_AI_JOB_CREATE = "POST /api/v1/ai/jobs"
 
 PAYLOAD_CONFLICT_MESSAGE = (
     "This Idempotency-Key was already used with a different request payload."

@@ -199,6 +199,18 @@ bind patient-scoped tool calls to the verified patient.
 If the LLM is disabled (`LLM_ENABLED=false`) or unreachable, the endpoint returns
 `503 dependency_unavailable` and every non-AI workflow continues normally.
 
+**Background AI variant (2026-12-09).** Browser clients use
+`POST /api/v1/ai/jobs` instead of holding `/ai/ask` open. The route persists an
+`admin.ai_job` status row and returns `202`; a bounded in-process worker uses the
+same principal, patient-access re-check, MCP allowlist and tool-loop bounds, then
+writes the answer to the existing thread/legacy history before marking the job
+completed. The browser polls `GET /ai/jobs` only while a job is active and shows
+an owner-scoped toast; jobs are acknowledged by the owner. This is **not** a
+durable queue: no Celery/Redis is added, and startup recovery marks any
+queued/running row failed with `interrupted` rather than pretending it survived
+a process restart. The current deployment is single-replica; a multi-replica
+deployment needs a shared dispatcher.
+
 ### (c) Appointment scheduling and voice proposal
 
 ```text

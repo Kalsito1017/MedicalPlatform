@@ -4,6 +4,7 @@
 // stores no tokens or user data in web storage.
 // ---------------------------------------------------------------------------
 
+import * as aiJobs from './ai-jobs.js';
 import * as api from './api.js';
 import * as cache from './cache.js';
 import * as ui from './ui.js';
@@ -86,6 +87,7 @@ export async function login(email, password) {
 
 /** POST /api/v1/auth/logout. A 401 means the session is already gone. */
 export async function logout() {
+  aiJobs.stopAiJobNotifications();
   let alreadyExpired = false;
   try {
     await api.post('/auth/logout', {});
@@ -118,5 +120,6 @@ export async function initAuthChrome({ active } = {}) {
     navItems: navItemsFor(user),
     onLogout: logout,
   });
+  aiJobs.startAiJobNotifications(user);
   return user;
 }

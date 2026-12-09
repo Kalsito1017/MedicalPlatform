@@ -199,6 +199,14 @@ cascades its messages; clearing all threads also clears the caller's legacy
 exchange history so the two stores cannot diverge. Neither store is in browser
 storage, and neither appears in audit or operational metadata.
 
+Background AI jobs (`admin.ai_job`) are likewise owner-scoped: list/read/ack
+queries filter on the verified session user, patient jobs re-check current
+patient access, and a foreign job returns `404`. Notification text contains
+only the AI surface, status and an opaque job id — never the question, answer,
+patient name, MRN or clinical content. The answer itself is loaded by the
+owner's authorized conversation page. Job status/errors are bounded metadata;
+job prompts/answers are not written to audit or operational logs.
+
 ### HTTP security headers
 
 Set on **every** response — API, static pages, and error envelopes — by
@@ -499,6 +507,17 @@ To report a security issue: **placeholder — the lead will add a contact channe
 tracker with a private reporting option or a security email) before public deployment.**
 Until then, do not file public issues containing exploit details. We aim to acknowledge
 reports within a few working days; this demo has no formal SLA.
+
+**My Day dashboard scope.** `GET /api/v1/dashboard/my-day` requires a verified
+session and never accepts a caller-supplied user/doctor id. Doctors receive only
+their own calendar; Nurse/Admin retain the existing read-only clinic-wide
+appointment scope. Unread messages are counted only for the session user, AI
+jobs are filtered by their owner, and patient references inside appointment/AI
+entries follow the existing access checks. Structured clinician-approved
+follow-ups do not exist yet, so the endpoint returns an explicit unavailable
+state rather than deriving counts from visits, labs or AI. The aggregate
+response intentionally contains no notes, prompts, answers or full clinical
+records.
 
 ## 9. Related documents
 

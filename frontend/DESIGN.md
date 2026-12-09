@@ -253,7 +253,11 @@ headings 700 weight, tight leading.
   - shell: the normal permission-filtered navigation sidebar and topbar. The
     topbar keeps **Search & commands** and the real `#user-area` account chip
     with language, theme and profile controls.
-  - main column: page header plus a two-pane workspace. The left rail is the
+  - main column: page header plus a two-pane workspace that uses the full app
+    column (not the generic 1200px container cap), with a 16px gutter and a
+    1520px maximum. The conversation rail stays 270–300px and the main pane
+    receives the rest; the rail becomes the existing off-canvas drawer below
+    1180px so it cannot squeeze the reading surface. The left rail is the
     conversation history: **Conversations**, **New conversation**, server-backed
     search, **Recent** threads (and pinned threads when present), per-thread
     pin/unpin and delete, **Load more**, and **Clear history**. Threads are
@@ -271,13 +275,19 @@ headings 700 weight, tight leading.
     scroll. The main column is a flex column; the AI card is a flex column with
     fixed header/subtitle/suggested-chips, a `flex: 1; min-height: 0` transcript
     that is the **only** vertical scroller in the chat, and a composer that is a
-    separate `flex: 0 0 auto` sibling after it. The composer is centered at the
-    same 840px maximum content width as the transcript and the chat has bottom
-    padding so the last message can scroll clear of it. The standard sidebar and
-    the conversation rail have their own overflow scrolling. Each thread's
-    in-memory scroll position is saved when switching away and restored when
-    returning; the transcript scrolls to bottom for new answers.
-  - below 959px the history rail becomes an off-canvas drawer with a
+    separate `flex: 0 0 auto` sibling after it. The outer card has no padding;
+    its sections own their spacing. The transcript/reading column maxes at
+    960px and the composer at 1008px, both centered inside the full-width card.
+    Assistant turns stretch to the reading column; user turns stay bounded.
+    Response body type is 18.5px/1.68, user messages 17px, conversation titles
+    15px, metadata 13px, tables 15px and source references 14px. Desktop
+    composer text is 17px with a 100–104px minimum textarea height; mobile keeps
+    the compact field. Chat bottom padding lets the last message scroll clear of
+    the composer. The standard sidebar and the conversation rail have their own
+    overflow scrolling. Each thread's in-memory scroll position is saved when
+    switching away and restored when returning; the transcript scrolls to bottom
+    for new answers.
+  - below 1180px the history rail becomes an off-canvas drawer with a
     Conversations toggle, backdrop, Escape close, focus restoration, `inert`
     when closed and body scroll lock. The standard topbar stays one compact row
     (horizontal overflow only if needed); the standard nav opens as an overlay
@@ -1389,3 +1399,72 @@ With JavaScript, the stored/system choice wins and updates live.
   key-lab panels, explicit baseline/follow-up points around mapped
   prescriptions, and per-visit BP/HR/temperature/SpO2. Existing seeded rows are
   preserved; new rows use a separate longitudinal ID namespace.
+
+## 20. My Day dashboard (2026-12-09)
+
+- The existing dashboard is the operating surface, not a new navigation entry.
+  It keeps the app shell, topbar, theme switcher, doctor avatar, quick actions
+  and localization, and adds **My Day** below the personalized greeting.
+- The header shows a time-of-day greeting, the clinic-local date/time in
+  `Europe/Sofia`, and the last refresh timestamp. The refresh action and
+  visibility refresh keep data current without a full-page reload.
+- Four KPI cards summarize today's appointments (all-status total/upcoming/completed),
+  unread caller-private messages, owner-scoped AI activity, and follow-ups.
+  Follow-ups deliberately show **Not available** until a structured,
+  clinician-approved follow-up record exists; past visits/labs/AI are never
+  converted into follow-up tasks.
+- Today's Schedule uses the existing appointment lifecycle and clinic-day
+  boundaries. Cards show patient, MRN, visit type, doctor (clinic scope), status
+  and an Open Appointment action. Cancelled/no-show/past-unmarked rows are
+  visibly distinct and are not counted as upcoming/completed.
+- Upcoming Patient Visits exposes Open Patient Record and Prepare Patient Brief.
+  The latter reuses the existing AI Patient summary prompt/job flow; there is no
+  second briefing generator in the dashboard.
+- AI Assistant Activity reads the owner-scoped background job table. It shows
+  queued/running/completed/failed tasks and links back to the existing thread or
+  patient AI tab; global completion toasts continue to work off-page.
+- Recently Completed reads the appointment history service (completed only) and
+  links to the existing appointment detail/history view.
+- Each section has an unavailable state; a failed AI/message/appointment section
+  does not erase the rest of the page. No clinical payload, prompt or answer is
+  stored in browser storage. English/Bulgarian strings are translated through
+  the shared i18n dictionary.
+
+## 21. Global AI completion notifications (2026-12-09)
+
+- **Placement:** `.ai-toast-region` is fixed at the viewport's top-right, 24px
+  from the right edge and 88px from the top on a one-row topbar. The topbar can
+  wrap to two or three rows at tablet/phone widths, and on the mobile shell the
+  sticky topbar can start below the sidebar. `notification-center.js` measures
+  the topbar's actual viewport bottom on mount, resize and scroll and publishes
+  one `--ai-notification-top` custom property on the document element; CSS owns
+  the rest of the offset. This is the second sanctioned style write (the first
+  is `--sheet-dy`), and `smoke.mjs` asserts it is the only write in the module.
+  At ≤620px the region spans the viewport with 12px safe-area margins, the
+  toast becomes full-width, and the region/panel cap their height to the
+  remaining viewport so the stack cannot cover navigation controls.
+- **Toast motion:** completion toasts enter with opacity 0 → 1,
+  `translateY(14px) → 0` and `scale(0.96) → 1` over 300ms using `--ease-out`.
+  Exit is a 200ms opacity/`translateY(-6px)` transition. The global
+  `prefers-reduced-motion` rule disables both. There are no gradients,
+  flashing, bouncing or attention loops.
+- **Card anatomy:** a success check or warning/alert icon, title, description,
+  one primary action and a keyboard-focusable close button. Copy is generic
+  and content-free: no question, answer, patient name, MRN, transcript or
+  clinical text is rendered or logged.
+- **Stacking and timing:** at most three toasts are visible; further jobs wait
+  in memory while the persistent center lists every unacknowledged terminal
+  job. Auto-dismiss is 8s, pauses while hovered or focused, and deliberately
+  does **not** acknowledge the job. Only the action or the close button
+  acknowledges it. A dismissed toast never deletes the durable result.
+- **Persistent center:** the topbar bell is mounted on every authenticated page
+  by `ai-jobs.startAiJobNotifications`. It shows an unread badge and a
+  non-modal, scrollable panel. The panel is backed by the existing owner-scoped
+  `/api/v1/ai/jobs` read model — there is no second job tracker and no browser
+  storage of job content. Clicking an item marks it read and opens the exact
+  thread or patient AI tab.
+- **Accessibility:** the toast region is `role="status"` with
+  `aria-live="polite"`; the bell exposes `aria-haspopup`, `aria-expanded` and an
+  updated accessible name. Close/action are real buttons, Escape dismisses the
+  focused toast and the open center, and focus is never moved automatically.
+  Error/success colors use the existing semantic tokens in both themes.
