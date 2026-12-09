@@ -921,6 +921,13 @@ function ensureDialogHost() {
   // (≤620px): the sheet follows the finger and dismisses past a threshold with
   // cancel semantics — exactly like Esc, it never confirms (sheet.js).
   const grabber = el('div', { class: 'sheet-grabber', 'aria-hidden': 'true' });
+  const closeButton = el('button', {
+    class: 'dialog__close',
+    type: 'button',
+    'aria-label': 'Close',
+    title: 'Close',
+    html: ICONS.x,
+  });
   dialog = el('dialog', { id: 'app-dialog', class: 'dialog' },
     el('form', { class: 'dialog__inner', method: 'dialog' },
       grabber,
@@ -932,11 +939,13 @@ function ensureDialogHost() {
           html: ICONS.shield,
         }),
         el('h2', { class: 'dialog__title', id: 'app-dialog-title' }),
+        closeButton,
       ),
       el('div', { class: 'dialog__body', id: 'app-dialog-body' }),
       el('div', { class: 'dialog__actions', id: 'app-dialog-actions' }),
     ),
   );
+  closeButton.addEventListener('click', () => closeDialog(dialog));
   document.body.append(dialog);
   sheet.attachSwipeToDismiss(dialog, {
     close: () => closeDialog(dialog),
@@ -969,6 +978,16 @@ function setDialogIcon(dialog, { danger = false, glyph = 'shield' } = {}) {
 }
 
 function closeDialog(dialog, value) {
+  // A native dialog can sit above another modal (the appointment form over the
+  // voice scheduler). Chromium cannot snapshot that nested state reliably, so
+  // close directly instead of starting a view transition.
+  const nestedModal = typeof document !== 'undefined'
+    && [...document.querySelectorAll('dialog[open]')].some((openDialog) => openDialog !== dialog);
+  if (nestedModal) {
+    if (typeof dialog.close === 'function' && dialog.open) dialog.close(value);
+    else dialog.removeAttribute('open');
+    return {};
+  }
   // The close is wrapped in a view transition so overlays dismiss with the
   // shared exit transition where the browser supports it (instant fallback).
   // Return the transition handle: callers that immediately reuse the same
@@ -1091,12 +1110,6 @@ export function openDialog({ title = '', bodyNodes = [], actionNodes = [], onClo
       ? document.activeElement
       : null;
 
-  // A native dialog can be opened on top of another modal (the appointment
-  // review form over the voice scheduler). View transitions cannot snapshot
-  // that state reliably in Chromium, so nested dialogs close directly instead.
-  const nestedModal = typeof document !== 'undefined'
-    && [...document.querySelectorAll('dialog[open]')].some((openDialog) => openDialog !== dialog);
-
   let finished = false;
   let resolveClosed;
   const closed = new Promise((resolve) => {
@@ -1114,13 +1127,7 @@ export function openDialog({ title = '', bodyNodes = [], actionNodes = [], onClo
     };
     if (dialog.open) dialog.addEventListener('close', markClosed);
     else markClosed();
-    const transition = nestedModal
-      ? (() => {
-        if (typeof dialog.close === 'function' && dialog.open) dialog.close(value);
-        else dialog.removeAttribute('open');
-        return {};
-      })()
-      : closeDialog(dialog, value);
+    const transition = closeDialog(dialog, value);
     // Older browsers without <dialog>.close() have no close event; resolve
     // when the fallback update callback has removed the open attribute.
     if (

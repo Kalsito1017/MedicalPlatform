@@ -464,6 +464,32 @@ await check('appointments uses a full-width calendar and guarded voice modal', a
   assert(!html.includes('class="card voice-card"'), 'voice scheduling must not be a permanent page panel');
 });
 
+await check('shared dialogs stay within the viewport and expose a close control', async () => {
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.dialog {',
+    'max-height: calc(100dvh - 2rem);',
+    '.dialog__inner {',
+    '.dialog__body {',
+    'overflow-y: auto;',
+    'overscroll-behavior: contain;',
+    '.dialog__close {',
+    '.dialog__close svg',
+    '85dvh',
+  ]) {
+    assert(css.includes(marker), `responsive dialog layout missing ${marker}`);
+  }
+  const js = await readFile(path.join(jsDir, 'ui.js'), 'utf8');
+  for (const marker of [
+    'dialog__close',
+    "aria-label': 'Close'",
+    'ICONS.x',
+    'closeButton.addEventListener',
+  ]) {
+    assert(js.includes(marker), `dialog close control missing ${marker}`);
+  }
+});
+
 await check('voice-input component is integrated and AI-independent', async () => {
   const source = stripComments(await readFile(path.join(jsDir, 'voice-input.js'), 'utf8'));
   for (const marker of [

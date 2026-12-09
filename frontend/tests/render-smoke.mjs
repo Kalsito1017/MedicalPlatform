@@ -8323,6 +8323,13 @@ await check('appointments admin day view, availability dialog, and voice proposa
   await settle();
   assertContains(textOf(document.getElementById('app-dialog-body')), 'Patient', 'new appointment form missing');
   assertContains(textOf(document.getElementById('app-dialog-actions')), 'Create appointment', 'explicit create action missing');
+  const dialogClose = document.getElementById('app-dialog').querySelector('.dialog__close');
+  assert(dialogClose, 'appointment dialog close button missing');
+  await dialogClose.dispatch('click');
+  await settle();
+  assertEqualLocal(document.getElementById('app-dialog').open, false, 'dialog close button must close the appointment form');
+  await document.getElementById('appointment-new').dispatch('click');
+  await settle();
 
   const typeSelect = document.getElementById('appointment-type');
   assert(typeSelect, 'visit type select missing');
@@ -8378,6 +8385,14 @@ await check('appointments admin day view, availability dialog, and voice proposa
   await settle();
   assertContains(textOf(document.getElementById('app-dialog-body')), 'Ann Test', 'proposal patient not prefilled');
   assertContains(textOf(document.getElementById('app-dialog-actions')), 'Create appointment', 'confirmation form missing');
+  const nestedClose = document.getElementById('app-dialog').querySelector('.dialog__close');
+  assert(nestedClose, 'nested appointment dialog close button missing');
+  await nestedClose.dispatch('click');
+  await settle();
+  assertEqualLocal(document.getElementById('app-dialog').open, false, 'nested close button must close the appointment form');
+  assertEqualLocal(document.getElementById('voice-scheduling-dialog').open, true, 'closing the appointment form must keep the voice modal');
+  await clickButton(document.getElementById('voice-proposal'), 'Review & create');
+  await settle();
 
   await clickButton(document.getElementById('app-dialog-actions'), 'Create appointment');
   await settle(60);

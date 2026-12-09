@@ -1935,7 +1935,10 @@ a.patient-card:hover {
 
 .dialog {
   width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
   padding: 0;
+  overflow: hidden;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-xl);
   background: var(--surface-sheen), var(--color-surface);
@@ -1948,15 +1951,60 @@ a.patient-card:hover {
 }
 
 .dialog__inner {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  min-height: 0;
   margin: 0;
   padding: var(--space-5);
 }
 
 .dialog__head {
   display: flex;
+  flex: 0 0 auto;
   gap: var(--space-3);
   align-items: flex-start;
   margin-bottom: var(--space-3);
+}
+
+.dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.dialog__close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-left: auto;
+  padding: 0;
+  color: var(--color-text-muted);
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.dialog__close:hover {
+  color: var(--color-text);
+  background: var(--color-canvas-alt);
+}
+
+.dialog__close:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.dialog__close svg {
+  width: 1.05rem;
+  height: 1.05rem;
 }
 
 .dialog__icon {
@@ -1977,6 +2025,8 @@ a.patient-card:hover {
 }
 
 .dialog__title {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0 0 var(--space-1);
   font-size: var(--text-lg);
 }
@@ -1992,6 +2042,7 @@ a.patient-card:hover {
 
 .dialog__actions {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   gap: var(--space-3);
   justify-content: flex-end;
@@ -5056,10 +5107,15 @@ h2,
   .dialog .dialog__inner,
   .command-menu__inner {
     max-height: 85vh;
-    overflow-y: auto;
+    max-height: 85dvh;
+    overflow: hidden;
   }
 
   /* Finger-following: no transition while dragging (1:1 tracking). */
+  .dialog__body {
+    overscroll-behavior: contain;
+  }
+
   .dialog.is-dragging,
   .command-menu.is-dragging {
     transition: none;

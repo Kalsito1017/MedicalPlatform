@@ -1077,6 +1077,15 @@ slots endpoint marks it `booked`. Buttons stay disabled while a request is in
 flight; `409` shows the server's conflict message and refreshes slots.
 Creation is a normal explicit `POST /appointments`.
 
+**Dialog shell.** Every `ui.openDialog`/confirm surface now has a header close
+button (X) and a viewport-bounded shell: `max-height: calc(100dvh - 2rem)`,
+a fixed header and action row, and one internal `.dialog__body` scroll region.
+The form itself no longer scrolls above the viewport when the appointment form
+is taller than the screen; the close button restores focus to the opener. On
+phones the shared dialog keeps the existing bottom-sheet shape, with the same
+fixed header/actions and a scrollable body. This keeps the form usable at
+browser zoom levels that shrink the CSS viewport and at short laptop heights.
+
 **Voice scheduling modal.** Progressive enhancement, never a requirement.
 The page header carries a secondary **Voice Scheduling** button; it opens the
 native `<dialog>` with `aria-modal="true"`, a labelled header, a dark blurred
