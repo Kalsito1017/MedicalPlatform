@@ -405,9 +405,25 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     '.ai-viewport-page .ai-composer',
     'flex: 0 0 auto',
     'env(safe-area-inset-bottom)',
+    '--ai-chat-max-width: 960px',
+    'max-width: min(1520px, 100%)',
+    'grid-template-columns: clamp(270px, 19vw, 300px) minmax(0, 1fr)',
+    '.ai-viewport-page .ai-page-card',
+    'font-size: 1.15625rem',
+    'line-height: 1.68',
+    'min-height: clamp(6.25rem, 12vh, 6.5rem)',
+    'font-size: clamp(1.875rem, 1.35rem + 0.8vw, 2.125rem)',
+    'font-size: clamp(1.25rem, 1rem + 0.35vw, 1.375rem)',
+    'font-size: 0.9375rem;',
+    'font-size: 0.8125rem;',
+    '.ai-viewport-page .ai-thread__title',
+    '.ai-viewport-page .ai-thread__meta',
   ]) {
     assert(layoutCss.includes(marker), `AI viewport layout missing ${marker}`);
   }
+  assert(css.includes('@media (max-width: 1180px)'), 'AI conversation drawer breakpoint missing');
+  const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
+  assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
 });
 
 await check('voice-input component is integrated and AI-independent', async () => {

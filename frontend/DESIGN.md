@@ -253,7 +253,11 @@ headings 700 weight, tight leading.
   - shell: the normal permission-filtered navigation sidebar and topbar. The
     topbar keeps **Search & commands** and the real `#user-area` account chip
     with language, theme and profile controls.
-  - main column: page header plus a two-pane workspace. The left rail is the
+  - main column: page header plus a two-pane workspace that uses the full app
+    column (not the generic 1200px container cap), with a 16px gutter and a
+    1520px maximum. The conversation rail stays 270–300px and the main pane
+    receives the rest; the rail becomes the existing off-canvas drawer below
+    1180px so it cannot squeeze the reading surface. The left rail is the
     conversation history: **Conversations**, **New conversation**, server-backed
     search, **Recent** threads (and pinned threads when present), per-thread
     pin/unpin and delete, **Load more**, and **Clear history**. Threads are
@@ -271,13 +275,19 @@ headings 700 weight, tight leading.
     scroll. The main column is a flex column; the AI card is a flex column with
     fixed header/subtitle/suggested-chips, a `flex: 1; min-height: 0` transcript
     that is the **only** vertical scroller in the chat, and a composer that is a
-    separate `flex: 0 0 auto` sibling after it. The composer is centered at the
-    same 840px maximum content width as the transcript and the chat has bottom
-    padding so the last message can scroll clear of it. The standard sidebar and
-    the conversation rail have their own overflow scrolling. Each thread's
-    in-memory scroll position is saved when switching away and restored when
-    returning; the transcript scrolls to bottom for new answers.
-  - below 959px the history rail becomes an off-canvas drawer with a
+    separate `flex: 0 0 auto` sibling after it. The outer card has no padding;
+    its sections own their spacing. The transcript/reading column maxes at
+    960px and the composer at 1008px, both centered inside the full-width card.
+    Assistant turns stretch to the reading column; user turns stay bounded.
+    Response body type is 18.5px/1.68, user messages 17px, conversation titles
+    15px, metadata 13px, tables 15px and source references 14px. Desktop
+    composer text is 17px with a 100–104px minimum textarea height; mobile keeps
+    the compact field. Chat bottom padding lets the last message scroll clear of
+    the composer. The standard sidebar and the conversation rail have their own
+    overflow scrolling. Each thread's in-memory scroll position is saved when
+    switching away and restored when returning; the transcript scrolls to bottom
+    for new answers.
+  - below 1180px the history rail becomes an off-canvas drawer with a
     Conversations toggle, backdrop, Escape close, focus restoration, `inert`
     when closed and body scroll lock. The standard topbar stays one compact row
     (horizontal overflow only if needed); the standard nav opens as an overlay
