@@ -6044,23 +6044,24 @@ await check('analytics two-month range picker applies presets and custom ranges'
   assertEqualLocal(popover.hidden, true, 'cancel must close the picker');
 
   await trigger.dispatch('click');
-  const days = document
-    .getElementById('analytics-range-calendar')
-    .querySelectorAll('[data-date]');
-  const startDay = days.find((node) => node.dataset.date === '2026-11-01');
+  const calendar = document.getElementById('analytics-range-calendar');
+  const startDay = [...calendar.querySelectorAll('[data-date]')]
+    .find((node) => !node.classList.contains('date-range__day--outside'));
   assert(startDay, 'custom range start day missing');
+  const startIso = startDay.dataset.date;
+  const endDate = new Date(`${startIso}T00:00:00Z`);
+  endDate.setUTCDate(endDate.getUTCDate() + 9);
+  const endIso = endDate.toISOString().slice(0, 10);
   await startDay.dispatch('click');
-  const endDay = document
-    .getElementById('analytics-range-calendar')
-    .querySelectorAll('[data-date]')
-    .find((node) => node.dataset.date === '2026-11-10');
+  const endDay = [...calendar.querySelectorAll('[data-date]')]
+    .find((node) => node.dataset.date === endIso);
   assert(endDay, 'custom range end day missing');
   await endDay.dispatch('click');
   await apply.dispatch('click');
   await settle();
   last = new URL(analyticsCalls().at(-1).url, 'http://testserver');
-  assertEqualLocal(last.searchParams.get('start'), '2026-11-01', 'custom range start wrong');
-  assertEqualLocal(last.searchParams.get('end'), '2026-11-10', 'custom range end wrong');
+  assertEqualLocal(last.searchParams.get('start'), startIso, 'custom range start wrong');
+  assertEqualLocal(last.searchParams.get('end'), endIso, 'custom range end wrong');
 
   await document.getElementById('analytics-range-clear').dispatch('click');
   await settle();
