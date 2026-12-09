@@ -1095,9 +1095,14 @@ footer. The calendar remains behind the backdrop and is never replaced by a
 voice panel.
 - **Lifecycle:** the dialog animates in with opacity/translate/scale over 260ms
   and fades upward over 190ms on close. Escape, the close button and a backdrop
-  click request the same guarded close; focus enters the dialog and returns to
-  the Voice Scheduling button afterwards; the page behind is scroll-locked.
-  `prefers-reduced-motion` disables the animations.
+  click share one close state machine. With work present, the first request
+  opens the inline guard and focuses **Keep working**; a second Escape or
+  backdrop click dismisses the guard and returns focus to the proposal,
+  transcript or microphone. **Keep working** does the same; only **Discard and
+  close** releases the recorder/jobs and closes. `onVoiceDialogClosed` is the
+  single cleanup path: it clears the scroll lock, removes the exit class and
+  restores focus to the Voice Scheduling trigger after the dialog is actually
+  closed. `prefers-reduced-motion` skips the 190ms exit and closes immediately.
 - **Never discard silently:** closing while recording, requesting permission,
   uploading/processing, editing a transcript or showing a proposal opens an
   inline confirmation with **Keep working** and **Discard and close**. Discard

@@ -7653,6 +7653,15 @@ await check('voice scheduling opens as a guarded modal and restores focus', asyn
 
   await keep.dispatch('click');
   assertEqualLocal(confirm.hidden, true, 'Keep working must return to the modal');
+  assertEqualLocal(document.activeElement.id, 'voice-transcript', 'Keep working must focus the editable transcript');
+  await close.dispatch('click');
+  await settle(20);
+  assertEqualLocal(confirm.hidden, false, 'second close attempt must show the guard again');
+  await dialog.dispatch('cancel', { preventDefault() {} });
+  await settle(20);
+  assertEqualLocal(confirm.hidden, true, 'Escape must dismiss the close confirmation');
+  assertEqualLocal(dialog.open, true, 'Escape must keep the modal open when work exists');
+  assertEqualLocal(document.activeElement.id, 'voice-transcript', 'Escape dismissal must return focus to the work area');
   await close.dispatch('click');
   await settle(20);
   await discard.dispatch('click');

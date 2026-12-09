@@ -42,6 +42,7 @@ const VOICE_MAX_SECONDS = 60;
 const SUGGESTION_DEBOUNCE_MS = 400;
 const CORRECTION_REQUEST_TIMEOUT_MS = 20000;
 const CORRECTION_MAX_INLINE = 3;
+const VOICE_MODAL_EXIT_MS = 220;
 const VOICE_EXAMPLES = {
   bg: 'Запиши 30-минутна контролна визита за Елена Георгиева, MRN-0001, следващия понеделник от 10:00. Причина: контрол на кръвното налягане.',
   en: 'Book a 30-minute follow-up visit for Elena Georgieva, MRN-0001, next Monday at 10:00. Reason: blood pressure review.',
@@ -147,7 +148,9 @@ const state = {
     autoPatientSuggestions: [],
     autoTranscript: '',
     modalOpen: false,
+    closing: false,
     closeTimer: null,
+    closeTransitionHandler: null,
     transcriptionController: null,
     interpretController: null,
     interpretSeq: 0,
@@ -4023,9 +4026,33 @@ function voiceDialog() {
   return document.getElementById('voice-scheduling-dialog');
 }
 
-function hideVoiceCloseConfirm() {
+function hideVoiceCloseConfirm({ restoreFocus = false } = {}) {
   const host = document.getElementById('voice-close-confirm');
   if (host) host.hidden = true;
+  if (restoreFocus) focusVoiceWork();
+}
+
+function focusVoiceWork() {
+  const proposal = document.getElementById('voice-proposal');
+  if (proposal && !proposal.hidden) {
+    const primary = proposal.querySelector('button.btn-primary') || proposal.querySelector('button');
+    if (primary && typeof primary.focus === 'function') {
+      primary.focus();
+      return;
+    }
+  }
+  const transcript = document.getElementById('voice-transcript');
+  if (transcript && transcript.value.trim() && typeof transcript.focus === 'function') {
+    transcript.focus();
+    return;
+  }
+  const record = document.getElementById('voice-record');
+  if (record && !record.disabled && typeof record.focus === 'function') {
+    record.focus();
+    return;
+  }
+  const close = document.getElementById('voice-modal-close');
+  if (close && typeof close.focus === 'function') close.focus();
 }
 
 function showVoiceCloseConfirm() {
@@ -4061,37 +4088,99 @@ function discardVoiceWork() {
   setVoiceControls();
 }
 
-function closeVoiceModal({ force = false } = {}) {
-  const dialog = voiceDialog();
-  if (!dialog || !dialog.open) return;
-  if (!force && voiceHasWork()) {
-    showVoiceCloseConfirm();
-    return;
-  }
-  hideVoiceCloseConfirm();
+function voiceReducedMotion() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function clearVoiceCloseTimer() {
   if (state.voice.closeTimer) {
     clearTimeout(state.voice.closeTimer);
     state.voice.closeTimer = null;
   }
+}
+
+function removeVoiceCloseTransition() {
+  const dialog = voiceDialog();
+  if (dialog && state.voice.closeTransitionHandler) {
+    dialog.removeEventListener('transitionend', state.voice.closeTransitionHandler);
+  }
+  state.voice.closeTransitionHandler = null;
+}
+
+function onVoiceDialogClosed() {
+  const dialog = voiceDialog();
+  // A queued close event must not tear down a modal that was reopened first.
+  if (dialog && dialog.open) return;
+  clearVoiceCloseTimer();
+  removeVoiceCloseTransition();
+  if (dialog) dialog.classList.remove('is-closing');
+  const wasOpen = state.voice.modalOpen || state.voice.closing;
   state.voice.modalOpen = false;
-  discardVoiceWork();
-  dialog.classList.add('is-closing');
-  const finish = () => {
-    state.voice.closeTimer = null;
-    dialog.classList.remove('is-closing');
-    if (dialog.open && typeof dialog.close === 'function') dialog.close();
-    document.body.classList.remove('voice-modal-open');
+  state.voice.closing = false;
+  document.body.classList.remove('voice-modal-open');
+  hideVoiceCloseConfirm();
+  if (voiceHasWork()) discardVoiceWork();
+  if (wasOpen) {
     const trigger = document.getElementById('voice-open');
     if (trigger && typeof trigger.focus === 'function') trigger.focus();
+  }
+}
+
+function finalizeVoiceModalClose() {
+  const dialog = voiceDialog();
+  if (!dialog) return;
+  clearVoiceCloseTimer();
+  removeVoiceCloseTransition();
+  dialog.classList.remove('is-closing');
+  if (dialog.open) {
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+  }
+  if (!dialog.open) onVoiceDialogClosed();
+}
+
+function beginVoiceModalClose() {
+  const dialog = voiceDialog();
+  if (!dialog || !dialog.open || state.voice.closing) return;
+  state.voice.closing = true;
+  hideVoiceCloseConfirm();
+  discardVoiceWork();
+  dialog.classList.add('is-closing');
+  if (voiceReducedMotion()) {
+    finalizeVoiceModalClose();
+    return;
+  }
+  const onTransitionEnd = (event) => {
+    if (event && event.target !== dialog) return;
+    if (event && event.propertyName && event.propertyName !== 'opacity' && event.propertyName !== 'transform') return;
+    finalizeVoiceModalClose();
   };
-  state.voice.closeTimer = setTimeout(finish, 200);
+  state.voice.closeTransitionHandler = onTransitionEnd;
+  dialog.addEventListener('transitionend', onTransitionEnd);
+  state.voice.closeTimer = setTimeout(finalizeVoiceModalClose, VOICE_MODAL_EXIT_MS);
   if (state.voice.closeTimer && typeof state.voice.closeTimer.unref === 'function') {
     state.voice.closeTimer.unref();
   }
 }
 
+function closeVoiceModal({ force = false } = {}) {
+  const dialog = voiceDialog();
+  if (!dialog || !dialog.open || state.voice.closing) return;
+  if (!force && voiceHasWork()) {
+    showVoiceCloseConfirm();
+    return;
+  }
+  beginVoiceModalClose();
+}
+
 function requestVoiceClose() {
   closeVoiceModal({ force: false });
+}
+
+function dismissVoiceCloseConfirm() {
+  hideVoiceCloseConfirm({ restoreFocus: true });
 }
 
 function voiceFocusableElements(dialog) {
@@ -4146,6 +4235,8 @@ function openVoiceModal() {
   const dialog = voiceDialog();
   if (!dialog || dialog.open) return;
   hideVoiceCloseConfirm();
+  state.voice.closing = false;
+  dialog.classList.remove('is-closing');
   state.voice.modalOpen = true;
   document.body.classList.add('voice-modal-open');
   if (typeof dialog.showModal === 'function') dialog.showModal();
@@ -4165,21 +4256,28 @@ function initVoice() {
   const dialog = voiceDialog();
   document.getElementById('voice-open')?.addEventListener('click', openVoiceModal);
   document.getElementById('voice-modal-close')?.addEventListener('click', requestVoiceClose);
-  document.getElementById('voice-close-keep')?.addEventListener('click', hideVoiceCloseConfirm);
+  document.getElementById('voice-close-keep')?.addEventListener('click', dismissVoiceCloseConfirm);
   document.getElementById('voice-close-discard')?.addEventListener('click', () => closeVoiceModal({ force: true }));
   dialog?.addEventListener('cancel', (event) => {
     if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    const confirm = document.getElementById('voice-close-confirm');
+    if (confirm && !confirm.hidden) {
+      dismissVoiceCloseConfirm();
+      return;
+    }
     requestVoiceClose();
   });
   dialog?.addEventListener('click', (event) => {
-    if (event && event.target === dialog) requestVoiceClose();
+    if (!event || event.target !== dialog) return;
+    const confirm = document.getElementById('voice-close-confirm');
+    if (confirm && !confirm.hidden) {
+      dismissVoiceCloseConfirm();
+      return;
+    }
+    requestVoiceClose();
   });
   dialog?.addEventListener('keydown', trapVoiceModalFocus);
-  dialog?.addEventListener('close', () => {
-    if (!state.voice.modalOpen) return;
-    state.voice.modalOpen = false;
-    document.body.classList.remove('voice-modal-open');
-  });
+  dialog?.addEventListener('close', onVoiceDialogClosed);
   if (record) record.addEventListener('click', startRecording);
   if (cancel) cancel.addEventListener('click', cancelRecording);
   document.getElementById('voice-example-use')?.addEventListener('click', insertVoiceExample);
