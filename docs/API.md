@@ -439,6 +439,19 @@ in-process bus. Audit rows remain the durable accountability record; this API
 never mutates or deletes them. No shell, SQL console, command input or server
 administration exists on these endpoints.
 
+### Dashboard
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/v1/dashboard/my-day` | authenticated | One bounded **My Day** read model for the signed-in user. Doctors receive their own day's appointments (including completed/cancelled/no-show), upcoming visits, recently completed visits, caller-private unread count, owner-scoped AI jobs and explicit follow-up availability; Nurse/Admin keep the existing read-only clinic-wide appointment scope. All identity comes from the session; no user/doctor id is accepted. Structured clinician-approved follow-ups do not exist yet, so `follow_ups.available` is `false` with a reason and no invented items/count. Follows Europe/Sofia day boundaries and returns UTC timestamps. |
+
+The response contains bounded appointment metadata (never notes), caller-private
+unread counts, owner-scoped AI job envelopes and an honest follow-up availability
+marker. It accepts no query parameters. `401` anonymous; any authenticated role
+receives `200` with only the sections that role is permitted to see. Structured
+follow-ups have no source table yet, so `follow_ups.available` is `false` with a
+reason and no items.
+
 ### Analytics (admin)
 
 | Method | Path | Permission | Notes |

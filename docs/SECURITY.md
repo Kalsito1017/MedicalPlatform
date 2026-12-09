@@ -508,6 +508,17 @@ tracker with a private reporting option or a security email) before public deplo
 Until then, do not file public issues containing exploit details. We aim to acknowledge
 reports within a few working days; this demo has no formal SLA.
 
+**My Day dashboard scope.** `GET /api/v1/dashboard/my-day` requires a verified
+session and never accepts a caller-supplied user/doctor id. Doctors receive only
+their own calendar; Nurse/Admin retain the existing read-only clinic-wide
+appointment scope. Unread messages are counted only for the session user, AI
+jobs are filtered by their owner, and patient references inside appointment/AI
+entries follow the existing access checks. Structured clinician-approved
+follow-ups do not exist yet, so the endpoint returns an explicit unavailable
+state rather than deriving counts from visits, labs or AI. The aggregate
+response intentionally contains no notes, prompts, answers or full clinical
+records.
+
 ## 9. Related documents
 
 - `docs/API.md` — frozen API contract, error envelope, permission matrix (source of truth).

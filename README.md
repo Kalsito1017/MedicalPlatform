@@ -179,6 +179,17 @@ jobs failed with an explicit `interrupted` error rather than silently resuming
 them. Notification text never contains the question, answer, patient name, MRN,
 or clinical content.
 
+The authenticated dashboard is **My Day**, a permission-scoped daily command
+center built from one bounded `GET /api/v1/dashboard/my-day` read. It shows the
+signed-in doctor's clinic-day schedule (including completed, cancelled and
+no-show rows), the next seven days of upcoming visits, caller-private unread
+messages and the owner's background AI jobs. Nurse and Admin keep the existing
+read-only clinic-wide appointment scope, while messages and AI activity remain
+private to the caller. **Prepare Patient Brief** on an upcoming visit reuses the
+authorized AI Patient summary flow; there is no second briefing generator.
+Structured clinician-approved follow-ups do not exist yet, so that section
+returns an explicit unavailable state instead of inventing counts from past
+visits, abnormal labs or AI suggestions.
 Sessions are server-side. Logging out, session expiry, account deactivation and a
 backend restart all end the session; the browser is sent back to sign-in with a
 short explanation. `SESSION_INVALIDATE_ON_STARTUP` defaults to `true`.
@@ -396,6 +407,9 @@ MedicalPlatform/
 - **Not production-hardened:** no MFA, SSO, SCIM, backups/PITR, monitoring/on-call, or
   retention/erasure workflows yet. The full honest inventory — covered, deferred, and
   out of scope — is **`docs/BACKLOG.md`**.
+- **Structured follow-ups are not implemented.** My Day shows an explicit
+  unavailable state because there is no clinician-approved follow-up record
+  table; it never infers follow-up obligations from visits, labs or AI output.
 - Simplified demo access policy (role-based, not patient-care-relationship-based).
 - Single-tenant.
 

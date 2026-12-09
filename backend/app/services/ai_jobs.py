@@ -135,6 +135,51 @@ async def list_jobs(
     return list(rows), int(total)
 
 
+async def list_recent_jobs(
+    db: AsyncSession, *, user_id: uuid.UUID, limit: int = 8
+) -> list[AiJob]:
+    """Recent owner jobs for the My Day read model (including acknowledged)."""
+    rows = (
+        await db.execute(
+            select(AiJob)
+            .where(AiJob.user_id == user_id)
+            .order_by(AiJob.created_at.desc(), AiJob.id.desc())
+            .limit(max(1, min(limit, 50)))
+        )
+    ).scalars().all()
+    return list(rows)
+
+
+async def job_activity_counts(
+    db: AsyncSession, *, user_id: uuid.UUID
+) -> tuple[int, int, int]:
+    """All-time owner counts for the My Day AI KPI.
+
+    Returns ``(active, completed_unacknowledged, failed_unacknowledged)`` over
+    every job owned by the caller, not only the bounded recent-items window.
+    """
+    row = (
+        await db.execute(
+            select(
+                func.count().filter(AiJob.status.in_(ACTIVE_STATUSES)),
+                func.count().filter(
+                    and_(
+                        AiJob.status == "completed",
+                        AiJob.acknowledged_at.is_(None),
+                    )
+                ),
+                func.count().filter(
+                    and_(
+                        AiJob.status == "failed",
+                        AiJob.acknowledged_at.is_(None),
+                    )
+                ),
+            ).where(AiJob.user_id == user_id)
+        )
+    ).one()
+    return (int(row[0] or 0), int(row[1] or 0), int(row[2] or 0))
+
+
 async def acknowledge_job(
     db: AsyncSession, *, user_id: uuid.UUID, job_id: uuid.UUID
 ) -> bool:

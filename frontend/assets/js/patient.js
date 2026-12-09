@@ -1312,6 +1312,13 @@ ui.onReady(async () => {
   if (hashTarget && hashTarget.classList && hashTarget.classList.contains('tab')) {
     hashTarget.click();
   }
+  if (params.get('brief') === '1' && auth.hasPermission(user, 'patient:read')) {
+    // "Prepare Patient Brief" reuses the existing authorized AI Patient
+    // summary prompt; it does not add a second briefing generator.
+    openAiPatientTab({ focusComposer: false });
+    fillComposer(SUMMARY_QUESTION);
+    await askAssistant();
+  }
   void openPatientJobDeepLink();
 });
 

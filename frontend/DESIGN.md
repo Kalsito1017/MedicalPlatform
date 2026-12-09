@@ -1389,3 +1389,33 @@ With JavaScript, the stored/system choice wins and updates live.
   key-lab panels, explicit baseline/follow-up points around mapped
   prescriptions, and per-visit BP/HR/temperature/SpO2. Existing seeded rows are
   preserved; new rows use a separate longitudinal ID namespace.
+
+## 20. My Day dashboard (2026-12-09)
+
+- The existing dashboard is the operating surface, not a new navigation entry.
+  It keeps the app shell, topbar, theme switcher, doctor avatar, quick actions
+  and localization, and adds **My Day** below the personalized greeting.
+- The header shows a time-of-day greeting, the clinic-local date/time in
+  `Europe/Sofia`, and the last refresh timestamp. The refresh action and
+  visibility refresh keep data current without a full-page reload.
+- Four KPI cards summarize today's appointments (all-status total/upcoming/completed),
+  unread caller-private messages, owner-scoped AI activity, and follow-ups.
+  Follow-ups deliberately show **Not available** until a structured,
+  clinician-approved follow-up record exists; past visits/labs/AI are never
+  converted into follow-up tasks.
+- Today's Schedule uses the existing appointment lifecycle and clinic-day
+  boundaries. Cards show patient, MRN, visit type, doctor (clinic scope), status
+  and an Open Appointment action. Cancelled/no-show/past-unmarked rows are
+  visibly distinct and are not counted as upcoming/completed.
+- Upcoming Patient Visits exposes Open Patient Record and Prepare Patient Brief.
+  The latter reuses the existing AI Patient summary prompt/job flow; there is no
+  second briefing generator in the dashboard.
+- AI Assistant Activity reads the owner-scoped background job table. It shows
+  queued/running/completed/failed tasks and links back to the existing thread or
+  patient AI tab; global completion toasts continue to work off-page.
+- Recently Completed reads the appointment history service (completed only) and
+  links to the existing appointment detail/history view.
+- Each section has an unavailable state; a failed AI/message/appointment section
+  does not erase the rest of the page. No clinical payload, prompt or answer is
+  stored in browser storage. English/Bulgarian strings are translated through
+  the shared i18n dictionary.

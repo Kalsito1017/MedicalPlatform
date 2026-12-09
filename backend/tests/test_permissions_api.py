@@ -50,6 +50,7 @@ MATRIX: tuple[EndpointCase, ...] = (
     EndpointCase("POST", "/api/v1/auth/login", PUBLIC, 200, body_kind="login"),
     EndpointCase("POST", "/api/v1/auth/logout", AUTHENTICATED, 204),
     EndpointCase("GET", "/api/v1/auth/me", AUTHENTICATED, 200),
+    EndpointCase("GET", "/api/v1/dashboard/my-day", AUTHENTICATED, 200),
     EndpointCase("GET", "/api/v1/patients", "patient:read", 200),
     EndpointCase(
         "POST", "/api/v1/patients", "patient:write", 201, body_kind="patient_create"

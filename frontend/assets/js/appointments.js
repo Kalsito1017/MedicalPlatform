@@ -4149,6 +4149,24 @@ ui.onReady(async () => {
     renderDoctorPicker();
     updateContext();
     await refreshAll();
+
+    // Dashboard deep links: date, history, or one appointment's detail.
+    const params = new URLSearchParams(window.location.search);
+    const dateParam = params.get('date');
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      state.anchorKey = dateParam;
+      setView('day');
+    }
+    if (params.get('view') === 'history') setMode('history');
+    const appointmentId = params.get('appointment');
+    if (appointmentId) {
+      try {
+        const appointment = await api.get(`/appointments/${encodeURIComponent(appointmentId)}`);
+        openAppointmentDetail(appointment);
+      } catch (error) {
+        toast.showErrorToast(error);
+      }
+    }
   } catch (error) {
     const main = document.getElementById('main');
     if (main) {

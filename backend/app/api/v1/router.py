@@ -5,7 +5,9 @@ Sub-routers registered here:
   - Phase 6 (clinical): patients.router (patients, summary, labs,
                         prescriptions, encounters)
   - Phase 5/10 (admin): staff.router, audit.router
-  - Phase 8 (LLM):      ai.router (POST /ai/ask)
+  - Phase 8 (LLM):      ai.router (POST /ai/ask) and ai_jobs.router
+  - My Day:             dashboard.router (GET /dashboard/my-day)
+  - Messages:           messages.router (caller-private inbox)
   - Wave U (analytics): analytics.router (GET /analytics/summary, Admin only)
 
 All routes registered here are under the /api/v1 prefix and must enforce
@@ -16,7 +18,21 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import ai, ai_jobs, analytics, appointments, audit, auth, icd10, messages, patients, staff, system_logs, voice
+from app.api.v1 import (
+    ai,
+    ai_jobs,
+    analytics,
+    appointments,
+    audit,
+    auth,
+    dashboard,
+    icd10,
+    messages,
+    patients,
+    staff,
+    system_logs,
+    voice,
+)
 
 api_v1 = APIRouter(prefix="/api/v1")
 
@@ -29,6 +45,7 @@ api_v1.include_router(staff.router)
 api_v1.include_router(audit.router)
 api_v1.include_router(ai.router)
 api_v1.include_router(ai_jobs.router)
+api_v1.include_router(dashboard.router)
 api_v1.include_router(messages.router)
 api_v1.include_router(system_logs.router)
 api_v1.include_router(analytics.router)
