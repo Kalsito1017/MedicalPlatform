@@ -1892,7 +1892,7 @@ async function handlePatientJobFinished(event) {
         ui.el('h3', { class: 'state-panel__title', text: 'AI Patient request failed' }),
         ui.el('p', {
           class: 'state-panel__text',
-          text: (job.error && job.error.message) || 'The request did not complete. Please try again.',
+          text: (job.error && job.error.message) || i18n.t('The request did not complete. Please try again.'),
         }),
       ));
       scrollChatToBottom();
@@ -1936,7 +1936,7 @@ async function openPatientJobDeepLink() {
           ui.el('h3', { class: 'state-panel__title', text: 'AI Patient request failed' }),
           ui.el('p', {
             class: 'state-panel__text',
-            text: (job.error && job.error.message) || 'The request did not complete. Please try again.',
+            text: (job.error && job.error.message) || i18n.t('The request did not complete. Please try again.'),
           }),
         ));
       }
@@ -2352,10 +2352,10 @@ function backgroundPatientPendingNode(job) {
     ui.el('div', { class: 'state-panel__media' },
       ui.heartLoader({ size: 'lg', label: '' }),
     ),
-    ui.el('p', { class: 'state-panel__title', text: 'AI Patient is working in the background.' }),
+    ui.el('p', { class: 'state-panel__title', text: i18n.t('AI Patient is working in the background.') }),
     ui.el('p', {
       class: 'state-panel__text',
-      text: "You can continue using MediCore. We'll notify you when the response is ready.",
+      text: i18n.t("You can continue using MediCore. We'll notify you when the response is ready."),
     }),
   );
 }

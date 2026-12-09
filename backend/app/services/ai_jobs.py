@@ -21,7 +21,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import write_audit_event
-from app.authorization.policy import Principal, permissions_for_roles
+from app.authorization.policy import Principal, has_permission, permissions_for_roles
 from app.db.base import get_session_factory
 from app.llm.guardrails import GUARDRAIL_BLOCK_MESSAGE, GuardrailBlocked
 from app.llm.loop import ToolLoopAbort, run_assistant
@@ -80,6 +80,7 @@ async def create_job(
     request_id: str | None,
     ip: str | None,
 ) -> AiJob:
+    now = _now()
     row = AiJob(
         user_id=user_id,
         patient_id=patient_id,
@@ -89,6 +90,8 @@ async def create_job(
         status="queued",
         request_id=request_id,
         ip=ip,
+        created_at=now,
+        updated_at=now,
     )
     db.add(row)
     await db.flush()
@@ -405,7 +408,9 @@ class AiJobManager:
                     if job is None:
                         return
                     principal = await load_principal(db, user_id=job.user_id)
-                    if principal is None:
+                    if principal is None or not has_permission(
+                        principal.roles, "patient:read"
+                    ):
                         await fail_job(
                             db,
                             job_id=job_id,
