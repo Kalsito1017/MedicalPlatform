@@ -594,7 +594,7 @@ async def test_anonymous_requests_get_401(case, clinical_data, make_user, make_c
 )
 @pytest.mark.parametrize("role", ALL_ROLE_KEYS)
 async def test_role_permission_matrix_at_api_layer(
-    case, role, clinical_data, make_user, auth_client
+    case, role, clinical_data, make_user, auth_client, app
 ) -> None:
     if case.template.endswith("/stream"):
         pytest.skip("SSE endpoint covered by dedicated system-log tests")
@@ -607,6 +607,8 @@ async def test_role_permission_matrix_at_api_layer(
 
     if has_permission([role], case.permission):
         assert response.status_code == case.success_status, response.text
+        if case.method == "POST" and case.template == "/api/v1/ai/jobs":
+            await app.state.ai_jobs.wait_for_idle()
     else:
         assert response.status_code == 403, response.text
         assert response.json()["error"]["code"] == "forbidden"

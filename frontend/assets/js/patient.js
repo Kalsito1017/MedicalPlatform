@@ -1883,8 +1883,7 @@ async function handlePatientJobFinished(event) {
   const job = event && event.detail ? event.detail.job : null;
   if (!job || !job.patient_id || String(job.patient_id) !== String(state.patientId)) return;
   const index = state.aiPendingJobs.findIndex((entry) => String(entry.job.id) === String(job.id));
-  if (index < 0) return;
-  state.aiPendingJobs.splice(index, 1);
+  if (index >= 0) state.aiPendingJobs.splice(index, 1);
   if (job.status === 'failed') {
     renderAiTranscript();
     const region = document.getElementById('ai-response-region');

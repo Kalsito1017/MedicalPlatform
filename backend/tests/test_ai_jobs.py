@@ -192,3 +192,27 @@ async def test_null_provider_rejects_submission_without_creating_a_job(
     assert response.json()["error"]["code"] == "dependency_unavailable"
     listed = await client.get(JOBS_PATH)
     assert listed.json()["items"] == []
+
+
+@pytest.mark.postgres
+async def test_multiple_jobs_are_tracked_independently(
+    app, auth_client, make_user
+) -> None:
+    account = await make_user(roles=("doctor",))
+    client = await auth_client(account)
+    first = await submit(client, {"question": "First independent question"})
+    second = await submit(client, {"question": "Second independent question"})
+    assert first.status_code == 202
+    assert second.status_code == 202
+    first_id = first.json()["id"]
+    second_id = second.json()["id"]
+    assert first_id != second_id
+    await wait_for_jobs(app)
+
+    listed = await client.get(JOBS_PATH)
+    ids = {item["id"] for item in listed.json()["items"]}
+    assert {first_id, second_id}.issubset(ids)
+    for job_id in (first_id, second_id):
+        detail = await client.get(f"{JOBS_PATH}/{job_id}")
+        assert detail.status_code == 200
+        assert detail.json()["status"] == "completed"

@@ -2311,6 +2311,56 @@ await check('AI notification manager shows one actionable completion toast', asy
   );
 });
 
+await check('AI notification manager shows a failed AI Patient job and links to the record', async () => {
+  const failed = {
+    id: 'job-patient-failed',
+    kind: 'patient',
+    status: 'failed',
+    patient_id: 'p1',
+    thread_id: null,
+    question: 'Background patient question',
+    source: 'typed',
+    created_at: new Date().toISOString(),
+    started_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    acknowledged: false,
+    answer_available: false,
+    error: { code: 'timeout', message: 'The AI request timed out.' },
+  };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: [failed], total: 1, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: DOCTOR,
+    patients: { items: [], total: 0, limit: 8, offset: 0 },
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  await freshPage('dashboard.js');
+  await settle(80);
+
+  const host = document.getElementById('toast-region');
+  assertContains(textOf(host), 'AI Patient request failed', 'failure toast missing');
+  assertContains(textOf(host), 'View Response', 'patient toast action missing');
+  const action = buttonByText(host, 'View Response');
+  await action.dispatch('click');
+  await settle();
+  assertEqualLocal(
+    globalThis.location.redirectedTo,
+    'patient.html?id=p1&job=job-patient-failed#tab-ai-patient',
+    'failure toast must open the patient AI tab',
+  );
+});
+
 await check('AI Patient submits a background job and renders the completed answer', async () => {
   const calls = [];
   const jobs = [];

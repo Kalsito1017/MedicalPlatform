@@ -57,11 +57,11 @@ Filter parameters are bounded and validated; unknown filters are a `validation_e
 
 ### Idempotent mutations (`Idempotency-Key`, wave UI-B)
 
-`POST /api/v1/staff` and `POST /api/v1/ai/ask` — the two POSTs whose
-double-apply would hurt — accept an optional request header
+`POST /api/v1/staff`, `POST /api/v1/ai/ask`, and `POST /api/v1/ai/jobs` —
+the POSTs whose double-apply would hurt — accept an optional request header
 `Idempotency-Key: <client-generated random token>` (1–200 chars from
 `[A-Za-z0-9._~-]`; an invalid key is `400 validation_error`). Semantics
-(same for both endpoints):
+(same for all three endpoints):
 
 - **Scope:** `(user_id, endpoint, key)`. Another user replaying the same key
   executes normally — records never cross users or endpoints.
@@ -69,8 +69,8 @@ double-apply would hurt — accept an optional request header
   window (**24 hours**) returns the recorded response (original status code and
   body) with response header `Idempotency-Replayed: true` **without
   re-executing**: no second account, no second LLM call, no second history
-  row, no second audit event. For `POST /ai/ask` the replay also skips the
-  access check and the rate limiter (the original request already passed
+  row, no second audit event. For `/ai/ask` and `/ai/jobs` the replay also skips
+  the access check and the rate limiter (the original request already passed
   both).
 - **Conflict:** the same key + a **different payload** is `409 conflict`
   (documented choice over 422: the key was already consumed by a different

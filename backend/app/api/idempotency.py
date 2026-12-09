@@ -1,6 +1,6 @@
-"""Idempotency-Key support for the two POSTs whose double-apply would hurt.
+"""Idempotency-Key support for the POSTs whose double-apply would hurt.
 
-`POST /api/v1/staff` and `POST /api/v1/ai/ask` accept an optional
+`POST /api/v1/staff`, `POST /api/v1/ai/ask`, and `POST /api/v1/ai/jobs` accept an optional
 `Idempotency-Key` request header (docs/API.md "Idempotent mutations"):
 
 * Scope: (user_id, endpoint, key). The key NEVER crosses users or endpoints -
