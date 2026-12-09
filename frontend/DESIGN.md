@@ -1003,8 +1003,10 @@ transitions.
 ## 11. Appointments and voice scheduling (2026-11-09)
 
 **Page:** `appointments.html` + `appointments.js`, sharing the existing shell,
-command palette, tokens, and dialog/sheet primitives. The nav item appears only
-with `appointment:read`; the New/Cancel controls only with
+command palette, tokens, and dialog/sheet primitives. The full available content
+width belongs to the calendar; Voice Scheduling is an on-demand native modal,
+not a permanent sidebar or top panel. The nav item appears only with
+`appointment:read`; New/Cancel/Voice Scheduling only with
 `appointment:write`; Availability only with
 `appointment:manage_availability`. Hiding is UX only — the backend returns 403
 for a nurse and for a doctor naming another doctor.
@@ -1043,7 +1045,9 @@ table with patient, MRN, doctor, original start/end, visit type, duration,
 status, created/updated timestamps and a details action, plus bounded
 pagination. Doctor history is own-history; Nurse is clinic-wide read-only;
 Admin is clinic-wide. CSV export is shown only with `appointment:export`, uses
-an explicit From/To range, and is generated server-side.
+an explicit From/To range, and is generated server-side. The page uses the full
+app column with a 16px gutter instead of the generic content cap, and the month
+grid remains the dominant surface at every desktop width.
 
 **Status actions and lifecycle.** Active scheduled/confirmed appointments get
 confirmed **Mark completed** and **Mark no-show** actions for Doctors/Admins;
@@ -1058,8 +1062,8 @@ An Admin sees a persistent doctor selector; appointment list/slots/
 availability/interpret requests carry `doctor_id`. The selected doctor is shown
 in the header context line. A **Nurse** gets the read-only clinic-wide calendar
 (`appointment:read` only): the same month/week/day/upcoming views and detail
-dialog, but New/Reschedule/Cancel, Availability, the voice panel, the doctor
-picker, and booking slots are absent. The header says “Read-only clinic
+dialog, but New/Reschedule/Cancel, Availability, the Voice Scheduling action,
+the doctor picker, and booking slots are absent. The header says “Read-only clinic
 calendar”. The backend independently enforces every write as `403`.
 
 **Manual scheduling.** The form combines a bounded patient search
@@ -1073,44 +1077,59 @@ slots endpoint marks it `booked`. Buttons stay disabled while a request is in
 flight; `409` shows the server's conflict message and refreshes slots.
 Creation is a normal explicit `POST /appointments`.
 
-**Voice panel.** Progressive enhancement, never a requirement:
-- The primary control is one large circular microphone orb with a cyan/blue/
-  violet gradient ring and restrained glow. It is a native button with a
-  changing accessible label, keyboard focus, and visible focus ring.
-- States are explicit: idle (“Tap to speak”), requesting permission, listening
-  (“Listening…”), processing, success, and error. The status is a polite live
-  region; the timer is `aria-hidden` so it does not announce every tick.
-- A nine-bar waveform sits below the status. While listening it is driven by
-  real microphone RMS through an `AnalyserNode` (`data-level` 0–4); if Web Audio
-  is unavailable it falls back to a gentle CSS animation. No inline styles are
-  written. Motion stops under `prefers-reduced-motion`.
-- Tapping the orb again stops recording and automatically sends the audio to the
-  existing transcription endpoint. **Cancel recording** discards it and returns
-  to idle. Duplicate submissions are blocked while processing.
-- `getUserMedia`/`MediaRecorder` are feature-detected. Permission denial,
-  missing/busy microphones, empty audio, recording failure, network errors and
-  transcription-service errors each get a readable retry message.
-- The final `dataavailable`/`stop` events are awaited before microphone tracks
-  are released, with a 1.5-second safety timeout. Tracks and the AudioContext
-  are released on stop, cancel, clear and page hide. There is no background
-  listening and no audio object URL.
-- Audio stays in a memory-only Blob and is released after the upload attempt.
-  There is no persistent recording.
-- The transcript textarea is editable and capped at 2000 chars; manual typing
-  enables the same **Propose appointment** action. A “What to say” example and
-  **Insert example request** action teach a complete request in Bulgarian or
-  English.
-- A deterministic **Did you mean** card below the transcript shows up to three
-  authorized patient name/MRN matches after transcription or typing (400 ms
-  debounce). It recognizes spaced/hyphenated MRNs such as `M-R-N-0-0-0-1` and
-  handles Bulgarian Cyrillic→Latin name typos without an LLM. Each suggestion
-  shows the matched fragment and a **Use** action that corrects the transcript
-  in place; it never auto-proposes or auto-creates an appointment.
-- The proposal card is explicitly labelled **AI-generated** and shows patient
-  (or candidate buttons), date/time, duration, type, notes, missing fields, and
-  warnings. Its action is **Review & create**, which only prefills the normal
-  form. The final **Create appointment** button is the explicit confirmation;
-  the proposal itself never writes.
+**Voice scheduling modal.** Progressive enhancement, never a requirement.
+The page header carries a secondary **Voice Scheduling** button; it opens the
+native `<dialog>` with `aria-modal="true"`, a labelled header, a dark blurred
+backdrop and a centered 720px card (85vh maximum). On phones it becomes a
+nearly full-height bottom sheet with 12px side margins and a pinned action
+footer. The calendar remains behind the backdrop and is never replaced by a
+voice panel.
+- **Lifecycle:** the dialog animates in with opacity/translate/scale over 260ms
+  and fades upward over 190ms on close. Escape, the close button and a backdrop
+  click request the same guarded close; focus enters the dialog and returns to
+  the Voice Scheduling button afterwards; the page behind is scroll-locked.
+  `prefers-reduced-motion` disables the animations.
+- **Never discard silently:** closing while recording, requesting permission,
+  uploading/processing, editing a transcript or showing a proposal opens an
+  inline confirmation with **Keep working** and **Discard and close**. Discard
+  stops MediaRecorder tracks, clears timers and audio contexts, aborts the
+  transcription/interpretation request (the job route receives its best-effort
+  DELETE), clears the editable transcript and releases the proposal. Normal
+  close is direct only when no work exists.
+- **Recording:** one large circular microphone orb with the existing
+  cyan/blue/violet ring and restrained glow; explicit idle, requesting,
+  listening, processing, success and error states. The status is a polite live
+  region and the timer is `aria-hidden`. The nine-bar waveform is driven by real
+  microphone RMS via `AnalyserNode` when available, otherwise a static/CSS
+  fallback. `getUserMedia`/`MediaRecorder` are feature-detected; permission,
+  missing/busy microphone, empty audio, network and speech-service failures get
+  readable retry messages.
+- **Audio safety:** final `dataavailable`/`stop` events are awaited before tracks
+  are released, with the existing 1.5s safety timeout. Tracks and AudioContext
+  are released on stop, cancel, clear, discard and page hide. Audio is a memory
+  Blob only and is released after upload; nothing is written to web storage.
+- **Language and fallback:** the compact selector offers Auto-detect, English
+  and Bulgarian; manual transcript text works without a microphone. The
+  collapsible **What to say / Example request** section keeps the Bulgarian and
+  English examples and the insert action. The editable transcript remains
+  capped at 2000 chars.
+- **Suggestions:** the deterministic **Did you mean** card below the transcript
+  shows up to three authorized patient name/MRN matches after transcription or
+  typing (400ms debounce), recognizes spaced/hyphenated MRNs and handles
+  Bulgarian Cyrillic→Latin name typos without an LLM. Each suggestion shows the
+  matched fragment and a **Use** action; it never auto-proposes or auto-creates.
+- **Proposal and creation:** **Propose Appointment** calls the existing
+  `/appointments/interpret` contract. The AI-generated card renders inside the
+  modal with patient/candidate selection, date/time, duration, type, notes,
+  missing fields and warnings. **Review & create** opens the existing normal
+  appointment form (with the transcript and patient suggestions preserved);
+  the final **Create appointment** button remains the only write. A successful
+  create closes both dialogs and refreshes the calendar; a failure leaves the
+  form open and the proposal preserved for retry.
+- **Accessibility:** native modal focus containment, labelled dialog, visible
+  focus rings on every control, keyboard-operable language/example/transcript/
+  proposal actions, polite status regions, and no focus stealing by background
+  updates. The modal is not a replacement for server-side authorization.
 
 **Empty/error states.** No doctors (Admin), no slots, no upcoming
 appointments, past dates, unavailable speech service, 403, 429, 409, and
@@ -1121,14 +1140,18 @@ patient matches.
 handlers; the only inline script is the hashed `__APP_CONFIG__` bootstrap.
 All controls are native buttons/inputs with labels; view buttons use
 `aria-pressed`; calendar cells expose readable appointment names; status text
-uses polite live regions; dialogs use the existing focus-trapping
-`ui.openDialog`. Motion is inherited from the shared system and disabled under
-`prefers-reduced-motion`.
+uses polite live regions. The Voice Scheduling surface is a native modal
+`<dialog>` with `aria-modal="true"`; the existing focus-trapping `ui.openDialog`
+remains for the detail and appointment forms. Nested modal close skips the view
+transition that Chromium cannot snapshot reliably. Motion is inherited from the
+shared system and disabled under `prefers-reduced-motion`.
 
 **Not verified here:** real microphone permission prompts, codec selection,
 and actual recording/transcription accuracy require a browser and a running
 whisper.cpp service; the automated suite covers DOM flows with a stubbed
-speech service and tests FFmpeg conversion separately.
+speech service and tests FFmpeg conversion separately. The modal shell, focus,
+Escape/backdrop close, transcript guard, themes and responsive widths were
+exercised in Chromium; a physical-microphone recording remains a manual check.
 
 ## 12. Staff portraits and footer placement (2026-11-09; portraits updated 2026-11-11)
 

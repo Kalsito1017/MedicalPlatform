@@ -146,6 +146,11 @@ const state = {
     autoOpenPending: false,
     autoPatientSuggestions: [],
     autoTranscript: '',
+    modalOpen: false,
+    closeTimer: null,
+    transcriptionController: null,
+    interpretController: null,
+    interpretSeq: 0,
   },
 };
 
@@ -1378,10 +1383,10 @@ function setMode(mode) {
   }
   const calendarCard = document.getElementById('appointments-calendar-card');
   const historySection = document.getElementById('appointments-history');
-  const voice = document.getElementById('voice-region');
   if (calendarCard) calendarCard.hidden = mode === 'history';
   if (historySection) historySection.hidden = mode !== 'history';
-  if (voice) voice.hidden = mode === 'history' || !state.canWrite;
+  const voiceButton = document.getElementById('voice-open');
+  if (voiceButton) voiceButton.hidden = mode === 'history' || !state.canWrite;
   if (mode === 'history') {
     clearActiveExpiryCleanup();
     loadHistory();
@@ -2069,7 +2074,7 @@ async function loadSlotsForForm(dateKey) {
   return fetchSlots(dateKey);
 }
 
-function openAppointmentForm({ appointment = null, proposal = null, slot = null, patientSuggestions = [], voiceTranscript = '' } = {}) {
+function openAppointmentForm({ appointment = null, proposal = null, slot = null, patientSuggestions = [], voiceTranscript = '', onCreated = null } = {}) {
   if (!state.canWrite) return;
   if (state.isAdmin && !state.doctorId) {
     toast.showToast({ message: 'Select a doctor first.', tone: 'error' });
@@ -2378,6 +2383,9 @@ function openAppointmentForm({ appointment = null, proposal = null, slot = null,
         }
         close();
         await loadData();
+        if (typeof onCreated === 'function') {
+          try { onCreated(); } catch { /* modal cleanup is best-effort */ }
+        }
       } catch (error) {
         const described = api.describeApiError(error);
         setFormError(errorNode, described.message);
@@ -2841,6 +2849,15 @@ function resetVoiceAutoState() {
 
 function resetVoice() {
   state.voice.session += 1;
+  state.voice.interpretSeq += 1;
+  if (state.voice.transcriptionController) {
+    try { state.voice.transcriptionController.abort(); } catch { /* already complete */ }
+    state.voice.transcriptionController = null;
+  }
+  if (state.voice.interpretController) {
+    try { state.voice.interpretController.abort(); } catch { /* already complete */ }
+    state.voice.interpretController = null;
+  }
   resetVoiceAutoState();
   if (state.voice.stopTimer) {
     clearTimeout(state.voice.stopTimer);
@@ -3039,6 +3056,9 @@ function cancelRecording() {
 async function transcribeVoice(recordedSeconds = 0) {
   if (!state.voice.blob || state.voice.state === 'processing') return;
   setVoiceState('processing', 'Processing your voice…');
+  const session = state.voice.session;
+  const controller = new AbortController();
+  state.voice.transcriptionController = controller;
   const language = selectedVoiceLanguage();
   const blob = state.voice.blob;
   state.voice.blob = null;
@@ -3047,8 +3067,10 @@ async function transcribeVoice(recordedSeconds = 0) {
     const result = await transcribeViaJob({
       blob,
       language,
+      signal: controller.signal,
       filename: 'appointment-recording.webm',
     });
+    if (session !== state.voice.session) return;
     const text = String(result.text || '').trim();
     const detected = typeof result.language === 'string'
       ? result.language.trim().toLowerCase()
@@ -3092,6 +3114,7 @@ async function transcribeVoice(recordedSeconds = 0) {
       );
     }
   } catch (error) {
+    if (session !== state.voice.session || (error && error.name === 'AbortError')) return;
     const described = api.describeApiError(error);
     const rawMessage = error && typeof error.message === 'string' && error.message.trim()
       ? error.message
@@ -3105,6 +3128,9 @@ async function transcribeVoice(recordedSeconds = 0) {
       'error'
     );
   } finally {
+    if (state.voice.transcriptionController === controller) {
+      state.voice.transcriptionController = null;
+    }
     setVoiceControls();
   }
 }
@@ -3396,7 +3422,7 @@ function renderVoiceSuggestionPanel() {
       ui.el('button', {
         class: 'btn btn-primary btn-sm',
         type: 'button',
-        onClick: () => interpretAndOpenModal(text, visiblePatientSuggestions()),
+        onClick: () => openManualVoiceForm(text, visiblePatientSuggestions()),
       }, 'Open appointment manually'),
     );
   }
@@ -3759,45 +3785,57 @@ function schedulePatientSuggestions(delay = SUGGESTION_DEBOUNCE_MS) {
   }, Math.max(0, delay));
 }
 
-async function interpretAndOpenModal(text, patientSuggestions = []) {
+function openManualVoiceForm(text, patientSuggestions = []) {
+  if (!state.canWrite || !text || text.length < 3) return;
+  openAppointmentForm({
+    proposal: {
+      patient_query: '',
+      date: null,
+      start_time: null,
+      duration_minutes: 30,
+      appointment_type: null,
+      notes: text.slice(0, 2000),
+    },
+    patientSuggestions,
+    voiceTranscript: text,
+  });
+}
+
+async function interpretAndShowProposal(text, patientSuggestions = []) {
   if (!text || text.length < 3) return;
   if (state.isAdmin && !state.doctorId) {
     voiceStatus(i18n.t('Select a doctor first.'), 'warn');
     return;
   }
-  const dialog = document.getElementById('app-dialog');
-  if (dialog && dialog.open) return;
   const seq = state.voice.autoSeq;
+  const interpretSeq = (state.voice.interpretSeq += 1);
+  if (state.voice.interpretController) {
+    try { state.voice.interpretController.abort(); } catch { /* already complete */ }
+  }
+  const controller = new AbortController();
+  state.voice.interpretController = controller;
   const query = state.isAdmin && state.doctorId ? { doctor_id: state.doctorId } : undefined;
   voiceStatus(i18n.t('Preparing the appointment…'));
   try {
-    const proposal = await api.post('/appointments/interpret', { text }, { query });
-    if (seq !== state.voice.autoSeq) return;
+    const proposal = await api.post('/appointments/interpret', { text }, { query, signal: controller.signal });
+    if (seq !== state.voice.autoSeq || interpretSeq !== state.voice.interpretSeq) return;
     voiceStatus(i18n.t('Proposal ready for review.'), 'success');
-    openAppointmentForm({
-      proposal,
-      patientSuggestions,
-      voiceTranscript: text,
-    });
+    state.voice.autoOpenPending = false;
+    state.voice.autoPatientSuggestions = Array.isArray(patientSuggestions) ? patientSuggestions : [];
+    renderProposal(proposal);
   } catch (error) {
-    if (seq !== state.voice.autoSeq) return;
+    if (seq !== state.voice.autoSeq || interpretSeq !== state.voice.interpretSeq) return;
+    if (error && error.name === 'AbortError') return;
     const described = api.describeApiError(error);
-    voiceStatus(
-      `${described.message} ${i18n.t('Fill the appointment details manually.')}`,
-      'warn'
+    setVoiceState(
+      'error',
+      `${described.message} ${i18n.t('You can edit the transcript or create the appointment manually.')}`,
+      'warn',
     );
-    openAppointmentForm({
-      proposal: {
-        patient_query: '',
-        date: null,
-        start_time: null,
-        duration_minutes: 30,
-        appointment_type: null,
-        notes: text.slice(0, 2000),
-      },
-      patientSuggestions,
-      voiceTranscript: text,
-    });
+  } finally {
+    if (state.voice.interpretController === controller) {
+      state.voice.interpretController = null;
+    }
   }
 }
 
@@ -3823,7 +3861,7 @@ function startVoiceAutoFlow(text) {
     }
     if (correction.status === 'empty' || correction.status === 'ready') {
       state.voice.autoOpenPending = false;
-      void interpretAndOpenModal(text, state.voice.autoPatientSuggestions);
+      void interpretAndShowProposal(text, state.voice.autoPatientSuggestions);
       return;
     }
     state.voice.autoOpenPending = false;
@@ -3847,7 +3885,7 @@ async function maybeAutoOpenFromVoiceFlow() {
   if (seq !== state.voice.autoSeq) return;
   state.voice.autoPatientSuggestions = patients;
   renderPatientSuggestions(patients);
-  await interpretAndOpenModal(text, patients);
+  await interpretAndShowProposal(text, patients);
 }
 
 function proposalPatientLine(proposal) {
@@ -3865,6 +3903,15 @@ function renderProposal(proposal) {
   if (!host) return;
   ui.clear(host);
   host.hidden = false;
+  if (typeof host.scrollIntoView === 'function') {
+    host.scrollIntoView({ block: 'nearest' });
+  }
+  const voiceTranscript = state.voice.autoFlowActive
+    ? state.voice.autoTranscript
+    : (document.getElementById('voice-transcript')?.value.trim() || '');
+  const patientSuggestions = state.voice.autoFlowActive
+    ? state.voice.autoPatientSuggestions
+    : [];
   const card = ui.el('div', { class: 'proposal-card' });
   card.append(
     ui.el('div', { class: 'proposal-card__head' },
@@ -3904,6 +3951,9 @@ function renderProposal(proposal) {
           class: 'btn btn-secondary btn-sm',
           onClick: () => openAppointmentForm({
             proposal: { ...proposal, patient: candidate },
+            patientSuggestions,
+            voiceTranscript,
+            onCreated: () => closeVoiceModal({ force: true }),
           }),
         }, `${candidate.display_name} · ${candidate.mrn}`)
       );
@@ -3915,7 +3965,12 @@ function renderProposal(proposal) {
     ui.el('button', {
       type: 'button',
       class: 'btn btn-primary',
-      onClick: () => openAppointmentForm({ proposal }),
+      onClick: () => openAppointmentForm({
+        proposal,
+        patientSuggestions,
+        voiceTranscript,
+        onCreated: () => closeVoiceModal({ force: true }),
+      }),
     }, proposal.can_confirm ? 'Review & create' : 'Review details'),
     ui.el('button', {
       type: 'button',
@@ -3940,19 +3995,164 @@ async function interpretVoice() {
   const button = document.getElementById('voice-interpret');
   if (button) ui.setBusy(button, true, 'Interpreting…');
   voiceStatus('The AI is preparing a proposal…');
+  const interpretSeq = (state.voice.interpretSeq += 1);
+  if (state.voice.interpretController) {
+    try { state.voice.interpretController.abort(); } catch { /* already complete */ }
+  }
+  const controller = new AbortController();
+  state.voice.interpretController = controller;
   try {
     const query = state.isAdmin && state.doctorId ? { doctor_id: state.doctorId } : undefined;
-    const proposal = await api.post('/appointments/interpret', { text }, { query });
+    const proposal = await api.post('/appointments/interpret', { text }, { query, signal: controller.signal });
+    if (interpretSeq !== state.voice.interpretSeq) return;
     voiceStatus(i18n.t('Proposal ready for review.'), 'success');
     renderProposal(proposal);
   } catch (error) {
+    if (interpretSeq !== state.voice.interpretSeq || (error && error.name === 'AbortError')) return;
     const described = api.describeApiError(error);
-    const retry = error && error.retryAfter ? ` Retry after ${error.retryAfter}s.` : '';
-    voiceStatus(`${described.message}${retry} You can still create the appointment manually.`, 'error');
+    const retry = error && error.retryAfter ? ` ${i18n.t('Retry after {seconds}s.', { seconds: error.retryAfter })}` : '';
+    voiceStatus(`${described.message}${retry} ${i18n.t('You can still create the appointment manually.')}`, 'error');
   } finally {
+    if (state.voice.interpretController === controller) state.voice.interpretController = null;
     if (button) ui.setBusy(button, false);
     setVoiceControls();
   }
+}
+
+function voiceDialog() {
+  return document.getElementById('voice-scheduling-dialog');
+}
+
+function hideVoiceCloseConfirm() {
+  const host = document.getElementById('voice-close-confirm');
+  if (host) host.hidden = true;
+}
+
+function showVoiceCloseConfirm() {
+  const host = document.getElementById('voice-close-confirm');
+  if (!host) return;
+  host.hidden = false;
+  const keep = document.getElementById('voice-close-keep');
+  if (keep && typeof keep.focus === 'function') keep.focus();
+}
+
+function voiceHasWork() {
+  const transcript = document.getElementById('voice-transcript');
+  const proposal = document.getElementById('voice-proposal');
+  return state.voice.state === 'requesting'
+    || state.voice.state === 'listening'
+    || state.voice.state === 'processing'
+    || Boolean(state.voice.transcriptionController)
+    || Boolean(state.voice.interpretController)
+    || state.voice.autoFlowActive
+    || state.voice.autoOpenPending
+    || Boolean(state.voice.blob)
+    || Boolean(transcript && transcript.value.trim())
+    || Boolean(proposal && !proposal.hidden);
+}
+
+function discardVoiceWork() {
+  resetVoice();
+  const transcript = document.getElementById('voice-transcript');
+  if (transcript) transcript.value = '';
+  hideVoiceCloseConfirm();
+  hidePatientSuggestions();
+  renderVoiceSuggestionPanel();
+  setVoiceControls();
+}
+
+function closeVoiceModal({ force = false } = {}) {
+  const dialog = voiceDialog();
+  if (!dialog || !dialog.open) return;
+  if (!force && voiceHasWork()) {
+    showVoiceCloseConfirm();
+    return;
+  }
+  hideVoiceCloseConfirm();
+  if (state.voice.closeTimer) {
+    clearTimeout(state.voice.closeTimer);
+    state.voice.closeTimer = null;
+  }
+  state.voice.modalOpen = false;
+  discardVoiceWork();
+  dialog.classList.add('is-closing');
+  const finish = () => {
+    state.voice.closeTimer = null;
+    dialog.classList.remove('is-closing');
+    if (dialog.open && typeof dialog.close === 'function') dialog.close();
+    document.body.classList.remove('voice-modal-open');
+    const trigger = document.getElementById('voice-open');
+    if (trigger && typeof trigger.focus === 'function') trigger.focus();
+  };
+  state.voice.closeTimer = setTimeout(finish, 200);
+  if (state.voice.closeTimer && typeof state.voice.closeTimer.unref === 'function') {
+    state.voice.closeTimer.unref();
+  }
+}
+
+function requestVoiceClose() {
+  closeVoiceModal({ force: false });
+}
+
+function voiceFocusableElements(dialog) {
+  const selectors = ['a[href]', 'button', 'input', 'select', 'textarea', 'summary', '[tabindex]'];
+  const nodes = new Set();
+  for (const selector of selectors) {
+    for (const node of dialog.querySelectorAll(selector)) nodes.add(node);
+  }
+  return [...nodes].filter((node) => {
+    if (node.hidden || (typeof node.closest === 'function' && node.closest('[hidden]'))) return false;
+    if (node.disabled || (typeof node.hasAttribute === 'function' && node.hasAttribute('disabled'))) return false;
+    if (node.getAttribute && node.getAttribute('tabindex') === '-1') return false;
+    if (typeof node.getClientRects === 'function' && node.getClientRects().length === 0) return false;
+    return true;
+  });
+}
+
+function voiceDialogContains(dialog, node) {
+  if (!node) return false;
+  if (node === dialog) return true;
+  if (typeof dialog.contains === 'function') return dialog.contains(node);
+  let current = node.parentNode;
+  while (current) {
+    if (current === dialog) return true;
+    current = current.parentNode;
+  }
+  return false;
+}
+
+function trapVoiceModalFocus(event) {
+  if (!event || event.key !== 'Tab') return;
+  const dialog = voiceDialog();
+  if (!dialog || !dialog.open) return;
+  const focusable = voiceFocusableElements(dialog);
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey) {
+    if (active === first || !voiceDialogContains(dialog, active)) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (active === last || !voiceDialogContains(dialog, active)) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function openVoiceModal() {
+  if (!state.canWrite) return;
+  const dialog = voiceDialog();
+  if (!dialog || dialog.open) return;
+  hideVoiceCloseConfirm();
+  state.voice.modalOpen = true;
+  document.body.classList.add('voice-modal-open');
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.setAttribute('open', '');
+  const close = document.getElementById('voice-modal-close');
+  if (close && typeof close.focus === 'function') close.focus();
+  else if (typeof dialog.focus === 'function') dialog.focus();
 }
 
 function initVoice() {
@@ -3962,6 +4162,24 @@ function initVoice() {
   const interpret = document.getElementById('voice-interpret');
   const transcript = document.getElementById('voice-transcript');
   const language = document.getElementById('voice-language');
+  const dialog = voiceDialog();
+  document.getElementById('voice-open')?.addEventListener('click', openVoiceModal);
+  document.getElementById('voice-modal-close')?.addEventListener('click', requestVoiceClose);
+  document.getElementById('voice-close-keep')?.addEventListener('click', hideVoiceCloseConfirm);
+  document.getElementById('voice-close-discard')?.addEventListener('click', () => closeVoiceModal({ force: true }));
+  dialog?.addEventListener('cancel', (event) => {
+    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    requestVoiceClose();
+  });
+  dialog?.addEventListener('click', (event) => {
+    if (event && event.target === dialog) requestVoiceClose();
+  });
+  dialog?.addEventListener('keydown', trapVoiceModalFocus);
+  dialog?.addEventListener('close', () => {
+    if (!state.voice.modalOpen) return;
+    state.voice.modalOpen = false;
+    document.body.classList.remove('voice-modal-open');
+  });
   if (record) record.addEventListener('click', startRecording);
   if (cancel) cancel.addEventListener('click', cancelRecording);
   document.getElementById('voice-example-use')?.addEventListener('click', insertVoiceExample);
@@ -4125,8 +4343,8 @@ ui.onReady(async () => {
     wireToolbar();
     wireHistoryPatientSuggestions();
     if (state.canWrite) initVoice();
-    const voiceRegion = document.getElementById('voice-region');
-    if (voiceRegion) voiceRegion.hidden = !state.canWrite;
+    const voiceButton = document.getElementById('voice-open');
+    if (voiceButton) voiceButton.hidden = !state.canWrite;
     const newButton = document.getElementById('appointment-new');
     if (newButton) newButton.hidden = !state.canWrite;
     const availabilityButton = document.getElementById('availability-open');

@@ -7353,6 +7353,15 @@ const APPT_IDS = [
   'doctor-select',
   'availability-open',
   'appointment-new',
+  'voice-open',
+  {
+    id: 'voice-scheduling-dialog',
+    tag: 'dialog',
+  },
+  { id: 'voice-modal-close', tag: 'button' },
+  'voice-close-confirm',
+  'voice-close-keep',
+  'voice-close-discard',
   'voice-region',
   'voice-help',
   'voice-language',
@@ -7593,7 +7602,8 @@ await check('appointments page renders the month calendar and role-aware nav', a
   assertContains(textOf(document.getElementById('appointments-range')), currentMonth, 'month label missing');
   assert(document.getElementById('appointments-calendar').querySelector('.calendar-grid'), 'month grid missing');
   assert(!document.getElementById('appointment-new').hidden, 'new appointment must be visible for a writer');
-  assert(!document.getElementById('voice-region').hidden, 'voice panel must be visible for a writer');
+  assert(!document.getElementById('voice-open').hidden, 'voice scheduling action must be visible for a writer');
+  assertEqualLocal(document.getElementById('voice-scheduling-dialog').open, false, 'voice modal must start closed');
   assert(document.getElementById('doctor-picker').hidden, 'doctor picker must be hidden for a doctor');
 
   const chip = document.getElementById('appointments-calendar').querySelector('.appointment-chip');
@@ -7605,6 +7615,57 @@ await check('appointments page renders the month calendar and role-aware nav', a
   const detailAvatar = doctorIdentity.querySelector('.avatar--photo');
   assert(detailAvatar && detailAvatar.querySelector('img'), 'appointment detail doctor must show the demo portrait');
   await clickButton(document.getElementById('app-dialog-actions'), 'Close');
+});
+
+await check('voice scheduling opens as a guarded modal and restores focus', async () => {
+  globalThis.fetch = makeFetch({ me: APPT_DOCTOR, routes: appointmentRoutes([]) });
+  const document = bootDom([...CHROME_IDS, ...APPT_IDS]);
+  await freshPage('appointments.js');
+  await settle();
+
+  const trigger = document.getElementById('voice-open');
+  const dialog = document.getElementById('voice-scheduling-dialog');
+  const close = document.getElementById('voice-modal-close');
+  const confirm = document.getElementById('voice-close-confirm');
+  const keep = document.getElementById('voice-close-keep');
+  const discard = document.getElementById('voice-close-discard');
+  assertEqualLocal(dialog.open, false, 'voice modal must start closed');
+  await trigger.dispatch('click');
+  assertEqualLocal(dialog.open, true, 'voice-open must open the modal');
+  assert(document.body.classList.contains('voice-modal-open'), 'open modal must lock background scrolling');
+  assertEqualLocal(document.activeElement, close, 'focus must move into the modal');
+  // The shim's fixture is flat; nest the first/last controls so the explicit
+  // Tab-cycle contract can be exercised without real layout.
+  dialog.append(close, document.getElementById('voice-example-use'));
+  await dialog.dispatch('keydown', { key: 'Tab', shiftKey: true, preventDefault() {} });
+  assertEqualLocal(document.activeElement.id, 'voice-example-use', 'Shift+Tab must wrap to the last modal control');
+  await dialog.dispatch('keydown', { key: 'Tab', preventDefault() {} });
+  assertEqualLocal(document.activeElement.id, 'voice-modal-close', 'Tab must wrap back to the first modal control');
+
+  const transcript = document.getElementById('voice-transcript');
+  transcript.value = 'Book Ann Test tomorrow at 09:00.';
+  await transcript.dispatch('input');
+  await close.dispatch('click');
+  await settle(30);
+  assertEqualLocal(dialog.open, true, 'close must be guarded while a transcript exists');
+  assertEqualLocal(confirm.hidden, false, 'close confirmation must appear for unsaved work');
+  assertEqualLocal(document.activeElement, keep, 'confirmation must focus Keep working');
+
+  await keep.dispatch('click');
+  assertEqualLocal(confirm.hidden, true, 'Keep working must return to the modal');
+  await close.dispatch('click');
+  await settle(20);
+  await discard.dispatch('click');
+  await settle(260);
+  assertEqualLocal(dialog.open, false, 'Discard and close must close the modal');
+  assertEqualLocal(transcript.value, '', 'discard must clear the unsaved transcript');
+  assert(!document.body.classList.contains('voice-modal-open'), 'closing must unlock background scrolling');
+  assertEqualLocal(document.activeElement, trigger, 'focus must return to Voice Scheduling');
+
+  await trigger.dispatch('click');
+  await dialog.dispatch('cancel', { preventDefault() {} });
+  await settle(260);
+  assertEqualLocal(dialog.open, false, 'Escape cancellation must close an empty modal');
 });
 
 await check('appointments year view and explicit month/year navigation', async () => {
@@ -8190,7 +8251,8 @@ await check('appointments page is a read-only clinic view for a nurse', async ()
   );
   assertContains(textOf(document.getElementById('appointments-calendar')), 'Ann Test', 'clinic appointment missing');
   assert(document.getElementById('appointment-new').hidden, 'nurse must not get a new-appointment button');
-  assert(document.getElementById('voice-region').hidden, 'nurse must not get voice scheduling');
+  assert(document.getElementById('voice-open').hidden, 'nurse must not get voice scheduling');
+  assertEqualLocal(document.getElementById('voice-scheduling-dialog').open, false, 'nurse must not get an open voice modal');
   assert(document.getElementById('availability-open').hidden, 'nurse must not get availability controls');
   assert(document.getElementById('doctor-picker').hidden, 'nurse must not get the admin doctor picker');
   assert(
@@ -8284,6 +8346,8 @@ await check('appointments admin day view, availability dialog, and voice proposa
 
   await clickButton(document.getElementById('app-dialog-actions'), 'Cancel');
   await settle();
+  await document.getElementById('voice-open').dispatch('click');
+  assertEqualLocal(document.getElementById('voice-scheduling-dialog').open, true, 'voice modal must open before voice review');
 
   const transcript = document.getElementById('voice-transcript');
   assert(
@@ -8320,6 +8384,8 @@ await check('appointments admin day view, availability dialog, and voice proposa
   assertEqualLocal(created.length, 1, `explicit confirmation did not create exactly one appointment (dialog: ${textOf(document.getElementById('app-dialog-body'))})`);
   assertEqualLocal(created[0].patient_id, 'p1', 'created appointment patient wrong');
   assertEqualLocal(created[0].doctor_id, 'u1', 'admin creation must target the selected doctor');
+  await settle(260);
+  assertEqualLocal(document.getElementById('voice-scheduling-dialog').open, false, 'successful creation must close the voice modal');
 });
 
 await check('voice listener runs idle, listening, processing, success, error, cancel and permission states', async () => {
@@ -8481,6 +8547,10 @@ await check('voice listener runs idle, listening, processing, success, error, ca
     await freshPage('appointments.js');
     await settle();
 
+    await document.getElementById('voice-open').dispatch('click');
+    assertEqualLocal(document.getElementById('voice-scheduling-dialog').open, true, 'voice scheduling modal must open');
+    assert(document.body.classList.contains('voice-modal-open'), 'voice modal must lock background scrolling');
+
     const listener = document.getElementById('voice-listener');
     const orb = document.getElementById('voice-record');
     const status = document.getElementById('voice-status');
@@ -8497,6 +8567,12 @@ await check('voice listener runs idle, listening, processing, success, error, ca
     assertEqualLocal(document.getElementById('voice-cancel').hidden, false, 'cancel action must be available while listening');
     assertContains(textOf(document.getElementById('voice-timer')), '0:0', 'recording timer missing');
     assertEqualLocal(waveform.dataset.level, '4', 'waveform must respond to microphone input');
+    await document.getElementById('voice-modal-close').dispatch('click');
+    await settle(20);
+    assertEqualLocal(document.getElementById('voice-scheduling-dialog').open, true, 'close must be guarded while recording');
+    assertEqualLocal(document.getElementById('voice-close-confirm').hidden, false, 'recording close confirmation missing');
+    await document.getElementById('voice-close-keep').dispatch('click');
+    assertEqualLocal(document.getElementById('voice-close-confirm').hidden, true, 'Keep working must preserve recording');
 
     await orb.dispatch('click');
     await waitFor(() => document.getElementById('voice-transcript').value.includes('follow-up'));
@@ -8508,13 +8584,21 @@ await check('voice listener runs idle, listening, processing, success, error, ca
     assertEqualLocal(listener.dataset.state, 'success', 'success state missing');
     assertContains(textOf(status), 'Proposal ready for review', `auto proposal label missing: ${textOf(status)}`);
     assertEqualLocal(stoppedTracks.count >= 1, true, 'microphone tracks must be released after recording');
-    assertEqualLocal(suggestionCalls.length, 1, 'patient suggestion request missing');
-    assertEqualLocal(suggestionCalls[0].text, 'Book a follow-up for Elena Georgievah. M-R-N-0-0-0-1.', 'suggestion text not sent');
+    const matchingSuggestionCalls = suggestionCalls.filter(
+      (call) => call.text === 'Book a follow-up for Elena Georgievah. M-R-N-0-0-0-1.',
+    );
+    assertEqualLocal(matchingSuggestionCalls.length, 1, 'patient suggestion request missing');
     assertEqualLocal(correctionCalls.length, 1, 'transcription correction request missing');
     assertEqualLocal(correctionCalls[0].language, 'en', 'correction language not sent');
     assertEqualLocal(correctionCalls[0].text, 'Book a follow-up for Elena Georgievah. M-R-N-0-0-0-1.', 'correction text not sent');
+    const proposal = document.getElementById('voice-proposal');
+    assertContains(textOf(proposal), 'AI-generated', 'proposal is not shown inside the voice modal');
+    assertContains(textOf(proposal), 'Review & create', 'proposal review action missing');
+    assert(!(document.getElementById('app-dialog') && document.getElementById('app-dialog').open), 'proposal must not auto-open the appointment form');
+    await clickButton(proposal, 'Review & create');
+    await settle();
     const autoDialog = document.getElementById('app-dialog');
-    assert(autoDialog && autoDialog.open, 'voice flow must open the appointment modal');
+    assert(autoDialog && autoDialog.open, 'Review & create must open the appointment modal');
     assertContains(textOf(autoDialog.querySelector('#app-dialog-body')), 'Original request', 'original request missing from appointment modal');
     assertContains(textOf(autoDialog.querySelector('#app-dialog-body')), 'Did you mean:', 'patient Did-you-mean field missing from modal');
     const didYouMean = buttonByText(autoDialog.querySelector('#app-dialog-body'), 'Елена Георгиева · MRN-0001');
@@ -8662,6 +8746,7 @@ await check('voice flow waits for corrections, then opens the appointment modal'
     const document = bootDom([...CHROME_IDS, ...APPT_IDS]);
     await freshPage('appointments.js');
     await settle();
+    await document.getElementById('voice-open').dispatch('click');
 
     const orb = document.getElementById('voice-record');
     await orb.dispatch('click');
@@ -8677,13 +8762,14 @@ await check('voice flow waits for corrections, then opens the appointment modal'
     assertContains(textOf(host), 'Follow-up Visit', 'correction suggestion missing');
 
     await clickButton(host, 'Keep original');
-    await waitFor(() => {
-      const current = document.getElementById('app-dialog');
-      return current && current.open;
-    });
+    await waitFor(() => textOf(document.getElementById('voice-proposal')).includes('AI-generated'));
+    assertContains(textOf(document.getElementById('voice-proposal')), 'Review & create', 'proposal review action missing after corrections');
+    assert(!(document.getElementById('app-dialog') && document.getElementById('app-dialog').open), 'corrections must resolve into the proposal without auto-opening the form');
+    await clickButton(document.getElementById('voice-proposal'), 'Review & create');
+    await settle();
     const openedDialog = document.getElementById('app-dialog');
-    assert(openedDialog && openedDialog.open, 'appointment modal did not open after corrections were resolved');
-    assertContains(textOf(openedDialog.querySelector('#app-dialog-body')), 'Original request', 'original request missing after auto-open');
+    assert(openedDialog && openedDialog.open, 'appointment modal did not open after Review & create');
+    assertContains(textOf(openedDialog.querySelector('#app-dialog-body')), 'Original request', 'original request missing after Review & create');
   } finally {
     if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
     if (originalRecorder === undefined) delete globalThis.MediaRecorder;

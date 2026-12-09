@@ -13198,3 +13198,409 @@ body.ai-patient-tab-active .tabs {
   .my-day-appointment { grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr); }
   .my-day-appointment .badge, .my-day-appointment__open { grid-column: 2; justify-self: start; }
 }
+
+/* ===========================================================================
+   Appointments — full-width calendar + on-demand voice scheduling modal
+   The calendar is the page; voice scheduling is a native modal dialog with a
+   guarded close so recordings, transcripts and proposals are never discarded
+   silently. All controls remain the existing reusable voice/appointment UI.
+   ========================================================================== */
+
+.appointments-page #main {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: var(--space-5);
+}
+
+.appointments-page .calendar-card {
+  width: 100%;
+}
+
+@media (max-width: 620px) {
+  .appointments-page #main {
+    padding-inline: var(--space-3);
+  }
+}
+@media (max-width: 620px) {
+  .appointments-page .calendar-toolbar {
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+
+  .appointments-page #view-switcher {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+  }
+
+  .appointments-page #view-switcher button {
+    flex: 0 0 auto;
+    padding-inline: 0.6rem;
+  }
+
+  .appointments-page .calendar-nav {
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .appointments-page .calendar-nav .btn {
+    flex: 0 0 auto;
+  }
+}
+@media (max-width: 959px) {
+  .appointments-page .sidebar__foot {
+    display: none;
+  }
+
+  .appointments-page .topbar {
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+    padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right)) var(--space-2) max(var(--space-3), env(safe-area-inset-left));
+    overflow-x: auto;
+  }
+
+  .appointments-page .topbar .command-trigger {
+    display: none;
+  }
+
+  .appointments-page .topbar .user-area {
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+  }
+
+  .appointments-page .topbar .user-area > .btn {
+    width: 2.5rem;
+    min-width: 2.5rem;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .appointments-page .topbar .user-chip__text {
+    display: none;
+  }
+
+  .appointments-page #main {
+    padding-top: var(--space-4);
+  }
+}
+
+body.voice-modal-open {
+  overflow: hidden;
+}
+
+.voice-modal {
+  width: min(720px, calc(100vw - 48px));
+  max-width: 720px;
+  max-height: 85vh;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-3);
+}
+
+.voice-modal__shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  min-height: 0;
+}
+
+.voice-modal[open] {
+  animation: voice-modal-in 260ms var(--ease-out);
+}
+
+.voice-modal::backdrop {
+  background: rgba(2, 6, 23, 0.55);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: voice-backdrop-in 240ms ease-out;
+}
+
+.voice-modal.is-closing {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  transition: opacity 190ms var(--ease-in-out), transform 190ms var(--ease-in-out);
+}
+
+.voice-modal.is-closing::backdrop {
+  opacity: 0;
+  transition: opacity 190ms var(--ease-in-out);
+}
+
+@keyframes voice-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+
+@keyframes voice-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.voice-modal__head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  color: #ffffff;
+  background: var(--gradient-brand);
+}
+
+.voice-modal__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.voice-modal__icon svg {
+  width: 1.45rem;
+  height: 1.45rem;
+}
+
+.voice-modal__heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.voice-modal__heading h2 {
+  margin: 0 0 0.2rem;
+  color: #ffffff;
+  font-size: var(--text-xl);
+  line-height: 1.2;
+}
+
+.voice-modal__heading p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.voice-modal__close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  margin-left: auto;
+  padding: 0;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.voice-modal__close:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.voice-modal__close:focus-visible {
+  outline: var(--focus-width) solid #ffffff;
+  outline-offset: 2px;
+}
+
+.voice-modal__close svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.voice-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-6) var(--space-6);
+}
+
+.voice-modal__language {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-3);
+}
+
+.voice-modal__language .field--inline {
+  margin: 0;
+}
+
+.voice-modal__body .voice-listener {
+  margin-bottom: var(--space-3);
+  padding: clamp(1.1rem, 2.5vw, 1.5rem) var(--space-4);
+}
+
+.voice-modal__body .voice-listener__orb {
+  width: clamp(7.5rem, 16vw, 9rem);
+}
+
+.voice-modal__body .voice-listener__status {
+  margin-top: var(--space-2);
+  font-size: clamp(1rem, 2vw, 1.15rem);
+}
+
+.voice-modal__body .voice-listener__hint {
+  max-width: 36rem;
+}
+
+.voice-modal .voice-example {
+  margin-bottom: var(--space-4);
+}
+
+.voice-example__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.voice-example__summary::-webkit-details-marker {
+  display: none;
+}
+
+.voice-example__summary::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin-right: var(--space-1);
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.voice-example[open] .voice-example__summary::before {
+  transform: rotate(45deg);
+}
+
+.voice-example__summary .badge {
+  margin-left: auto;
+}
+
+.voice-example__body {
+  padding-top: var(--space-2);
+}
+
+.voice-modal textarea {
+  min-height: 6.5rem;
+  padding: 0.7rem 0.85rem;
+  line-height: 1.65;
+  background: var(--color-surface-alt);
+}
+
+.voice-modal__footer {
+  flex: 0 0 auto;
+  padding: var(--space-3) var(--space-6) var(--space-5);
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+}
+
+.voice-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: 0;
+}
+
+.voice-modal__actions .btn {
+  min-height: 2.75rem;
+  padding-inline: var(--space-5);
+}
+
+.voice-modal__confirm {
+  margin-top: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--color-danger-text);
+  border-radius: var(--radius-lg);
+  background: var(--color-danger-soft);
+}
+
+.voice-modal__confirm-title {
+  margin: 0;
+  color: var(--color-danger-text);
+  font-weight: 750;
+}
+
+.voice-modal__confirm-text {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-body);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.voice-modal__confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 767px) {
+  .voice-modal {
+    position: fixed;
+    inset: auto 12px 12px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 24px);
+    margin: 0;
+    border-radius: var(--radius-xl);
+  }
+
+  .voice-modal__shell {
+    max-height: calc(100dvh - 24px);
+  }
+
+  .voice-modal__head {
+    padding: var(--space-4);
+  }
+
+  .voice-modal__body {
+    padding: var(--space-4);
+  }
+
+  .voice-modal__body .voice-listener {
+    padding: var(--space-5) var(--space-3);
+  }
+
+  .voice-modal__body .voice-listener__orb {
+    width: 8.5rem;
+  }
+
+  .voice-modal__footer {
+    padding: var(--space-3) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
+  }
+
+  .voice-modal__actions .btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-modal,
+  .voice-modal::backdrop {
+    animation: none;
+    transition: none;
+  }
+}
