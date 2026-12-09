@@ -419,6 +419,8 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'min-height: 2.5rem',
     '.ai-viewport-page .ai-reading-toggle',
     'flex-wrap: nowrap',
+    '.ai-viewport-page .ai-suggestions .chip--action',
+    'flex-direction: column;',
     'font-size: 1.1875rem',
     'font-size: 1.625rem',
     'line-height: 1.68',

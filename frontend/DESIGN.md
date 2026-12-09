@@ -269,7 +269,8 @@ headings 700 weight, tight leading.
     no-search-results states are explicit.
   - right pane: a 74px gradient AI header with the AI mark, **AI Assistant**,
     **General lookup**, **Conversations** and **Expand view**; suggested
-    questions while the conversation is empty;
+    questions while the conversation is empty, presented as a vertical column
+    of full-width rows rather than a horizontal carousel;
     the transcript (`#ai-response-region`); and the composer. The 19px answer
     type is document-first: H3 22px, H4 19px, 16px tables, 14px source
     references and 13px metadata. User messages are right-aligned bubbles;

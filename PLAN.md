@@ -1837,3 +1837,9 @@ Start with **Phase 0 only**. Inspect the repository, establish the baseline, and
 - This returns another **40px** to the answer surface. Final Chromium measurements with a conversation: 1570×826 transcript **571px / 77%**; 1366×768 **513px / 75%**; 390×844 **492px / 75%**. Empty-state transcript (suggestions visible) is 522px at 1570×826. Composer remains 94px desktop / 100px mobile; no horizontal overflow.
 - Refreshed the AI Assistant screenshots for the final layout: `ai-assistant-{1570x826,1366x768,390x844,expanded-1570x826,table-1570x826,light-1570x826,bg-1570x826,citations-1570x826,empty-bg-1570x826}.png`.
 - Frontend smoke **284/284**, render **150/150**, i18n **17/17**, graphify **4/4**, print **10/10**, Markdown **21/21**, voice **6/6**; security scan **PASS**. Backend unchanged (last full run **811 passed, 5 skipped**).
+
+### 2026-12-10 — AI Assistant starter questions as a column
+- Changed the four starter questions from a horizontally scrolling chip strip to a vertical, full-width list. Each row wraps normally; there is no horizontal scrollbar and no clipped question text.
+- Measured in Chromium: at 1570×826 the suggestion block is **980×204px** with four **932×41px** rows; at 390×844 it is **364×263px** with four **340px** rows and wrapped text. No page overflow at either size; the empty transcript keeps 367px/229px respectively and the composer stays 94px/100px.
+- The column disappears after the first answer, so it does not reduce the reading surface during a conversation. Updated `docs/screenshots/ai-assistant-empty-390x844.png` and the BG empty-state screenshot.
+- Frontend smoke **284/284**, render **150/150**, i18n **17/17**, graphify **4/4**, print **10/10**, Markdown **21/21**, voice **6/6**; security scan **PASS**. Backend unchanged.
