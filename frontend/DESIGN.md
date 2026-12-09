@@ -253,45 +253,60 @@ headings 700 weight, tight leading.
   - shell: the normal permission-filtered navigation sidebar and topbar. The
     topbar keeps **Search & commands** and the real `#user-area` account chip
     with language, theme and profile controls.
-  - main column: page header plus a two-pane workspace that uses the full app
-    column (not the generic 1200px container cap), with a 16px gutter and a
-    1520px maximum. The conversation rail stays 270–300px and the main pane
-    receives the rest; the rail becomes the existing off-canvas drawer below
-    1180px so it cannot squeeze the reading surface. The left rail is the
-    conversation history: **Conversations**, **New conversation**, server-backed
-    search, **Recent** threads (and pinned threads when present), per-thread
-    pin/unpin and delete, **Load more**, and **Clear history**. Threads are
-    owner-scoped server conversations; titles come from the first question and
-    timestamps are relative. Empty, loading, error+retry and no-search-results
-    states are explicit.
-  - right pane: gradient AI card with **General lookup** context, suggested
-    questions, transcript (`#ai-response-region`) and the composer. User messages
-    are right-aligned bubbles; assistant answers are readable Markdown with
-    heading hierarchy, lists, tables in keyboard-focusable scroll regions, source
-    chips, record-citation links and a **Copy** action with feedback. Pending
-    answers show the heart loader and **Stop**; 503, 429 and generic errors stay
-    inline. Suggested questions fill the composer and are never auto-sent.
+  - main column: no visible duplicate page heading; the semantic `h1` is
+    visually hidden and the app-owned gradient header is the reading surface's
+    title. The two-pane workspace uses the full app column with a 16px gutter
+    and no 1520px cap. The conversation rail is a controlled
+    `clamp(250px, 18vw, 280px)`; it can be collapsed from its **Collapse**
+    control or the **Conversations** header button, and reopened from the same
+    compact **Conversations** control. The rail becomes the existing off-canvas
+    drawer below 1180px so it cannot squeeze the reading surface. The left rail
+    is the conversation history: **Conversations**, **New conversation**,
+    server-backed search, **Recent** threads (and pinned threads when present),
+    per-thread pin/unpin and delete, **Load more**, and **Clear history**.
+    Threads are owner-scoped server conversations; titles come from the first
+    question and timestamps are relative. Empty, loading, error+retry and
+    no-search-results states are explicit.
+  - right pane: a 74px gradient AI header with the AI mark, **AI Assistant**,
+    **General lookup**, **Conversations** and **Expand view**; a 40px
+    informational strip; suggested questions while the conversation is empty;
+    the transcript (`#ai-response-region`); and the composer. The 19px answer
+    type is document-first: H3 22px, H4 19px, 16px tables, 14px source
+    references and 13px metadata. User messages are right-aligned bubbles;
+    assistant answers are readable Markdown with heading hierarchy, lists,
+    tables in keyboard-focusable scroll regions, source chips,
+    record-citation links and a **Copy** action with feedback. Pending answers
+    show the heart loader and **Stop**; 503, 429 and generic errors stay inline.
+    Suggested questions fill the composer and are never auto-sent.
   - viewport layout: the page body/app shell is exactly `100dvh` with no page
     scroll. The main column is a flex column; the AI card is a flex column with
-    fixed header/subtitle/suggested-chips, a `flex: 1; min-height: 0` transcript
-    that is the **only** vertical scroller in the chat, and a composer that is a
+    fixed 74px header / 40px strip, a `flex: 1; min-height: 0` transcript that
+    is the **only** vertical scroller in the chat, and a composer that is a
     separate `flex: 0 0 auto` sibling after it. The outer card has no padding;
     its sections own their spacing. The transcript/reading column maxes at
     960px and the composer at 1008px, both centered inside the full-width card.
     Assistant turns stretch to the reading column; user turns stay bounded.
-    Response body type is 18.5px/1.68, user messages 17px, conversation titles
-    15px, metadata 13px, tables 15px and source references 14px. Desktop
-    composer text is 17px with a 100–104px minimum textarea height; mobile keeps
-    the compact field. Chat bottom padding lets the last message scroll clear of
-    the composer. The standard sidebar and the conversation rail have their own
-    overflow scrolling. Each thread's in-memory scroll position is saved when
-    switching away and restored when returning; the transcript scrolls to bottom
-    for new answers.
+    The idle desktop composer is ~94px high (17px text, 44px textarea,
+    microphone/language/send in one action row); it grows to ~175px for a long
+    draft and caps the textarea at 8.5rem. Chat bottom padding and
+    `scroll-padding-bottom` keep the last paragraph clear of the composer. The
+    standard sidebar and the conversation rail have their own overflow
+    scrolling. Each thread's in-memory scroll position is saved when switching
+    away and restored when returning; the transcript scrolls to bottom for new
+    answers.
+  - expanded reading view: the small **Expand view** control collapses the rail,
+    hides the informational strip and suggestions, widens the transcript to
+    1080px and the composer to match, and leaves the global nav/topbar/composer
+    intact. **Collapse view** restores the previous rail state. The control uses
+    `aria-pressed` and a translated visible/accessibility label; it is hidden at
+    phone widths where the layout is already full-width.
   - below 1180px the history rail becomes an off-canvas drawer with a
     Conversations toggle, backdrop, Escape close, focus restoration, `inert`
-    when closed and body scroll lock. The standard topbar stays one compact row
-    (horizontal overflow only if needed); the standard nav opens as an overlay
-    so it cannot push the composer out of view.
+    when closed and body scroll lock. At 960–1180px the AI page's topbar keeps
+    the command trigger but compacts the account chip and icon-only account
+    buttons so it remains one row; below 960px it uses the existing compact
+    mobile topbar. The standard nav opens as an overlay so it cannot push the
+    composer out of view.
   - thread switching aborts/cancels in-flight generation and voice work; each
     thread is loaded from `GET /ai/threads/{id}/messages`, so refresh preserves
     the conversation. New conversation creates the thread on the first send. The

@@ -364,6 +364,8 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-new-conversation"',
     'id="ai-history-search"',
     'id="ai-history-toggle"',
+    'id="ai-rail-collapse"',
+    'id="ai-reading-toggle"',
     'id="ai-context-label"',
     'id="ai-question-form"',
     'id="ai-stop"',
@@ -388,6 +390,8 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(!source.includes('ai-card__disclaimer'), 'the AI card must not carry a disclaimer block');
   assert(!source.includes('ai-card__pill'), 'the AI card must not carry an informational-only pill');
   assert(source.includes('class="ai-viewport-page"'), 'AI page must use the fixed viewport shell');
+  assert(source.includes('page-header visually-hidden'), 'the duplicate page heading must be visually hidden');
+  assert(source.includes('rows="2"'), 'the composer must start at its compact two-line height');
   const transcriptIndex = source.indexOf('id="ai-response-region"');
   const composerIndex = source.indexOf('id="ai-question-form"');
   assert(transcriptIndex > 0 && composerIndex > transcriptIndex, 'composer must be a sibling after the transcript, not inside it');
@@ -406,15 +410,20 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'flex: 0 0 auto',
     'env(safe-area-inset-bottom)',
     '--ai-chat-max-width: 960px',
-    'max-width: min(1520px, 100%)',
-    'grid-template-columns: clamp(270px, 19vw, 300px) minmax(0, 1fr)',
+    '--ai-rail-width: clamp(250px, 18vw, 280px)',
+    'grid-template-columns: var(--ai-rail-width) minmax(0, 1fr)',
     '.ai-viewport-page .ai-page-card',
-    'font-size: 1.15625rem',
+    'is-rail-collapsed',
+    'is-reading-expanded',
+    'min-height: 74px',
+    'min-height: 2.5rem',
+    '.ai-viewport-page .ai-reading-toggle',
+    'flex-wrap: nowrap',
+    'font-size: 1.1875rem',
+    'font-size: 1.625rem',
     'line-height: 1.68',
-    'min-height: clamp(6.25rem, 12vh, 6.5rem)',
-    'font-size: clamp(1.875rem, 1.35rem + 0.8vw, 2.125rem)',
-    'font-size: clamp(1.25rem, 1rem + 0.35vw, 1.375rem)',
-    'font-size: 0.9375rem;',
+    '.ai-viewport-page .ai-md-table',
+    'font-size: 1rem;',
     'font-size: 0.8125rem;',
     '.ai-viewport-page .ai-thread__title',
     '.ai-viewport-page .ai-thread__meta',
@@ -424,6 +433,17 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(css.includes('@media (max-width: 1180px)'), 'AI conversation drawer breakpoint missing');
   const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
+  for (const marker of [
+    'setRailCollapsed',
+    'setReadingExpanded',
+    'toggleConversations',
+    'updateRailToggle',
+    'updateReadingToggle',
+    'is-rail-collapsed',
+    'is-reading-expanded',
+  ]) {
+    assert(assistant.includes(marker), `AI reading-first layout missing ${marker}`);
+  }
 });
 
 await check('appointments uses a full-width calendar and guarded voice modal', async () => {
