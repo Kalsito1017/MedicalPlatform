@@ -449,6 +449,9 @@ await check('appointments uses a full-width calendar and guarded voice modal', a
   for (const marker of [
     'voice-scheduling-dialog',
     'voiceHasWork',
+    'VOICE_SILENCE_MS',
+    'silenceAutoStop',
+    'Were you talking?',
     'closeVoiceModal',
     'voice-close-confirm',
     'dismissVoiceCloseConfirm',

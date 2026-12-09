@@ -1124,6 +1124,12 @@ voice panel.
   are released, with the existing 1.5s safety timeout. Tracks and AudioContext
   are released on stop, cancel, clear, discard and page hide. Audio is a memory
   Blob only and is released after upload; nothing is written to web storage.
+- **Silence guard:** the live RMS meter tracks the last voice-energy sample. If
+  no voice is detected for 3 seconds, recording stops automatically. A take with
+  no speech at all is discarded without calling whisper and shows **Were you
+  talking? No voice input was detected for 3 seconds. Tap to speak or type your
+  request.** A take that did contain speech still auto-stops after 3 seconds of
+  silence but proceeds to normal transcription, so spoken content is not lost.
 - **Language and fallback:** the compact selector offers Auto-detect, English
   and Bulgarian; manual transcript text works without a microphone. The
   collapsible **What to say / Example request** section keeps the Bulgarian and

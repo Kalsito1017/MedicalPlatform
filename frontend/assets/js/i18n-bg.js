@@ -754,6 +754,7 @@ export const BG = {
   "No appointments on this day.": "Няма срещи за този ден.",
   "No appointments start in this period.": "Няма часове, които започват през този период.",
   "No audio was captured. Check the microphone and try again, or type the request.": "Не беше записано аудио. Проверете микрофона и опитайте отново, или въведете заявката.",
+  "Were you talking? No voice input was detected for 3 seconds. Tap to speak or type your request.": "Говорихте ли? В продължение на 3 секунди не беше открит глас. Докоснете, за да говорите, или въведете заявката.",
   "No audit events": "Няма събития за одит",
   "No audit events have been recorded yet.": "Все още няма записани събития за одит.",
   "No authorization denial events were recorded.": "Не са регистрирани събития за отказ на достъп.",

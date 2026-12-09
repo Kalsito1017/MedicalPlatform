@@ -8677,6 +8677,111 @@ await check('voice listener runs idle, listening, processing, success, error, ca
   }
 });
 
+await check('voice recording stops after 3 seconds without input and asks Were you talking', async () => {
+  const calls = [];
+  const voiceCalls = [];
+  const stoppedTracks = { count: 0 };
+  const stream = {
+    getTracks() {
+      return [{ stop() { stoppedTracks.count += 1; } }];
+    },
+  };
+  const fakeNavigator = {
+    mediaDevices: {
+      async getUserMedia() { return stream; },
+    },
+  };
+  class FakeMediaRecorder {
+    static isTypeSupported() { return true; }
+    constructor(_stream, options = {}) {
+      this.mimeType = options.mimeType || 'audio/webm';
+      this.state = 'inactive';
+      this.listeners = {};
+    }
+    addEventListener(type, handler) {
+      (this.listeners[type] = this.listeners[type] || []).push(handler);
+    }
+    emit(type, event = {}) {
+      for (const handler of this.listeners[type] || []) handler(event);
+    }
+    start() { this.state = 'recording'; }
+    stop() {
+      if (this.state !== 'recording') return;
+      this.state = 'inactive';
+      this.emit('dataavailable', {
+        data: new Blob(['silent-appointment-recording'.repeat(80)], { type: this.mimeType }),
+      });
+      setTimeout(() => this.emit('stop'), 0);
+    }
+  }
+  class SilentAudioContext {
+    constructor() { this.closed = false; }
+    resume() { return Promise.resolve(); }
+    close() { this.closed = true; return Promise.resolve(); }
+    createMediaStreamSource() { return { connect() {} }; }
+    createAnalyser() {
+      return {
+        fftSize: 1024,
+        smoothingTimeConstant: 0,
+        connect() {},
+        getByteTimeDomainData(data) { data.fill(128); },
+      };
+    }
+  }
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const originalRecorder = globalThis.MediaRecorder;
+  const originalAudioContext = globalThis.AudioContext;
+  const originalRaf = globalThis.requestAnimationFrame;
+  const originalCancelRaf = globalThis.cancelAnimationFrame;
+  const originalNow = Date.now;
+  let now = originalNow();
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: fakeNavigator,
+      configurable: true,
+      writable: true,
+    });
+    globalThis.MediaRecorder = FakeMediaRecorder;
+    globalThis.AudioContext = SilentAudioContext;
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    Date.now = () => now;
+
+    globalThis.fetch = makeFetch({ me: APPT_DOCTOR, calls, routes: appointmentRoutes(calls) });
+    const document = bootDom([...CHROME_IDS, ...APPT_IDS]);
+    await freshPage('appointments.js');
+    await settle();
+    await document.getElementById('voice-open').dispatch('click');
+    const orb = document.getElementById('voice-record');
+    await orb.dispatch('click');
+    await settle(40);
+    assertEqualLocal(document.getElementById('voice-listener').dataset.state, 'listening', 'silence test did not start listening');
+
+    now += 3500;
+    await settle(360);
+    await settle(80);
+
+    const status = document.getElementById('voice-status');
+    assertContains(textOf(status), 'Were you talking?', 'silence auto-stop message missing');
+    assertEqualLocal(document.getElementById('voice-listener').dataset.state, 'error', 'silence auto-stop must end the recording');
+    assertEqualLocal(document.getElementById('voice-transcript').value, '', 'silence auto-stop must not fill a transcript');
+    assertEqualLocal(voiceCalls.length, 0, 'silence auto-stop must not upload a silent recording');
+    assert(stoppedTracks.count > 0, 'silence auto-stop must release the microphone stream');
+    assertEqualLocal(document.getElementById('voice-timer').textContent, '', 'silence auto-stop must clear the timer');
+  } finally {
+    Date.now = originalNow;
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    if (originalRecorder === undefined) delete globalThis.MediaRecorder;
+    else globalThis.MediaRecorder = originalRecorder;
+    if (originalAudioContext === undefined) delete globalThis.AudioContext;
+    else globalThis.AudioContext = originalAudioContext;
+    if (originalRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = originalRaf;
+    if (originalCancelRaf === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = originalCancelRaf;
+  }
+});
+
 await check('voice flow waits for corrections, then opens the appointment modal', async () => {
   const calls = [];
   const voiceCalls = [];

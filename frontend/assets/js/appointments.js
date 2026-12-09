@@ -39,6 +39,8 @@ const HISTORY_SUGGESTION_LIMIT = 8;
 const HISTORY_SUGGESTION_DEBOUNCE_MS = 250;
 const MAX_EXPIRY_TIMER_MS = 60 * 60 * 1000;
 const VOICE_MAX_SECONDS = 60;
+const VOICE_SILENCE_MS = 3000;
+const VOICE_SILENCE_RMS = 0.015;
 const SUGGESTION_DEBOUNCE_MS = 400;
 const CORRECTION_REQUEST_TIMEOUT_MS = 20000;
 const CORRECTION_MAX_INLINE = 3;
@@ -126,6 +128,9 @@ const state = {
     meterData: null,
     meterFrame: null,
     level: 0,
+    lastVoiceAt: 0,
+    hasVoiceInput: false,
+    silenceAutoStop: false,
     suggestionTimer: null,
     suggestionSeq: 0,
     suggestions: [],
@@ -2766,6 +2771,7 @@ function startVoiceMeter(stream) {
     state.voice.audioContext = context;
     state.voice.analyser = analyser;
     state.voice.meterData = new Uint8Array(analyser.fftSize);
+    state.voice.lastVoiceAt = Date.now();
     const session = state.voice.session;
     const sample = () => {
       if (state.voice.session !== session) return;
@@ -2774,6 +2780,7 @@ function startVoiceMeter(stream) {
       try {
         analyser.getByteTimeDomainData(data);
       } catch {
+        state.voice.lastVoiceAt = 0;
         updateVoiceLevel(2);
         return;
       }
@@ -2783,6 +2790,10 @@ function startVoiceMeter(stream) {
         sum += value * value;
       }
       const rms = Math.sqrt(sum / data.length);
+      if (rms >= VOICE_SILENCE_RMS) {
+        state.voice.lastVoiceAt = Date.now();
+        state.voice.hasVoiceInput = true;
+      }
       const level = rms < 0.01 ? 0 : rms < 0.035 ? 1 : rms < 0.08 ? 2 : rms < 0.16 ? 3 : 4;
       updateVoiceLevel(level);
       state.voice.meterFrame = requestAnimationFrame(sample);
@@ -2816,6 +2827,15 @@ function startVoiceTimer() {
     const timer = document.getElementById('voice-timer');
     if (timer) {
       timer.textContent = `${formatVoiceTime(elapsed)} / ${formatVoiceTime(VOICE_MAX_SECONDS)}`;
+    }
+    if (
+      state.voice.state === 'listening'
+      && state.voice.lastVoiceAt > 0
+      && Date.now() - state.voice.lastVoiceAt >= VOICE_SILENCE_MS
+    ) {
+      if (!state.voice.hasVoiceInput) state.voice.silenceAutoStop = true;
+      stopRecording();
+      return;
     }
     if (elapsed >= VOICE_MAX_SECONDS) stopRecording();
   };
@@ -2881,6 +2901,9 @@ function resetVoice() {
   state.voice.startedAt = 0;
   state.voice.cancelRequested = false;
   state.voice.detectedLanguage = '';
+  state.voice.lastVoiceAt = 0;
+  state.voice.hasVoiceInput = false;
+  state.voice.silenceAutoStop = false;
   updateVoiceLevel(0);
   const timer = document.getElementById('voice-timer');
   if (timer) timer.textContent = '';
@@ -2979,6 +3002,17 @@ async function startRecording() {
         state.voice.cancelRequested = false;
         state.voice.blob = null;
         setVoiceState('idle', 'Recording cancelled. Tap to speak.');
+        return;
+      }
+      if (state.voice.silenceAutoStop) {
+        state.voice.silenceAutoStop = false;
+        state.voice.blob = null;
+        state.voice.chunks = [];
+        setVoiceState(
+          'error',
+          i18n.t('Were you talking? No voice input was detected for 3 seconds. Tap to speak or type your request.'),
+          'warn'
+        );
         return;
       }
       if (!blob || blob.size < 512) {
