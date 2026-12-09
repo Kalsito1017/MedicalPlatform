@@ -278,6 +278,7 @@ export const BG = {
   "Close": "Затвори",
   "Close conversations": "Затвори разговорите",
   "Collapse conversations": "Свий разговорите",
+  "Collapse": "Свий",
   "Expand reading view": "Разгъни режима за четене",
   "Collapse reading view": "Свий режима за четене",
   "Collected": "Събрано",

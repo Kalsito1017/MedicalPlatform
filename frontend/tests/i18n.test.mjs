@@ -97,6 +97,7 @@ const CORE_TERMS = {
   'Next year': 'Следваща година',
   'Previous year': 'Предишна година',
   'Consulting the assistant…': 'Асистентът обмисля…',
+  'Collapse': 'Свий',
   'Review every field. Nothing is created until you press “Create appointment”.': 'Прегледайте всяко поле. Нищо не се създава, докато не натиснете „Създай преглед“.',
 };
 
