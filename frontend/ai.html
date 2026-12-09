@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <script src="assets/js/theme-init.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=20261209a">
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261209b">
   <link rel="stylesheet" href="assets/css/voice-input.css">
   <link rel="modulepreload" href="assets/js/ui.js">
   <link rel="modulepreload" href="assets/js/api.js">
@@ -74,7 +74,7 @@
       <div id="global-status" class="global-status" role="status" aria-live="polite"></div>
 
       <main id="main" class="container main">
-        <div class="page-header">
+        <div class="page-header visually-hidden">
           <h1>AI Assistant</h1>
         </div>
 
@@ -85,6 +85,10 @@
             <aside class="ai-rail" id="ai-history" aria-labelledby="ai-history-heading">
               <div class="ai-rail__head">
                 <h2 id="ai-history-heading">Conversations</h2>
+                <button class="btn btn-ghost btn-sm ai-rail__collapse" type="button" id="ai-rail-collapse" aria-label="Collapse conversations" aria-controls="ai-history" title="Collapse conversations">
+                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 6-6 6 6 6"/></svg>
+                  <span class="ai-rail__collapse-label">Collapse</span>
+                </button>
                 <button class="btn btn-ghost btn-sm ai-rail__close" type="button" id="ai-history-close" aria-label="Close conversations">Close</button>
               </div>
               <button class="btn btn-primary ai-rail__new" type="button" id="ai-new-conversation">New conversation</button>
@@ -115,6 +119,10 @@
                   <p class="ai-card__context" id="ai-context-label">General lookup</p>
                 </div>
                 <button class="btn btn-secondary btn-sm ai-history-toggle" type="button" id="ai-history-toggle" aria-expanded="false" aria-controls="ai-history">Conversations</button>
+                <button class="btn btn-secondary btn-sm ai-reading-toggle" type="button" id="ai-reading-toggle" aria-pressed="false" aria-controls="ai-workspace" title="Expand view">
+                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+                  <span class="ai-reading-toggle__label">Expand view</span>
+                </button>
               </div>
               <p class="ai-card__subtitle">
                 Answers are built only from the records your account may read.
@@ -128,7 +136,7 @@
                 <div class="field">
                   <label class="visually-hidden" for="ai-question">Your question</label>
                   <div class="ai-composer__box" id="ai-composer-box">
-                    <textarea id="ai-question" rows="3" aria-describedby="ai-question-error" placeholder="Ask about patient records..."></textarea>
+                    <textarea id="ai-question" rows="2" aria-describedby="ai-question-error" placeholder="Ask about patient records..."></textarea>
                     <div class="ai-composer__actions" id="ai-composer-actions">
                       <div class="voice-input__button-host" id="ai-voice-button"></div>
                       <label class="visually-hidden" for="ai-voice-language">Spoken language</label>
@@ -159,6 +167,6 @@
     </div>
   </div>
 
-  <script type="module" src="assets/js/ai-assistant.js?v=20261209a"></script>
+  <script type="module" src="assets/js/ai-assistant.js?v=20261209b"></script>
 </body>
 </html>

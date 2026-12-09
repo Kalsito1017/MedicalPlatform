@@ -73,6 +73,9 @@ const state = {
   recentTotal: 0,
   recentLimit: 20,
   drawerOpen: false,
+  railCollapsed: false,
+  readingExpanded: false,
+  preExpandRailCollapsed: false,
   denied: false,
 };
 
@@ -905,9 +908,93 @@ function setBackgroundInert(active) {
   }
 }
 
+function updateRailToggle() {
+  const toggle = document.getElementById('ai-history-toggle');
+  if (!toggle) return;
+  const drawer = drawerBreakpointMatches();
+  const expanded = drawer ? state.drawerOpen : !state.railCollapsed;
+  let label = 'Collapse conversations';
+  if (drawer) label = state.drawerOpen ? 'Close conversations' : 'Open conversations';
+  else if (state.readingExpanded || state.railCollapsed) label = 'Open conversations';
+  toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  toggle.setAttribute('aria-label', i18n.t(label));
+  toggle.setAttribute('title', i18n.t(label));
+  const collapse = document.getElementById('ai-rail-collapse');
+  if (collapse) collapse.setAttribute('aria-expanded', state.railCollapsed ? 'false' : 'true');
+}
+
+function updateReadingToggle() {
+  const button = document.getElementById('ai-reading-toggle');
+  if (!button) return;
+  const text = i18n.t(state.readingExpanded ? 'Collapse view' : 'Expand view');
+  const label = button.querySelector('.ai-reading-toggle__label');
+  if (label) label.textContent = text;
+  const accessible = i18n.t(state.readingExpanded ? 'Collapse reading view' : 'Expand reading view');
+  button.setAttribute('aria-pressed', state.readingExpanded ? 'true' : 'false');
+  button.setAttribute('aria-label', accessible);
+  button.setAttribute('title', accessible);
+}
+
+function setRailCollapsed(collapsed, { focus = false } = {}) {
+  state.railCollapsed = Boolean(collapsed);
+  const workspace = document.getElementById('ai-workspace');
+  const drawer = drawerBreakpointMatches();
+  if (workspace) {
+    workspace.classList.toggle(
+      'is-rail-collapsed',
+      state.railCollapsed && !drawer && !state.readingExpanded,
+    );
+  }
+  const collapse = document.getElementById('ai-rail-collapse');
+  if (collapse) collapse.setAttribute('aria-expanded', state.railCollapsed ? 'false' : 'true');
+  updateRailToggle();
+  if (focus) {
+    const target = state.railCollapsed
+      ? document.getElementById('ai-history-toggle')
+      : document.getElementById('ai-rail-collapse');
+    if (target && typeof target.focus === 'function') target.focus();
+  }
+}
+
+function setReadingExpanded(expanded, { focus = false } = {}) {
+  const next = Boolean(expanded);
+  if (next !== state.readingExpanded) {
+    if (next) {
+      state.preExpandRailCollapsed = state.railCollapsed;
+      state.readingExpanded = true;
+      const workspace = document.getElementById('ai-workspace');
+      if (workspace) workspace.classList.add('is-reading-expanded');
+      setRailCollapsed(true);
+    } else {
+      state.readingExpanded = false;
+      const workspace = document.getElementById('ai-workspace');
+      if (workspace) workspace.classList.remove('is-reading-expanded');
+      setRailCollapsed(state.preExpandRailCollapsed);
+    }
+  }
+  updateReadingToggle();
+  if (focus) {
+    const button = document.getElementById('ai-reading-toggle');
+    if (button && typeof button.focus === 'function') button.focus();
+  }
+}
+
+function toggleConversations() {
+  if (state.readingExpanded) {
+    setReadingExpanded(false);
+    if (drawerBreakpointMatches()) setDrawerOpen(true);
+    else setRailCollapsed(false);
+    return;
+  }
+  if (drawerBreakpointMatches()) {
+    setDrawerOpen(true);
+    return;
+  }
+  setRailCollapsed(!state.railCollapsed);
+}
+
 function setDrawerOpen(open, { focus = true } = {}) {
   const sidebar = document.getElementById('ai-history');
-  const toggle = document.getElementById('ai-history-toggle');
   const backdrop = document.getElementById('ai-rail-backdrop');
   const close = document.getElementById('ai-history-close');
   const workspace = document.getElementById('ai-workspace');
@@ -934,7 +1021,7 @@ function setDrawerOpen(open, { focus = true } = {}) {
       setBackgroundInert(false);
     }
   }
-  if (toggle) toggle.setAttribute('aria-expanded', state.drawerOpen ? 'true' : 'false');
+  updateRailToggle();
   if (backdrop) backdrop.hidden = !state.drawerOpen;
   if (typeof document !== 'undefined' && document.body) {
     document.body.classList.toggle('ai-drawer-open', state.drawerOpen);
@@ -944,12 +1031,16 @@ function setDrawerOpen(open, { focus = true } = {}) {
 
 function syncDrawerMode() {
   if (drawerBreakpointMatches()) {
-    // Do not steal focus on resize.
+    // Reading expansion is a desktop layout; do not leave it active behind a
+    // hidden control when the viewport changes to the drawer breakpoint.
+    if (state.readingExpanded) setReadingExpanded(false);
+    const workspace = document.getElementById('ai-workspace');
+    if (workspace) workspace.classList.remove('is-rail-collapsed');
     setDrawerOpen(state.drawerOpen, { focus: false });
     return;
   }
-  // Returning to desktop: the sidebar is always visible, so close the mobile
-  // drawer state without stealing focus.
+  // Returning to desktop: close any mobile drawer state without stealing focus,
+  // then restore the inline rail's collapsed/expanded state.
   const sidebar = document.getElementById('ai-history');
   if (state.drawerOpen) {
     state.drawerOpen = false;
@@ -958,14 +1049,20 @@ function syncDrawerMode() {
     if (workspace) workspace.classList.remove('is-rail-open');
     const backdrop = document.getElementById('ai-rail-backdrop');
     if (backdrop) backdrop.hidden = true;
-    const toggle = document.getElementById('ai-history-toggle');
-    if (toggle) toggle.setAttribute('aria-expanded', 'false');
     if (document.body) document.body.classList.remove('ai-drawer-open');
   }
   if (sidebar) {
     sidebar.removeAttribute('inert');
     sidebar.removeAttribute('aria-hidden');
   }
+  const workspace = document.getElementById('ai-workspace');
+  if (workspace) {
+    workspace.classList.toggle(
+      'is-rail-collapsed',
+      state.railCollapsed && !state.readingExpanded,
+    );
+  }
+  updateRailToggle();
   setBackgroundInert(false);
 }
 
@@ -1590,8 +1687,10 @@ function initAiPage(user) {
     return;
   }
 
-  document.getElementById('ai-history-toggle')?.addEventListener('click', () => setDrawerOpen(true));
+  document.getElementById('ai-history-toggle')?.addEventListener('click', toggleConversations);
   document.getElementById('ai-history-close')?.addEventListener('click', () => closeDrawer());
+  document.getElementById('ai-rail-collapse')?.addEventListener('click', () => setRailCollapsed(true, { focus: true }));
+  document.getElementById('ai-reading-toggle')?.addEventListener('click', () => setReadingExpanded(!state.readingExpanded, { focus: true }));
   document.getElementById('ai-rail-backdrop')?.addEventListener('click', () => closeDrawer());
   document.getElementById('ai-new-conversation')?.addEventListener('click', newChat);
   document.getElementById('ai-history-clear')?.addEventListener('click', () => {
@@ -1663,6 +1762,8 @@ function initAiPage(user) {
     window.addEventListener('medicore:ai-job-finished', handleBackgroundJobFinished);
   }
   setDrawerOpen(false);
+  syncDrawerMode();
+  updateReadingToggle();
   setAiContext();
   syncQuestionCounter();
 
@@ -1675,6 +1776,8 @@ function initAiPage(user) {
     else if (!state.sending) renderThreadMessages({ preserveScroll: true });
     renderThreadLists();
     setAiContext();
+    updateRailToggle();
+    updateReadingToggle();
   });
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

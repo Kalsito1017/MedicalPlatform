@@ -931,6 +931,8 @@ const AI_PAGE_IDS = [
   'ai-history-search',
   'ai-history-status',
   'ai-history-toggle',
+  { id: 'ai-rail-collapse', tag: 'button' },
+  { id: 'ai-reading-toggle', tag: 'button', attrs: { 'aria-pressed': 'false' }, children: [{ tag: 'span', class: 'ai-reading-toggle__label', text: 'Expand view' }] },
   'ai-history-close',
   'ai-new-conversation',
 ];
@@ -4051,6 +4053,12 @@ await check('AI page creates a thread for a new chat and deletes it from the rai
 await check('AI page conversation rail opens and closes as a mobile drawer', async () => {
   globalThis.fetch = makeFetch({ me: DOCTOR });
   const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  globalThis.matchMedia = (query) => ({
+    matches: query === '(max-width: 1180px)',
+    media: String(query),
+    addEventListener() {},
+    removeEventListener() {},
+  });
   await freshPage('ai-assistant.js');
   await settle();
 
@@ -4074,6 +4082,43 @@ await check('AI page conversation rail opens and closes as a mobile drawer', asy
   await toggle.dispatch('click');
   await backdrop.dispatch('click');
   assertEqualLocal(sidebar.classList.contains('is-open'), false, 'backdrop click must close the sidebar');
+});
+
+await check('AI page desktop rail collapses and expanded reading view restores it', async () => {
+  globalThis.fetch = makeFetch({ me: DOCTOR });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const workspace = document.getElementById('ai-workspace');
+  const toggle = document.getElementById('ai-history-toggle');
+  const collapse = document.getElementById('ai-rail-collapse');
+  const reading = document.getElementById('ai-reading-toggle');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'desktop rail must start expanded');
+
+  await toggle.dispatch('click');
+  assert(workspace.classList.contains('is-rail-collapsed'), 'desktop Conversations toggle must collapse the rail');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'collapsed rail must report aria-expanded=false');
+  await toggle.dispatch('click');
+  assert(!workspace.classList.contains('is-rail-collapsed'), 'desktop Conversations toggle must reopen the rail');
+
+  await collapse.dispatch('click');
+  assert(workspace.classList.contains('is-rail-collapsed'), 'rail collapse control must collapse the rail');
+  assertEqualLocal(document.activeElement, toggle, 'collapsing the rail must focus the reopen control');
+
+  await reading.dispatch('click');
+  assert(workspace.classList.contains('is-reading-expanded'), 'Expand view must enter reading mode');
+  assertEqualLocal(reading.getAttribute('aria-pressed'), 'true', 'reading mode must expose aria-pressed');
+  assertContains(textOf(reading), 'Collapse view', 'reading toggle label must switch');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'reading mode must keep the rail closed');
+
+  await reading.dispatch('click');
+  assert(!workspace.classList.contains('is-reading-expanded'), 'Collapse view must leave reading mode');
+  assert(workspace.classList.contains('is-rail-collapsed'), 'leaving reading mode must restore the previous collapsed rail');
+  assertContains(textOf(reading), 'Expand view', 'reading toggle label must restore');
+
+  await toggle.dispatch('click');
+  assert(!workspace.classList.contains('is-rail-collapsed'), 'Conversations must reopen the rail after reading mode');
 });
 
 await check('AI Patient voice fills the question box and waits for explicit Send', async () => {
