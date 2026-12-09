@@ -168,6 +168,17 @@ citation checks and audit metadata. Legacy exchanges remain available and were
 backfilled into historical threads. Threads are private workflow data (not audit
 data) and are never stored in the browser.
 
+AI questions run as durable background jobs, so sending a question no longer
+blocks navigation. The composer re-enables immediately; the shared notification
+manager (loaded on every authenticated page) polls only while a job is active,
+shows a dismissible completion/failure toast, and links back to the correct
+thread or patient conversation. Job status is persisted in PostgreSQL; the
+answer is written to the existing thread/history before the job is marked
+complete. Execution is in-process, so an application restart marks unfinished
+jobs failed with an explicit `interrupted` error rather than silently resuming
+them. Notification text never contains the question, answer, patient name, MRN,
+or clinical content.
+
 Sessions are server-side. Logging out, session expiry, account deactivation and a
 backend restart all end the session; the browser is sent back to sign-in with a
 short explanation. `SESSION_INVALIDATE_ON_STARTUP` defaults to `true`.

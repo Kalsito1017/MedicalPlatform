@@ -2143,6 +2143,271 @@ await check('AI page sends a general question and renders bubbles, chips, and li
   assert(hrefs.includes('patient.html?id=p1'), 'patient citation link missing');
 });
 
+await check('AI Assistant submits a background job and keeps the composer usable', async () => {
+  const calls = [];
+  const jobs = [];
+  const messages = {};
+  const routes = [
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs',
+      response: ({ body }) => {
+        const job = {
+          id: 'job-bg-1',
+          kind: 'assistant',
+          status: 'queued',
+          patient_id: null,
+          thread_id: body.thread_id,
+          question: body.question,
+          source: body.source,
+          created_at: new Date().toISOString(),
+          started_at: null,
+          completed_at: null,
+          acknowledged: false,
+          answer_available: false,
+          error: null,
+        };
+        jobs.push(job);
+        return { status: 202, ok: true, body: job };
+      },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: jobs.slice(), total: jobs.length, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads: { items: [], total: 0 },
+    threadMessages: messages,
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'Review the latest potassium result.';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  assert(
+    calls.some((call) => call.url.endsWith('/ai/jobs') && (call.init.method || 'GET') === 'POST'),
+    'background job endpoint not called',
+  );
+  assert(!calls.some((call) => call.url.includes('/ai/ask')), 'job flow must not call the sync endpoint');
+  assertContains(
+    textOf(document.getElementById('ai-response-region')),
+    'working in the background',
+    'background status missing',
+  );
+  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send must return after 202');
+  assertEqualLocal(document.getElementById('ai-question').disabled, false, 'composer input must remain usable');
+
+  const job = jobs[0];
+  job.status = 'completed';
+  job.answer = 'The latest potassium is 4.1 mmol/L.';
+  job.completed_at = new Date().toISOString();
+  job.answer_available = true;
+  messages[job.thread_id] = {
+    items: [
+      {
+        id: 'm-user',
+        role: 'user',
+        content: job.question,
+        source: 'typed',
+        used_tools: [],
+        citations: [],
+        model: null,
+        created_at: job.created_at,
+      },
+      {
+        id: 'm-assistant',
+        role: 'assistant',
+        content: job.answer,
+        source: 'typed',
+        used_tools: [],
+        citations: [],
+        model: 'stub-model',
+        created_at: job.completed_at,
+      },
+    ],
+    total: 2,
+    limit: 100,
+    offset: 0,
+  };
+  dispatchWindowEvent('medicore:ai-job-finished', { detail: { job } });
+  await settle();
+  assertContains(
+    textOf(document.getElementById('ai-response-region')),
+    'The latest potassium is 4.1 mmol/L.',
+    'completed background answer did not render',
+  );
+});
+
+await check('AI notification manager shows one actionable completion toast', async () => {
+  const completed = {
+    id: 'job-toast-1',
+    kind: 'assistant',
+    status: 'completed',
+    patient_id: null,
+    thread_id: 'thread-toast',
+    question: 'Background question',
+    source: 'typed',
+    created_at: new Date().toISOString(),
+    started_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    acknowledged: false,
+    answer_available: true,
+    error: null,
+  };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: [completed], total: 1, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: DOCTOR,
+    patients: { items: [], total: 0, limit: 8, offset: 0 },
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, 'page-body', 'welcome-heading']);
+  await freshPage('dashboard.js');
+  await settle(80);
+
+  const host = document.getElementById('toast-region');
+  assertContains(textOf(host), 'AI Assistant has finished!', 'completion toast missing');
+  assertContains(textOf(host), 'Open Conversation', 'toast action missing');
+  dispatchWindowEvent('medicore:ai-job-created');
+  await settle(80);
+  assertEqualLocal(
+    (textOf(host).match(/AI Assistant has finished!/g) || []).length,
+    1,
+    'the same completed job must not produce a second toast',
+  );
+  const action = buttonByText(host, 'Open Conversation');
+  assert(action, 'completion toast action missing');
+  await action.dispatch('click');
+  await settle();
+  assertEqualLocal(
+    globalThis.location.redirectedTo,
+    'ai.html?thread=thread-toast&job=job-toast-1',
+    'toast must open the completed conversation',
+  );
+});
+
+await check('AI Patient submits a background job and renders the completed answer', async () => {
+  const calls = [];
+  const jobs = [];
+  const routes = [
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs',
+      response: ({ body }) => {
+        const job = {
+          id: 'job-patient-1',
+          kind: 'patient',
+          status: 'queued',
+          patient_id: body.patient_id,
+          thread_id: null,
+          question: body.question,
+          source: body.source,
+          created_at: new Date().toISOString(),
+          started_at: null,
+          completed_at: null,
+          acknowledged: false,
+          answer_available: false,
+          error: null,
+        };
+        jobs.push(job);
+        return { status: 202, ok: true, body: job };
+      },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: jobs.slice(), total: jobs.length, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs/job-patient-1',
+      response: () => ({
+        ...jobs[0],
+        status: 'completed',
+        completed_at: new Date().toISOString(),
+        answer_available: true,
+        answer: 'The latest haemoglobin is 13.5 g/dL.',
+        used_tools: [],
+        citations: [],
+        model: 'stub-model',
+      }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    conversations: EMPTY_CONVERSATIONS,
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+
+  await document.getElementById('tab-ai-patient').dispatch('click');
+  await settle();
+  const input = document.getElementById('ai-question');
+  input.value = 'What is the latest haemoglobin?';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+
+  assert(
+    calls.some((call) => call.url.endsWith('/ai/jobs') && (call.init.method || 'GET') === 'POST'),
+    'AI Patient background job endpoint not called',
+  );
+  assert(!calls.some((call) => call.url.includes('/ai/ask')), 'AI Patient job flow must not call sync ask');
+  assertContains(
+    textOf(document.getElementById('ai-response-region')),
+    'AI Patient is working in the background',
+    'AI Patient background status missing',
+  );
+
+  jobs[0].status = 'completed';
+  jobs[0].answer = 'The latest haemoglobin is 13.5 g/dL.';
+  dispatchWindowEvent('medicore:ai-job-finished', { detail: { job: jobs[0] } });
+  await settle();
+  assertContains(
+    textOf(document.getElementById('ai-response-region')),
+    'The latest haemoglobin is 13.5 g/dL.',
+    'AI Patient completed answer missing',
+  );
+});
+
 await check('AI page fills suggestion chips in the active language', async () => {
   i18n.setLanguage('bg');
   try {

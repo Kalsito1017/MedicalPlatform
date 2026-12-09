@@ -71,6 +71,9 @@ services:
       # The API reports this label; it must match the speech image build arg.
       WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo-q8_0}
       WHISPER_MODEL_NAME: ${WHISPER_MODEL_NAME:-${WHISPER_MODEL:-large-v3-turbo-q8_0}}
+      # Bounded in-process background AI jobs (status rows are durable;
+      # execution is not resumed after a restart).
+      AI_JOB_MAX_CONCURRENT: ${AI_JOB_MAX_CONCURRENT:-2}
     ports:
       - "${APP_PORT:-8000}:8000"
     # Real readiness gating (not just start order): the app container only

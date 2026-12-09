@@ -29,6 +29,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.db.mixins import TimestampMixin
 
 SCHEMA = "admin"
 
@@ -132,3 +133,64 @@ class AiMessage(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+class AiJob(TimestampMixin, Base):
+    """One background AI request owned by one staff user.
+
+    Jobs are a durable status envelope around the existing thread/legacy
+    history. The LLM answer is written to `ai_message`/`ai_conversation` before
+    the job becomes `completed`; the job row itself keeps a private copy for
+    the owner's status/notification view. Execution is in-process only: an
+    application restart marks any queued/running rows failed explicitly.
+    """
+
+    __tablename__ = "ai_job"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed')",
+            name="ck_ai_job_status",
+        ),
+        CheckConstraint(
+            "source IN ('typed', 'voice')",
+            name="ck_ai_job_source",
+        ),
+        Index("ix_ai_job_user_created", "user_id", "created_at", "id"),
+        Index("ix_ai_job_user_status_ack", "user_id", "status", "acknowledged_at"),
+        Index("ix_ai_job_thread", "thread_id"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.staff_user.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    thread_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.ai_thread.id", ondelete="CASCADE"),
+        nullable=True,
+        default=None,
+    )
+    patient_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True, default=None)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.ai_conversation.id", ondelete="SET NULL"),
+        nullable=True,
+        default=None,
+    )
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="typed", server_default=text("'typed'"))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued", server_default=text("'queued'"))
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    used_tools: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    citations: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

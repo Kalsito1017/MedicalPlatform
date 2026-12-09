@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     llm_correction_model: str = "gpt-6-luna"
     llm_max_tool_calls: int = 4
     llm_request_timeout_seconds: int = 45
+    # In-process background AI jobs: bounded concurrency; jobs are durable
+    # status rows but execution does not survive a process restart.
+    ai_job_max_concurrent: int = 2
 
     # --- Scheduling / clinic timezone ---
     clinic_timezone: str = "Europe/Sofia"
@@ -250,6 +253,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "VOICE_FAST_MAX_DURATION_SECONDS must be greater than 0 and at most 60."
             )
+        return value
+
+    @field_validator("ai_job_max_concurrent")
+    @classmethod
+    def _validate_ai_job_concurrency(cls, value: int) -> int:
+        if not 1 <= value <= 4:
+            raise ValueError("AI_JOB_MAX_CONCURRENT must be between 1 and 4.")
         return value
 
     @field_validator("voice_max_concurrent_inferences")

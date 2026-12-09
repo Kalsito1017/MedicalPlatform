@@ -276,3 +276,15 @@ def test_voice_concurrency_and_job_ttl_bounds(monkeypatch) -> None:
     with pytest.raises(ConfigurationError) as excinfo:
         load_settings(env_file=None)
     assert "VOICE_JOB_TTL_SECONDS" in str(excinfo.value)
+
+
+def test_ai_job_concurrency_defaults_and_caps(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", SECRET_SENTINEL)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:x@localhost:5432/db")
+    settings = load_settings(env_file=None)
+    assert settings.ai_job_max_concurrent == 2
+
+    monkeypatch.setenv("AI_JOB_MAX_CONCURRENT", "5")
+    with pytest.raises(ConfigurationError) as excinfo:
+        load_settings(env_file=None)
+    assert "AI_JOB_MAX_CONCURRENT" in str(excinfo.value)

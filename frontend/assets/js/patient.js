@@ -16,6 +16,7 @@
 import * as api from './api.js';
 import * as aiCitations from './ai-citations.js?v=20261203g';
 import * as aiHistory from './ai-history.js?v=20261203g';
+import * as aiJobs from './ai-jobs.js';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
@@ -35,6 +36,7 @@ const state = {
   patient: null,
   summary: null,
   aiTurns: [],
+  aiPendingJobs: [],
   labsById: new Map(),
   prescriptionsById: new Map(),
   encountersById: new Map(),
@@ -1310,6 +1312,7 @@ ui.onReady(async () => {
   if (hashTarget && hashTarget.classList && hashTarget.classList.contains('tab')) {
     hashTarget.click();
   }
+  void openPatientJobDeepLink();
 });
 
 /* --------------------------------------------------------- record tabs */
@@ -1364,6 +1367,13 @@ function scrollForTabChange(tab, previous) {
 function ensureTabData(tab, previous) {
   const id = tab && tab.id;
   scrollForTabChange(tab, previous);
+  if (id === 'tab-ai-patient') {
+    if (typeof window !== 'undefined') {
+      window.__MEDICORE_AI_VIEW = { patientId: state.patientId, tab: 'ai-patient' };
+    }
+  } else if (typeof window !== 'undefined' && window.__MEDICORE_AI_VIEW?.tab === 'ai-patient') {
+    window.__MEDICORE_AI_VIEW = null;
+  }
   if (id === 'tab-labs') {
     if (!tabDataState.labs) {
       tabDataState.labs = true;
@@ -1386,7 +1396,12 @@ function ensureTabData(tab, previous) {
     }
     return;
   }
-  if (id === 'tab-ai-patient') ensureAiHistory();
+  if (id === 'tab-ai-patient') {
+    ensureAiHistory();
+    void loadPendingAiJobs().then(() => {
+      if (window.__MEDICORE_AI_VIEW?.tab === 'ai-patient') renderAiTranscript();
+    });
+  }
 }
 
 function initTabs({ onActivate } = {}) {
@@ -1805,6 +1820,133 @@ function initCitationNavigation() {
   });
 }
 
+function jobPayload(job) {
+  return {
+    answer: job && typeof job.answer === 'string' ? job.answer : '',
+    used_tools: Array.isArray(job && job.used_tools) ? job.used_tools : [],
+    citations: Array.isArray(job && job.citations) ? job.citations : [],
+    model: job && typeof job.model === 'string' ? job.model : '',
+  };
+}
+
+function ensurePatientPendingJob(job) {
+  if (!job || !job.id) return null;
+  const existing = state.aiPendingJobs.find((entry) => String(entry.job.id) === String(job.id));
+  if (existing) return existing;
+  const entry = {
+    job,
+    question: job.question || '',
+    fromVoice: job.source === 'voice',
+    meta: null,
+    userAt: job.created_at || new Date().toISOString(),
+  };
+  state.aiPendingJobs.push(entry);
+  return entry;
+}
+
+function appendCompletedJobTurn(job) {
+  if (!job || !job.answer) return false;
+  if (state.aiTurns.some((turn) => turn.jobId && String(turn.jobId) === String(job.id))) {
+    return false;
+  }
+  const payload = jobPayload(job);
+  const assistantAt = job.completed_at || new Date().toISOString();
+  state.aiTurns.push({
+    question: job.question || '',
+    fromVoice: job.source === 'voice',
+    meta: null,
+    payload,
+    userAt: job.created_at || assistantAt,
+    assistantAt,
+    jobId: job.id,
+  });
+  recordHistoryEntry(job.question || '', payload);
+  return true;
+}
+
+async function loadPendingAiJobs() {
+  try {
+    const page = await aiJobs.listJobs({ limit: 50 });
+    const items = Array.isArray(page && page.items) ? page.items : [];
+    state.aiPendingJobs = items
+      .filter((job) => job
+        && (job.status === 'queued' || job.status === 'running')
+        && job.patient_id
+        && String(job.patient_id) === String(state.patientId))
+      .map((job) => ensurePatientPendingJob(job));
+  } catch {
+    // A recovery read is best-effort; the normal transcript remains usable.
+  }
+}
+
+async function handlePatientJobFinished(event) {
+  const job = event && event.detail ? event.detail.job : null;
+  if (!job || !job.patient_id || String(job.patient_id) !== String(state.patientId)) return;
+  const index = state.aiPendingJobs.findIndex((entry) => String(entry.job.id) === String(job.id));
+  if (index < 0) return;
+  state.aiPendingJobs.splice(index, 1);
+  if (job.status === 'failed') {
+    renderAiTranscript();
+    const region = document.getElementById('ai-response-region');
+    if (region) {
+      region.append(ui.el('div', { class: 'state-panel state-panel--empty', role: 'alert' },
+        ui.el('h3', { class: 'state-panel__title', text: 'AI Patient request failed' }),
+        ui.el('p', {
+          class: 'state-panel__text',
+          text: (job.error && job.error.message) || 'The request did not complete. Please try again.',
+        }),
+      ));
+      scrollChatToBottom();
+    }
+    return;
+  }
+  try {
+    const detail = await aiJobs.fetchJob(job.id);
+    if (appendCompletedJobTurn(detail)) {
+      renderAiTranscript();
+      scrollChatToBottom();
+    }
+  } catch {
+    renderAiTranscript();
+  }
+}
+
+async function openPatientJobDeepLink() {
+  if (typeof window === 'undefined') return;
+  const jobId = new URLSearchParams(window.location.search).get('job');
+  if (!jobId) return;
+  openAiPatientTab();
+  try {
+    const job = await aiJobs.fetchJob(jobId);
+    if (!job || !job.patient_id || String(job.patient_id) !== String(state.patientId)) return;
+    if (job.status === 'queued' || job.status === 'running') {
+      ensurePatientPendingJob(job);
+      renderAiTranscript();
+      return;
+    }
+    if (job.status === 'completed') {
+      appendCompletedJobTurn(job);
+      renderAiTranscript();
+      scrollChatToBottom();
+      return;
+    }
+    if (job.status === 'failed') {
+      const region = document.getElementById('ai-response-region');
+      if (region) {
+        region.append(ui.el('div', { class: 'state-panel state-panel--empty', role: 'alert' },
+          ui.el('h3', { class: 'state-panel__title', text: 'AI Patient request failed' }),
+          ui.el('p', {
+            class: 'state-panel__text',
+            text: (job.error && job.error.message) || 'The request did not complete. Please try again.',
+          }),
+        ));
+      }
+    }
+  } catch {
+    // Foreign/deleted jobs are concealed by the API.
+  }
+}
+
 function initAiPanel(user) {
   const form = document.getElementById('ai-question-form');
   const input = document.getElementById('ai-question');
@@ -1835,6 +1977,9 @@ function initAiPanel(user) {
 
   initPatientVoice(user);
   initAiChatScroll();
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('medicore:ai-job-finished', handlePatientJobFinished);
+  }
   input.addEventListener('input', () => {
     // Editing a voice transcript turns the pending message into typed text.
     if (patientVoice.pending) patientVoice.edited = true;
@@ -2172,7 +2317,8 @@ function renderAiTranscript() {
   const previous = scroller ? scroller.scrollTop : 0;
   const followBottom = !scroller || isNearBottom(scroller);
   ui.clear(region);
-  if (!Array.isArray(state.aiTurns) || state.aiTurns.length === 0) {
+  const pending = Array.isArray(state.aiPendingJobs) ? state.aiPendingJobs : [];
+  if ((!Array.isArray(state.aiTurns) || state.aiTurns.length === 0) && pending.length === 0) {
     region.append(ui.el('p', { class: 'ai-chat-empty text-muted', text: 'No question asked yet.' }));
     return;
   }
@@ -2184,10 +2330,35 @@ function renderAiTranscript() {
     });
     appendAssistantTurn(region, turn.payload, { at: turn.assistantAt });
   }
+  for (const entry of pending) {
+    appendUserTurn(region, entry.question, {
+      fromVoice: entry.fromVoice,
+      meta: entry.meta,
+      at: entry.userAt,
+    });
+    region.append(backgroundPatientPendingNode(entry.job));
+  }
   if (scroller) {
     if (followBottom) scrollChatToBottom({ force: true });
     else scroller.scrollTop = previous;
   }
+}
+
+function backgroundPatientPendingNode(job) {
+  return ui.el('div', {
+    class: 'state-panel ai-pending ai-background-pending',
+    role: 'status',
+    'data-job-id': job && job.id ? String(job.id) : '',
+  },
+    ui.el('div', { class: 'state-panel__media' },
+      ui.heartLoader({ size: 'lg', label: '' }),
+    ),
+    ui.el('p', { class: 'state-panel__title', text: 'AI Patient is working in the background.' }),
+    ui.el('p', {
+      class: 'state-panel__text',
+      text: "You can continue using MediCore. We'll notify you when the response is ready.",
+    }),
+  );
 }
 
 function pendingTurnNode() {
@@ -2226,7 +2397,7 @@ function appendInlineError(region, error, retry) {
     onRetry: retry,
     headingTag: 'h3',
   });
-  while (host.firstChild) region.append(host.firstChild);
+  region.append(host);
   setAiStatus('The assistant request did not succeed. See the message on this page.');
 }
 
@@ -2336,6 +2507,39 @@ async function askAssistant({
 
   try {
     await ensureAiHistory();
+    let job = null;
+    try {
+      job = await aiJobs.createJob({
+        question,
+        patientId: state.patientId,
+        source: fromVoice ? 'voice' : 'typed',
+      });
+    } catch (jobError) {
+      // Compatibility with a backend that predates /ai/jobs. The current
+      // deployment always has the endpoint; the sync path remains for older
+      // API consumers and local fixtures.
+      const jobStatus = jobError instanceof api.ApiError ? jobError.status : 0;
+      const endpointMissing = jobStatus === 404 || jobStatus === 0;
+      if (!endpointMissing) throw jobError;
+    }
+    if (job) {
+      removeNode(pending);
+      state.aiPendingJobs.push({
+        job,
+        question,
+        fromVoice,
+        meta,
+        userAt,
+      });
+      if (region) {
+        region.append(backgroundPatientPendingNode(job));
+        region.setAttribute('aria-busy', 'false');
+      }
+      setAiStatus('AI Patient is working in the background.');
+      aiJobs.notifyAiJobCreated();
+      scrollChatToBottom();
+      return;
+    }
     const payload = await api.post(
       '/ai/ask',
       {

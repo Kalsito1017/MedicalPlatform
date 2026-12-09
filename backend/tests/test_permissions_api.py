@@ -308,6 +308,27 @@ MATRIX: tuple[EndpointCase, ...] = (
         body_kind="ai_ask",
         needs_patient=True,
     ),
+    EndpointCase(
+        "POST",
+        "/api/v1/ai/jobs",
+        "patient:read",
+        202,
+        body_kind="ai_ask",
+        needs_patient=True,
+    ),
+    EndpointCase("GET", "/api/v1/ai/jobs", "patient:read", 200),
+    EndpointCase(
+        "GET",
+        "/api/v1/ai/jobs/{job_id}",
+        "patient:read",
+        404,
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/ai/jobs/{job_id}/ack",
+        "patient:read",
+        404,
+    ),
     # Conversation history (wave V): per-user private, always scoped to the
     # caller server-side. The delete-by-id probe below targets an id the caller
     # does not own, so its authorized status is the concealment 404 - own-row

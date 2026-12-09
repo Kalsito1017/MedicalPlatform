@@ -160,6 +160,7 @@ real values.**
 | `LLM_MAX_TOOL_CALLS` | patient-scoped tool-call bound per question | Render | `4` |
 | `LLM_MAX_TOOL_CALLS_GENERAL` | general-lookup tool-call bound per question (clamped 1–20) | Render | `10` |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | LLM request timeout | Render | `45` |
+| `AI_JOB_MAX_CONCURRENT` | bounded in-process background AI jobs (1–4); status is durable, execution is not | Render (optional) | `2` |
 | `CLINIC_TIMEZONE` | IANA clinic timezone for working hours/display | Render | `Europe/Sofia` |
 | `WHISPER_BASE_URL` | private large-model speech origin; empty disables voice | Render (optional) | `http://speech:8080` locally; private URL in a hosted setup |
 | `WHISPER_FAST_BASE_URL` | optional private base-q5_1 origin for short explicit-English clips; empty disables the fast path | Render (optional) | `http://speech-fast:8080` locally |

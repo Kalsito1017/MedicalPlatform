@@ -689,11 +689,14 @@ def stub_ai_provider(monkeypatch) -> ScriptedLLMProvider:
     `ScriptedLLMProvider` with tool-call steps, or `NullProvider`).
     """
     from app.api.v1 import ai as ai_api
+    from app.api.v1 import ai_jobs as ai_jobs_api
     from app.llm.provider import NullProvider
-    from app.services import appointment_ai
+    from app.services import appointment_ai, ai_jobs as ai_jobs_service
 
     provider = ScriptedLLMProvider()
     monkeypatch.setattr(ai_api, "build_provider", lambda settings: provider)
+    monkeypatch.setattr(ai_jobs_api, "build_provider", lambda settings: provider)
+    monkeypatch.setattr(ai_jobs_service, "build_provider", lambda settings: provider)
     # Appointment interpretation has its own provider factory and reads the
     # ambient settings; keep it deterministic/offline like the AI endpoint.
     monkeypatch.setattr(appointment_ai, "build_provider", lambda settings: NullProvider())

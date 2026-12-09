@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import ai, analytics, appointments, audit, auth, icd10, messages, patients, staff, system_logs, voice
+from app.api.v1 import ai, ai_jobs, analytics, appointments, audit, auth, icd10, messages, patients, staff, system_logs, voice
 
 api_v1 = APIRouter(prefix="/api/v1")
 
@@ -28,6 +28,7 @@ api_v1.include_router(voice.router)
 api_v1.include_router(staff.router)
 api_v1.include_router(audit.router)
 api_v1.include_router(ai.router)
+api_v1.include_router(ai_jobs.router)
 api_v1.include_router(messages.router)
 api_v1.include_router(system_logs.router)
 api_v1.include_router(analytics.router)

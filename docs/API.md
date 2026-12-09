@@ -705,6 +705,10 @@ UTC timestamp as an input it can choose.
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | POST | `/api/v1/ai/ask` | `patient:read` | Body `{ "patient_id"?, "question", "thread_id"?, "source"? }` (patient-scoped with `patient_id`, otherwise general lookup). Optional `thread_id` continues one owned thread; optional `source` is `typed` (default) or `voice` and is stored on the user turn. Response shape is unchanged: `{ "answer", "used_tools", "citations", "model", "ai_generated": true }`; when a thread is used the response also carries `X-AI-Thread-Id`. Rate limited (10/min per user, shared across both modes) and bounded (`question` 1–2000 chars, never blank). 401 anonymous; 403 without `patient:read`; 400 on malformed/oversized questions or a thread/patient-context mismatch; 404 for a foreign/unknown thread; 429 `rate_limited` with `Retry-After`; 503 `dependency_unavailable` when the LLM is disabled/unreachable. Every successful ask is **persisted to the caller's legacy exchange history**; when `thread_id` is supplied it is also appended to that thread's messages in the same request lifecycle. Supports `Idempotency-Key` (see "Idempotent mutations"): a replay returns the recorded answer with `Idempotency-Replayed: true` and does **not** call the LLM again. |
+| POST | `/api/v1/ai/jobs` | `patient:read` | Background variant used by the AI Assistant and AI Patient. Same body, auth, patient/thread validation, per-user rate limit, CSRF and `Idempotency-Key` semantics as `/ai/ask`, but returns **`202`** immediately with the durable job envelope `{id, kind: assistant\|patient, status: queued\|running, patient_id, thread_id, question, source, created_at, ...}` instead of waiting for the model. A general job without `thread_id` creates its own thread; a patient job keeps the legacy exchange history. The final answer is written to the existing thread messages/legacy history **before** status becomes `completed`. If the LLM is disabled/unreachable at submission the route returns `503` and creates no job. |
+| GET | `/api/v1/ai/jobs` | `patient:read` | The caller's active jobs plus completed/failed jobs not yet acknowledged, newest first, in the standard `{items,total,limit,offset}` envelope. Every row is owner-scoped; another user's job is never returned. Query `limit`/`offset` only. Acknowledged terminal jobs disappear from this notification feed. |
+| GET | `/api/v1/ai/jobs/{job_id}` | `patient:read` | One owned job with `{..., status, error: {code,message}\|null}`. Completed rows additionally return the owner-only `answer`, `used_tools`, `citations`, `model`. Patient-scoped jobs re-check current patient access; a foreign/unknown/inaccessible job is `404 not_found`. |
+| POST | `/api/v1/ai/jobs/{job_id}/ack` | `patient:read` | Acknowledge an owned terminal job after showing its toast. `204`, idempotent; foreign/unknown is `404`. CSRF-protected. |
 | GET | `/api/v1/ai/conversations` | `patient:read` | **Conversation history (new, wave V).** The caller's **own** persisted exchanges, newest first, in the standard pagination envelope `{ "items", "total", "limit", "offset" }` (`limit` 1–100 default 20, `offset` ≥ 0). Query: `patient_id` (optional UUID filter — patient-scoped exchanges only), `limit`, `offset`; unknown query parameters are `400 validation_error`. Each item: `{ "id", "patient_id", "question", "answer", "used_tools", "citations", "model", "created_at" }` where `patient_id` is `null` for general-lookup questions, `citations` are the `{type, id}` references as in the ask response, and `created_at` is ISO-8601 UTC `Z`. 401 anonymous; 403 without `patient:read`. Rows of other users are **never** returned (server-side `user_id` scoping; a foreign read is simply empty). |
 | DELETE | `/api/v1/ai/conversations` | `patient:read` | Clear the caller's **entire own** history. `204` empty body. Audited as `ai.history.clear` (metadata only). CSRF-protected. |
 | DELETE | `/api/v1/ai/conversations/{conversation_id}` | `patient:read` | Delete one **own** exchange. `204`; a foreign or unknown id is `404 not_found` (concealment) and changes nothing. Audited as `ai.history.delete` (metadata only). CSRF-protected. |
@@ -744,6 +748,13 @@ trimmed from the oldest end. Starting a new chat is an explicit `POST
 creates no thread. The AI Assistant page uses `scope=general`, while the
 patient AI tab keeps the legacy exchange history and does not mix patient
 contexts.
+
+Background jobs are durable **status** rows in `admin.ai_job`, but execution is
+in-process (no Celery/Redis). If the application process restarts, startup
+recovery marks every queued/running row `failed` with `error_code:
+interrupted`; the job is never silently resumed. The browser recovers active
+and unacknowledged completed jobs through `GET /ai/jobs` and acknowledges a
+toast through `POST /ai/jobs/{id}/ack`.
 
 **Two modes, one endpoint** (the response shape is identical in both):
 

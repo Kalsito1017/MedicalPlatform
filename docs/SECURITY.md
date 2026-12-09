@@ -199,6 +199,14 @@ cascades its messages; clearing all threads also clears the caller's legacy
 exchange history so the two stores cannot diverge. Neither store is in browser
 storage, and neither appears in audit or operational metadata.
 
+Background AI jobs (`admin.ai_job`) are likewise owner-scoped: list/read/ack
+queries filter on the verified session user, patient jobs re-check current
+patient access, and a foreign job returns `404`. Notification text contains
+only the AI surface, status and an opaque job id — never the question, answer,
+patient name, MRN or clinical content. The answer itself is loaded by the
+owner's authorized conversation page. Job status/errors are bounded metadata;
+job prompts/answers are not written to audit or operational logs.
+
 ### HTTP security headers
 
 Set on **every** response — API, static pages, and error envelopes — by

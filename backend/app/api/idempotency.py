@@ -64,6 +64,7 @@ KEY_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{1,200}$")
 # Endpoint scope identifiers (stable strings; never derived from request data).
 ENDPOINT_STAFF_CREATE = "POST /api/v1/staff"
 ENDPOINT_AI_ASK = "POST /api/v1/ai/ask"
+ENDPOINT_AI_JOB_CREATE = "POST /api/v1/ai/jobs"
 
 PAYLOAD_CONFLICT_MESSAGE = (
     "This Idempotency-Key was already used with a different request payload."

@@ -123,3 +123,51 @@ class ThreadMessageOut(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     model: str | None = None
     created_at: Timestamp
+
+
+class AiJobCreate(BaseModel):
+    """Submit one background AI request (same validation as /ai/ask)."""
+
+    patient_id: UUID | None = None
+    question: str = Field(min_length=1, max_length=QUESTION_MAX_CHARS)
+    thread_id: UUID | None = None
+    source: Literal["typed", "voice"] = "typed"
+
+    @field_validator("question")
+    @classmethod
+    def _job_question_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("question must not be blank")
+        return value
+
+
+class AiJobErrorOut(BaseModel):
+    code: str
+    message: str
+
+
+class AiJobOut(BaseModel):
+    """Owner-scoped status envelope used by the notification manager."""
+
+    id: UUID
+    kind: Literal["assistant", "patient"]
+    status: Literal["queued", "running", "completed", "failed"]
+    patient_id: UUID | None = None
+    thread_id: UUID | None = None
+    question: str
+    source: Literal["typed", "voice"]
+    created_at: Timestamp
+    started_at: Timestamp | None = None
+    completed_at: Timestamp | None = None
+    acknowledged: bool = False
+    answer_available: bool = False
+    error: AiJobErrorOut | None = None
+
+
+class AiJobDetailOut(AiJobOut):
+    """Full owner-scoped result; notification text never includes these fields."""
+
+    answer: str | None = None
+    used_tools: list[str] = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list)
+    model: str | None = None
