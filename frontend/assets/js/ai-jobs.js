@@ -23,6 +23,7 @@ let state = {
   user: null,
   timer: null,
   inFlight: false,
+  needsRefresh: false,
   stopped: true,
   notified: new Set(),
   listenerBound: false,
@@ -181,12 +182,18 @@ async function refresh() {
     schedule(RETRY_MS);
   } finally {
     state.inFlight = false;
+    if (state.needsRefresh && !state.stopped) {
+      state.needsRefresh = false;
+      schedule(0);
+    }
   }
 }
 
 function onJobCreated() {
   if (state.stopped) return;
-  schedule(0);
+  state.needsRefresh = true;
+  if (state.inFlight) schedule(0);
+  else void refresh();
 }
 
 export function startAiJobNotifications(user) {
@@ -197,6 +204,7 @@ export function startAiJobNotifications(user) {
   stopAiJobNotifications();
   state.user = user;
   state.stopped = false;
+  state.needsRefresh = false;
   state.notified.clear();
   if (!state.listenerBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('medicore:ai-job-created', onJobCreated);
@@ -209,6 +217,7 @@ export function stopAiJobNotifications() {
   state.stopped = true;
   state.user = null;
   state.inFlight = false;
+  state.needsRefresh = false;
   if (state.timer) {
     clearTimeout(state.timer);
     state.timer = null;
