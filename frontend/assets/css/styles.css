@@ -12517,6 +12517,11 @@ body.ai-patient-tab-active .tabs {
   justify-content: space-between;
   gap: var(--space-4);
 }
+.my-day-header,
+#my-day-status,
+#page-body {
+  padding-inline: var(--space-5);
+}
 .my-day-header__copy { min-width: 0; }
 .my-day-eyebrow {
   margin: 0 0 var(--space-2);
