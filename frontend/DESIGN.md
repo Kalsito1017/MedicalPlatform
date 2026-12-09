@@ -268,8 +268,8 @@ headings 700 weight, tight leading.
     question and timestamps are relative. Empty, loading, error+retry and
     no-search-results states are explicit.
   - right pane: a 74px gradient AI header with the AI mark, **AI Assistant**,
-    **General lookup**, **Conversations** and **Expand view**; a 40px
-    informational strip; suggested questions while the conversation is empty;
+    **General lookup**, **Conversations** and **Expand view**; suggested
+    questions while the conversation is empty;
     the transcript (`#ai-response-region`); and the composer. The 19px answer
     type is document-first: H3 22px, H4 19px, 16px tables, 14px source
     references and 13px metadata. User messages are right-aligned bubbles;
@@ -287,7 +287,7 @@ headings 700 weight, tight leading.
     sentence; the suggestion chips and composer are the empty state.
   - viewport layout: the page body/app shell is exactly `100dvh` with no page
     scroll. The main column is a flex column; the AI card is a flex column with
-    fixed 74px header / 40px strip, a `flex: 1; min-height: 0` transcript that
+    fixed 74px header, a `flex: 1; min-height: 0` transcript that
     is the **only** vertical scroller in the chat, and a composer that is a
     separate `flex: 0 0 auto` sibling after it. The outer card has no padding;
     its sections own their spacing. The transcript/reading column maxes at
@@ -302,7 +302,7 @@ headings 700 weight, tight leading.
     away and restored when returning; the transcript scrolls to bottom for new
     answers.
   - expanded reading view: the small **Expand view** control collapses the rail,
-    hides the informational strip and suggestions, widens the transcript to
+    hides the suggestions, widens the transcript to
     1080px and the composer to match, and leaves the global nav/topbar/composer
     intact. **Collapse view** restores the previous rail state. The control uses
     `aria-pressed` and a translated visible/accessibility label; it is hidden at

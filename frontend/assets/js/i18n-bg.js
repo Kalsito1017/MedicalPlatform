@@ -137,7 +137,6 @@ export const BG = {
   "Annual Physical Examination": "Годишен профилактичен преглед",
   "Anonymous / system": "Анонимен / системен",
   "Answer received.": "Отговорът е получен.",
-  "Answers are built only from the records your account may read.": "Отговорите се изграждат само от записите, до които вашият профил има достъп.",
   "Answers use only this patient’s record.": "Отговорите използват само записа на този пациент.",
   "Applied": "Приложено",
   "Apply": "Приложи",
