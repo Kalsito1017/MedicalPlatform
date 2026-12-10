@@ -452,6 +452,13 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
   assert(!assistant.includes('No question asked yet. Ask a general question'), 'AI Assistant must not render the redundant empty-state sentence');
+  const threadsSource = await readFile(path.join(jsDir, 'ai-threads.js'), 'utf8');
+  for (const marker of ['titleHint', 'onRename', 'ai-thread__rename']) {
+    assert(threadsSource.includes(marker), `AI conversation rail missing ${marker}`);
+  }
+  for (const marker of ['renderRecentThreadGroups', 'Previous 7 days', 'Rename conversation', 'titleHint']) {
+    assert(assistant.includes(marker), `AI conversation management missing ${marker}`);
+  }
   const citationSource = await readFile(path.join(jsDir, 'ai-citations.js'), 'utf8');
   for (const marker of ['citation.label', 'citation.detail']) {
     assert(citationSource.includes(marker), `AI citations missing authorized metadata fallback ${marker}`);

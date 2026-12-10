@@ -14072,3 +14072,89 @@ body.voice-modal-open {
 .ai-panel .ai-composer__hint {
   display: none;
 }
+
+/* ChatGPT-style AI conversation rail: time group labels and hover actions. */
+.ai-thread-group-label {
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  list-style: none;
+}
+
+.ai-thread__delete,
+.ai-thread__pin,
+.ai-thread__rename {
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.ai-thread:hover .ai-thread__delete,
+.ai-thread:hover .ai-thread__pin,
+.ai-thread:hover .ai-thread__rename,
+.ai-thread:focus-within .ai-thread__delete,
+.ai-thread:focus-within .ai-thread__pin,
+.ai-thread:focus-within .ai-thread__rename,
+.ai-thread.is-active .ai-thread__delete,
+.ai-thread.is-active .ai-thread__pin,
+.ai-thread.is-active .ai-thread__rename {
+  opacity: 0.68;
+}
+
+.ai-thread__rename {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.ai-thread__rename:hover {
+  color: var(--color-primary);
+  background: var(--color-canvas-alt);
+  opacity: 1;
+}
+
+.ai-thread__rename:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.ai-thread__rename .icon {
+  width: 0.82rem;
+  height: 0.82rem;
+}
+
+@media (hover: none) {
+  .ai-thread__delete,
+  .ai-thread__pin,
+  .ai-thread__rename {
+    opacity: 0.6;
+  }
+}
+
+/* Concise automatic titles must be readable in full; manual titles may wrap
+   three lines before the row becomes too tall. */
+.ai-thread__title {
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1180px) {
+  /* Touch/tablet drawer has no reliable hover: keep row actions tappable. */
+  .ai-thread__delete,
+  .ai-thread__pin,
+  .ai-thread__rename {
+    opacity: 0.55;
+  }
+}

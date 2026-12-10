@@ -286,10 +286,15 @@ headings 700 weight, tight leading.
     compact **Conversations** control. The rail becomes the existing off-canvas
     drawer below 1180px so it cannot squeeze the reading surface. The left rail
     is the conversation history: **Conversations**, **New conversation**,
-    server-backed search, **Recent** threads (and pinned threads when present),
-    per-thread pin/unpin and delete, **Load more**, and **Clear history**.
-    Threads are owner-scoped server conversations; titles come from the first
-    question and timestamps are relative. Empty, loading, error+retry and
+    server-backed search, time groups (**Today**, **Yesterday**, **Previous 7
+    days**, **Older**), pinned threads when present, per-thread hover actions
+    for rename/pin/unpin/delete, **Load more**, and **Clear history**. Each row
+    shows the concise title, relative timestamp and message count; the selected
+    row is explicit. Threads are owner-scoped server conversations. Titles are
+    generated once on the server from the first question (`title_hint`) into a
+    deterministic 1–5 word summary (target 3–5), supporting English and
+    Bulgarian without an extra model call; a manual rename is stored by PATCH
+    and is never regenerated. Empty, loading, error+retry and
     no-search-results states are explicit.
   - right pane: a 74px gradient AI header with the AI mark, **AI Assistant**,
     **General lookup**, **Conversations** and **Expand view**; suggested

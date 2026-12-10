@@ -1279,6 +1279,7 @@ function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIEN
       const found = threads && threads.items.find((item) => item.id === id);
       const patch = typeof init.body === 'string' ? JSON.parse(init.body) : {};
       if (found && typeof patch.pinned === 'boolean') found.pinned = patch.pinned;
+      if (found && typeof patch.title === 'string' && patch.title.trim()) found.title = patch.title.trim();
       return respond(found ? { ...found } : { status: 404, message: 'Thread not found.' });
     }
     if (/\/ai\/threads\/[^/]+$/.test(path) && method === 'DELETE') {
@@ -4131,6 +4132,89 @@ await check('AI page deletes one thread without clearing the rest', async () => 
   assertContains(textOf(list), 'Which patients are on metformin?', 'remaining thread must stay');
   assertEqualLocal(textOf(region), '', 'deleting the open thread must reset the main pane');
   assertContains(textOf(document.getElementById('ai-history-status')), 'deleted', 'single delete must be announced');
+});
+
+await check('AI page groups conversations by time and requests a server title hint', async () => {
+  const calls = [];
+  const startToday = new Date();
+  startToday.setHours(0, 0, 0, 0);
+  const stamp = (offset) => new Date(startToday.getTime() + offset).toISOString();
+  const threads = {
+    items: [
+      { id: 'today-thread', patient_id: null, title: 'Today thread', pinned: false, message_count: 2, created_at: stamp(0), updated_at: stamp(0) },
+      { id: 'yesterday-thread', patient_id: null, title: 'Yesterday thread', pinned: false, message_count: 2, created_at: stamp(-3600000), updated_at: stamp(-3600000) },
+      { id: 'week-thread', patient_id: null, title: 'Week thread', pinned: false, message_count: 2, created_at: stamp(-3 * 86400000), updated_at: stamp(-3 * 86400000) },
+      { id: 'older-thread', patient_id: null, title: 'Older thread', pinned: false, message_count: 2, created_at: stamp(-10 * 86400000), updated_at: stamp(-10 * 86400000) },
+    ],
+    total: 4,
+    limit: 20,
+    offset: 0,
+  };
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads,
+    threadMessages: {},
+    ai: AI_GENERAL_ANSWER,
+  });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const list = document.getElementById('ai-history-list');
+  const labels = list.querySelectorAll('.ai-thread-group-label').map((node) => node.textContent);
+  assertEqualLocal(JSON.stringify(labels), JSON.stringify(['Today', 'Yesterday', 'Previous 7 days', 'Older']), 'time groups missing or out of order');
+  assertEqualLocal(list.querySelectorAll('.ai-thread').length, 4, 'grouped list lost conversations');
+
+  // A new chat sends the first question as title_hint; the server persists the concise title.
+  const input = document.getElementById('ai-question');
+  input.value = 'Which patients have abnormal potassium results?';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+  const createCall = calls.find(
+    (call) => call.url.endsWith('/ai/threads') && (call.init.method || 'GET') === 'POST',
+  );
+  assert(createCall, 'new conversation thread create missing');
+  const createBody = JSON.parse(createCall.init.body);
+  assertEqualLocal(createBody.title_hint, 'Which patients have abnormal potassium results?', 'title_hint missing from thread create');
+  assert(!('title' in createBody), 'frontend must not send a long manual title');
+});
+
+await check('AI page manually renames a conversation and keeps it concise', async () => {
+  const calls = [];
+  const threads = { ...THREADS, items: THREADS.items.map((item) => ({ ...item })) };
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads,
+    threadMessages: THREAD_MESSAGES,
+  });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const list = document.getElementById('ai-history-list');
+  const rename = list.querySelector('.ai-thread__rename');
+  assert(rename, 'conversation rename control missing');
+  await rename.dispatch('click');
+  await settle();
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'rename dialog must open');
+  assertContains(textOf(dialog), 'Rename conversation', 'rename title missing');
+  const titleInput = document.getElementById('ai-thread-title-input');
+  assert(titleInput, 'rename input missing');
+  titleInput.value = 'Renal Review';
+  await clickButton(dialog, 'Save');
+  await settle();
+
+  const patch = calls.find(
+    (call) => call.url.endsWith('/ai/threads/thread-1')
+      && (call.init.method || 'GET') === 'PATCH',
+  );
+  assert(patch, 'rename must PATCH the owned thread');
+  assertContains(JSON.parse(patch.init.body).title, 'Renal Review', 'renamed title not sent');
+  assertContains(textOf(list), 'Renal Review', 'renamed title not rendered');
 });
 
 await check('AI page pins and unpins a thread in the sidebar', async () => {

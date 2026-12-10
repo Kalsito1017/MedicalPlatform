@@ -112,6 +112,9 @@ class ThreadOut(BaseModel):
 class ThreadCreate(BaseModel):
     patient_id: UUID | None = None
     title: str | None = Field(default=None, max_length=100)
+    # First user question used for deterministic 3-5 word auto-title. Never
+    # stored as title text; only the generated summary is persisted.
+    title_hint: str | None = Field(default=None, max_length=QUESTION_MAX_CHARS)
 
 
 class ThreadUpdate(BaseModel):

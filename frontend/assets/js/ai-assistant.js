@@ -1068,6 +1068,137 @@ function closeDrawer({ restoreFocus = true } = {}) {
   }
 }
 
+const THREAD_TIME_GROUPS = [
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'previous7', label: 'Previous 7 days' },
+  { key: 'older', label: 'Older' },
+];
+
+function threadGroupKey(thread, now = new Date()) {
+  const stamp = Date.parse(thread && thread.updated_at);
+  if (!Number.isFinite(stamp)) return 'older';
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startYesterday = startToday - 86400000;
+  const startPrevious7 = startToday - 7 * 86400000;
+  if (stamp >= startToday) return 'today';
+  if (stamp >= startYesterday) return 'yesterday';
+  if (stamp >= startPrevious7) return 'previous7';
+  return 'older';
+}
+
+function renderRecentThreadGroups(listNode, threads, {
+  selectedKey = null,
+  emptyText = 'No conversations yet.',
+  onSelect = null,
+  onPin = null,
+  onRename = null,
+  onDelete = null,
+} = {}) {
+  if (!listNode) return;
+  ui.clear(listNode);
+  const items = Array.isArray(threads) ? threads.filter(Boolean) : [];
+  if (items.length === 0) {
+    listNode.append(ui.el('li', { class: 'ai-thread-empty', text: emptyText }));
+    return;
+  }
+  const buckets = new Map();
+  for (const thread of items) {
+    const key = threadGroupKey(thread);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(thread);
+  }
+  for (const group of THREAD_TIME_GROUPS) {
+    const rows = buckets.get(group.key);
+    if (!rows || rows.length === 0) continue;
+    listNode.append(ui.el('li', {
+      class: 'ai-thread-group-label',
+      text: i18n.t(group.label),
+    }));
+    for (const thread of rows) {
+      listNode.append(aiThreads.threadNode(thread, {
+        selected: selectedKey != null && aiThreads.threadKey(thread) === selectedKey,
+        onSelect,
+        onPin,
+        onRename,
+        onDelete,
+      }));
+    }
+  }
+}
+
+async function renameThread(thread) {
+  const threadId = aiThreads.threadKey(thread);
+  if (!threadId) return;
+  const input = ui.el('input', {
+    id: 'ai-thread-title-input',
+    type: 'text',
+    value: thread.title || '',
+    maxlength: 100,
+    autocomplete: 'off',
+  });
+  const error = ui.el('p', { class: 'field-error', hidden: true, role: 'alert' });
+  const cancel = ui.el('button', {
+    class: 'btn btn-secondary',
+    type: 'button',
+    onClick: () => close(),
+  }, i18n.t('Cancel'));
+  const save = ui.el('button', {
+    class: 'btn btn-primary',
+    type: 'button',
+    onClick: async () => {
+      const title = input.value.trim();
+      error.hidden = true;
+      if (!title) {
+        error.textContent = i18n.t('Conversation title is required.');
+        error.hidden = false;
+        input.focus();
+        return;
+      }
+      save.disabled = true;
+      try {
+        const updated = await aiThreads.updateThread(threadId, { title });
+        const replace = (items) => (Array.isArray(items) ? items.map((item) => (
+          aiThreads.threadKey(item) === threadId
+            ? { ...item, title: updated.title || title }
+            : item
+        )) : []);
+        state.threads.pinned = replace(state.threads.pinned);
+        state.threads.recent = replace(state.threads.recent);
+        if (state.searchResults) state.searchResults = replace(state.searchResults);
+        if (String(state.selectedThreadId) === String(threadId)) {
+          state.selectedThread = {
+            ...(state.selectedThread || {}),
+            ...(updated || {}),
+            id: threadId,
+            title: updated.title || title,
+          };
+        }
+        renderThreadLists();
+        close();
+        toast.showToast({ message: i18n.t('Conversation renamed.'), tone: 'success' });
+      } catch (err) {
+        error.textContent = api.describeApiError(err).message;
+        error.hidden = false;
+        save.disabled = false;
+      }
+    },
+  }, i18n.t('Save'));
+  const { close } = ui.openDialog({
+    title: i18n.t('Rename conversation'),
+    bodyNodes: [
+      ui.el('div', { class: 'field' },
+        ui.el('label', { for: 'ai-thread-title-input', text: i18n.t('Conversation title') }),
+        input,
+        error,
+      ),
+    ],
+    actionNodes: [cancel, save],
+  });
+  if (input.focus) input.focus();
+  if (input.select) input.select();
+}
+
 function renderThreadLists() {
   const pinnedSection = document.getElementById('ai-pinned-section');
   const pinnedList = document.getElementById('ai-pinned-list');
@@ -1085,17 +1216,30 @@ function renderThreadLists() {
     emptyText: i18n.t('No conversations yet.'),
     onSelect: selectThread,
     onPin: pinThread,
+    onRename: renameThread,
     onDelete: deleteThread,
   });
-  aiThreads.renderThreadList(recentList, recent, {
-    selectedKey: state.selectedThreadId,
-    emptyText: searching
-      ? i18n.t('No conversations match your search.')
-      : (pinned.length > 0 ? i18n.t('No recent conversations.') : i18n.t('No conversations yet.')),
-    onSelect: selectThread,
-    onPin: pinThread,
-    onDelete: deleteThread,
-  });
+  if (searching) {
+    aiThreads.renderThreadList(recentList, recent, {
+      selectedKey: state.selectedThreadId,
+      emptyText: i18n.t('No conversations match your search.'),
+      onSelect: selectThread,
+      onPin: pinThread,
+      onRename: renameThread,
+      onDelete: deleteThread,
+    });
+  } else {
+    renderRecentThreadGroups(recentList, recent, {
+      selectedKey: state.selectedThreadId,
+      emptyText: pinned.length > 0
+        ? i18n.t('No recent conversations.')
+        : i18n.t('No conversations yet.'),
+      onSelect: selectThread,
+      onPin: pinThread,
+      onRename: renameThread,
+      onDelete: deleteThread,
+    });
+  }
   if (loadMore) {
     loadMore.hidden = searching || state.recentOffset >= state.recentTotal;
   }
@@ -1453,9 +1597,7 @@ async function askAssistant(
 
   if (!state.selectedThreadId) {
     try {
-      const created = await aiThreads.createThread({
-        title: question.replace(/\s+/g, ' ').slice(0, 80),
-      });
+      const created = await aiThreads.createThread({ titleHint: question });
       state.selectedThreadId = String(created.id);
       state.selectedThread = created;
       setAiView(state.selectedThreadId);
@@ -1566,7 +1708,7 @@ async function askAssistant(
     const updatedThread = {
       ...(state.selectedThread || { id: threadId, title: question.slice(0, 80), pinned: false }),
       id: threadId,
-      title: (state.selectedThread && state.selectedThread.title) || question.slice(0, 80),
+      title: (state.selectedThread && state.selectedThread.title) || created.title || question.slice(0, 80),
       message_count: ((state.selectedThread && state.selectedThread.message_count) || 0) + 2,
       updated_at: new Date().toISOString(),
     };

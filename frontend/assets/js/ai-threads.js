@@ -21,9 +21,10 @@ export function fetchThreads({ pinned = null, q = '', limit = 20, offset = 0, sc
   return api.get('/ai/threads', query);
 }
 
-export function createThread({ title = null, patientId = null } = {}) {
+export function createThread({ title = null, titleHint = null, patientId = null } = {}) {
   const body = {};
   if (title) body.title = title;
+  if (titleHint) body.title_hint = titleHint;
   if (patientId) body.patient_id = patientId;
   return api.post('/ai/threads', body);
 }
@@ -53,6 +54,7 @@ export function threadNode(thread, {
   selected = false,
   onSelect = null,
   onPin = null,
+  onRename = null,
   onDelete = null,
 } = {}) {
   const title = String(thread.title || '').trim() || i18n.t('New conversation');
@@ -87,6 +89,17 @@ export function threadNode(thread, {
     ),
   );
 
+  const renameButton = ui.el('button', {
+    class: 'ai-thread__rename hit-slop',
+    type: 'button',
+    'aria-label': i18n.t('Rename conversation'),
+    title: i18n.t('Rename conversation'),
+    onClick: (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      if (typeof onRename === 'function') onRename(thread);
+    },
+  }, ui.icon('pencil'));
+
   const pinButton = ui.el('button', {
     class: 'ai-thread__pin hit-slop',
     type: 'button',
@@ -105,6 +118,7 @@ export function threadNode(thread, {
   },
     deleteButton,
     selectButton,
+    renameButton,
     pinButton,
   );
 }
@@ -114,6 +128,7 @@ export function renderThreadList(listNode, threads, {
   emptyText = 'No conversations yet.',
   onSelect = null,
   onPin = null,
+  onRename = null,
   onDelete = null,
 } = {}) {
   if (!listNode) return;
@@ -128,6 +143,7 @@ export function renderThreadList(listNode, threads, {
       selected: selectedKey != null && threadKey(thread) === selectedKey,
       onSelect,
       onPin,
+      onRename,
       onDelete,
     }));
   }
