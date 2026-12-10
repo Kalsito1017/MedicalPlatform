@@ -38,6 +38,7 @@ from app.llm.guardrails import (
 )
 from app.llm.prompt import (
     assistant_tool_call_message,
+    detect_question_language,
     system_prompt,
     tool_result_message,
     user_message,
@@ -165,7 +166,10 @@ async def run_assistant(
         if remaining <= 0:
             raise ToolLoopAbort(BUDGET_EXCEEDED_MESSAGE)
         result = await provider.complete(
-            system=system_prompt(patient_scoped=patient_scoped),
+            system=system_prompt(
+                patient_scoped=patient_scoped,
+                question_language=detect_question_language(question),
+            ),
             messages=messages,
             tools=schemas,
             max_tokens=max_answer_tokens,

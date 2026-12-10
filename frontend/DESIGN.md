@@ -199,7 +199,13 @@ headings 700 weight, tight leading.
     with clear headings, spacing, lists, and tables that keep exact values and
     units in a horizontally scrollable, keyboard-focusable region. The duplicate
     model-generated **Records consulted** tail is omitted in favour of one
-    structured disclosure.
+    structured disclosure. Answers follow the question language: an English
+    question produces an English answer (including medication names, directions,
+    encounter summaries and diagnosis names) even though the stored synthetic
+    records use Bulgarian. `clinical-i18n.js` provides the display-only English
+    catalogue for test names, medications, routes/frequencies, encounter phrasing
+    and diagnosis names; unknown free text passes through unchanged. Patient
+    names remain record identifiers.
   - sources: tool names remain separate chips under **Sources consulted**.
     **Records consulted** is a native disclosure grouped by record type
     (patient/encounter/clinical note/lab result/prescription) with a count
@@ -212,16 +218,23 @@ headings 700 weight, tight leading.
     label falls back to a neutral type label. Raw
     UUIDs are never shown; the internal id stays in `data-ai-record-id` and the
     authorized link, and long lists start collapsed.
+  - quick actions: **Summarize this patient** sends the canonical summary
+    prompt directly and never writes that internal prompt into the editable
+    question field. The four starter questions are a vertical column of
+    full-width rows, not a horizontal carousel, and collapse behind a
+    **Suggestions** control after the first answer. A background job completion
+    collapses the column automatically.
   - links: patient references go to the patient record; encounter, lab and
     prescription references activate the matching patient tab via
     `#tab-encounters`, `#tab-labs` and `#tab-prescriptions` (including deep
     links from other pages). No destination or identifier is invented.
   - composer: the reusable microphone, spoken-language selector and send/stop
     controls stay inside the composer. Accounts without `appointment:write` do
-    not see the microphone. Normally a compact single row (~130px total on
-    desktop, ~165px on phones with the action row wrapping): one-line textarea
-    that auto-grows to 7rem, a small label and keyboard hint, and the controls
-    aligned at the end. Long drafts scroll inside the textarea only after it
+    not see the microphone. The visible composer label and keyboard hint were
+    removed to match the AI Assistant: the field label is visually hidden and
+    the placeholder carries the instruction. It is a compact single row
+    (~90px on desktop): one-line textarea that auto-grows to 7rem and the
+    controls aligned at the end. Long drafts scroll inside the textarea only after it
     reaches its maximum height; the conversation shrinks and the composer stays
     visible. Voice transcription appends to the editable draft, the microphone
     returns to idle for another recording, and the doctor must confirm with
@@ -240,6 +253,17 @@ headings 700 weight, tight leading.
   The old right-hand AI rail is gone; the tab is full width. The patient-filtered
   history request starts on first open (or immediately before the first ask),
   not during the initial Summary page load.
+- **Clinical vocabulary localization (EN/BG).** The synthetic seed stores
+  human-facing clinical text in Bulgarian. `clinical-i18n.js` is a display-only
+  English catalogue for the finite seeded vocabulary — test names, medication
+  names/forms/routes/frequencies, encounter headings/topics, diagnosis names and
+  note phrases. Patient record views render through it, and a language change
+  re-renders the loaded Summary, Labs, Prescriptions, Encounters, Outcomes,
+  lab trends and citations without a reload. Unknown free text and patient
+  identifiers pass through unchanged rather than being machine-invented.
+  AI answers follow the question language, not the interface default; an
+  English answer is also normalized through the same catalogue so copied
+  Bulgarian medication/test names are displayed in English.
 - **Print / Save as PDF** — patient-header action that lazily imports
   `print-record.js`, fetches the complete demographics, summary, encounter,
   laboratory and prescription record through the authenticated API, renders a
@@ -262,10 +286,15 @@ headings 700 weight, tight leading.
     compact **Conversations** control. The rail becomes the existing off-canvas
     drawer below 1180px so it cannot squeeze the reading surface. The left rail
     is the conversation history: **Conversations**, **New conversation**,
-    server-backed search, **Recent** threads (and pinned threads when present),
-    per-thread pin/unpin and delete, **Load more**, and **Clear history**.
-    Threads are owner-scoped server conversations; titles come from the first
-    question and timestamps are relative. Empty, loading, error+retry and
+    server-backed search, time groups (**Today**, **Yesterday**, **Previous 7
+    days**, **Older**), pinned threads when present, per-thread hover actions
+    for rename/pin/unpin/delete, **Load more**, and **Clear history**. Each row
+    shows the concise title, relative timestamp and message count; the selected
+    row is explicit. Threads are owner-scoped server conversations. Titles are
+    generated once on the server from the first question (`title_hint`) into a
+    deterministic 1–5 word summary (target 3–5), supporting English and
+    Bulgarian without an extra model call; a manual rename is stored by PATCH
+    and is never regenerated. Empty, loading, error+retry and
     no-search-results states are explicit.
   - right pane: a 74px gradient AI header with the AI mark, **AI Assistant**,
     **General lookup**, **Conversations** and **Expand view**; suggested

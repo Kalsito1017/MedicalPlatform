@@ -494,6 +494,7 @@ async def create_ai_thread(
         user_id=user_id,
         patient_id=body.patient_id,
         title=body.title,
+        title_hint=body.title_hint,
     )
     await db.commit()
     return _thread_out(thread, 0)

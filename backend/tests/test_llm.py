@@ -567,3 +567,34 @@ def test_prompts_steer_markdown_presentation_and_bulgarian_by_default() -> None:
     # Mode selection is unchanged.
     assert system_prompt(patient_scoped=False) == GENERAL_SYSTEM_PROMPT
     assert system_prompt(patient_scoped=True) == SYSTEM_PROMPT
+
+
+def test_question_language_override_makes_english_questions_binding() -> None:
+    """English questions must force English answers despite Bulgarian records."""
+    from app.llm.prompt import (
+        SYSTEM_PROMPT,
+        detect_question_language,
+        language_instruction,
+        system_prompt,
+    )
+
+    assert detect_question_language("What is the latest potassium?") == "en"
+    assert detect_question_language("Какъв е последният калий?") == "bg"
+    assert detect_question_language("12345 ???") == ""
+    assert detect_question_language("Summarize Borislav Dimitrov") == "en"
+
+    english = language_instruction("en")
+    assert "Answer entirely in English" in english
+    assert "medication names" in english
+    assert "how the patient takes each medicine" in english
+    assert "Do not answer in Bulgarian" in english
+    assert "LANGUAGE OVERRIDE" in english
+
+    bulgarian = language_instruction("bg")
+    assert "Answer entirely in Bulgarian" in bulgarian
+    assert language_instruction("") == ""
+
+    patched = system_prompt(patient_scoped=True, question_language="en")
+    assert patched.startswith(SYSTEM_PROMPT)
+    assert patched.endswith(english)
+    assert system_prompt(patient_scoped=True) == SYSTEM_PROMPT

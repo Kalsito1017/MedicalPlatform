@@ -282,8 +282,99 @@ async def test_migration_backfills_legacy_exchange_as_thread(
             )
         ).scalars().all()
     assert thread is not None
-    assert thread.title == "Legacy question about metformin?"
+    assert thread.title == "Metformin", 'legacy auto title must be shortened by the migration'
     assert [message.role for message in messages] == ["user", "assistant"]
     assert messages[0].content == "Legacy question about metformin?"
     assert messages[1].content == "Legacy answer."
     assert messages[1].used_tools == '["find_patients_by_medication"]'
+
+
+def test_title_generation_is_concise_and_deterministic() -> None:
+    from app.services.ai_threads import TITLE_FALLBACK, TITLE_MAX_WORDS, title_for_question
+
+    examples = {
+        "Which patients have abnormal potassium results?": "Abnormal Potassium Results",
+        "Summarize the history of this patient": "Patient History Summary",
+        "Which patients visited me recently?": "Recent Patient Visits",
+        "Show me patients with high glucose levels": "High Glucose Patients",
+        "Find prescriptions issued last month": "Recent Prescriptions",
+        "What changed in this patient's laboratory results?": "Laboratory Changes Review",
+        "Which patients are on metformin?": "Patients on Metformin",
+        "What is the latest potassium for patient X?": "Latest Potassium Result",
+        "Metformin?": "Metformin",
+        "Какви са последните резултати за калий?": "Последен резултат за калий",
+        "Кои пациенти имат резултати за калий извън нормата?": "Калий извън нормата",
+        "Обобщи историята на този пациент": "История на пациента",
+        "Кои пациенти са преминали през мен наскоро?": "Скорошни посещения",
+        "Покажи пациентите с високи нива на глюкоза": "Пациенти с висока глюкоза",
+        "Намери рецепти, издадени миналия месец": "Скорошни рецепти",
+        "Какво се промени в лабораторните резултати на този пациент?": "Промени в лабораторните резултати",
+        "Кои пациенти приемат метформин?": "Пациенти на метформин",
+    }
+    for question, expected in examples.items():
+        title = title_for_question(question)
+        assert title == expected, (question, title)
+        assert 1 <= len(title.split()) <= TITLE_MAX_WORDS, (question, title)
+        assert title != TITLE_FALLBACK, question
+        assert title_for_question(question) == title, 'title generation must be deterministic'
+    assert title_for_question('') == TITLE_FALLBACK
+    assert title_for_question('   ') == TITLE_FALLBACK
+
+
+@pytest.mark.postgres
+async def test_title_hint_and_manual_rename_preserve_a_concise_title(
+    auth_client, make_user, monkeypatch
+) -> None:
+    owner = await make_user(roles=("doctor",))
+    client = await auth_client(owner)
+    created = (
+        await client.post(
+            THREADS_PATH,
+            json={"title_hint": "Which patients have abnormal potassium results?"},
+            headers=csrf_headers(client),
+        )
+    ).json()
+    assert created["title"] == "Abnormal Potassium Results"
+    thread_id = created["id"]
+
+    manual = await client.patch(
+        f"{THREADS_PATH}/{thread_id}",
+        json={"title": "My custom renal review"},
+        headers=csrf_headers(client),
+    )
+    assert manual.status_code == 200, manual.text
+    assert manual.json()["title"] == "My custom renal review"
+
+    scripted = ScriptedLLMProvider(text_result("One patient."))
+    use_provider(monkeypatch, scripted)
+    asked = await client.post(
+        ASK_PATH,
+        json={
+            "thread_id": thread_id,
+            "question": "Which patients have abnormal potassium results?",
+        },
+        headers=csrf_headers(client),
+    )
+    assert asked.status_code == 200, asked.text
+
+    refreshed = (await client.get(f"{THREADS_PATH}/{thread_id}")).json()
+    assert refreshed["title"] == "My custom renal review", 'manual title must survive the first question'
+    messages = (await client.get(f"{THREADS_PATH}/{thread_id}/messages")).json()
+    assert messages["items"][0]["content"] == "Which patients have abnormal potassium results?", 'original question must remain unchanged'
+
+    legacy = (
+        await client.post(THREADS_PATH, json={}, headers=csrf_headers(client))
+    ).json()
+    assert legacy["title"] == "New conversation"
+    use_provider(
+        monkeypatch,
+        ScriptedLLMProvider(text_result("One patient.")),
+    )
+    asked_legacy = await client.post(
+        ASK_PATH,
+        json={"thread_id": legacy["id"], "question": "Which patients are on metformin?"},
+        headers=csrf_headers(client),
+    )
+    assert asked_legacy.status_code == 200, asked_legacy.text
+    generated = (await client.get(f"{THREADS_PATH}/{legacy['id']}")).json()
+    assert generated["title"] == "Patients on Metformin", 'fallback thread must receive a concise first-message title'

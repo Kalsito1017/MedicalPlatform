@@ -301,11 +301,27 @@ await check('patient.html: AI Patient is one bounded scroll with the composer as
     '.ai-quick__suggestions',
     '.ai-quick__toggle',
     '.ai-quick__suggestions[hidden]',
+    'flex-direction: column;',
     '--ai-patient-workspace-height: calc(100dvh - 9rem)',
     'body.ai-patient-view-expanded .ai-panel',
     'font-size: clamp(1.0625rem',
   ]) {
     assert(css.includes(marker), `AI Patient layout CSS missing: ${marker}`);
+  }
+  const patient = await readFile(path.join(jsDir, 'patient.js'), 'utf8');
+  for (const marker of [
+    'localizeClinicalText',
+    'localizeClinicalAnswer',
+    'refreshClinicalSectionsForLanguage',
+    'collapseSuggestionsAfterFirstTurn',
+    'questionOverride: i18n.t(SUMMARY_QUESTION)',
+  ]) {
+    assert(patient.includes(marker), `AI Patient localization/UX guardrail missing: ${marker}`);
+  }
+  assert(!patient.includes('fillComposer(SUMMARY_QUESTION)'), 'Summarize this patient must not fill the composer');
+  const clinical = await readFile(path.join(jsDir, 'clinical-i18n.js'), 'utf8');
+  for (const marker of ['localizeClinicalText', 'localizeClinicalAnswer', 'Калий (K)', 'Амлодипин']) {
+    assert(clinical.includes(marker), `clinical vocabulary map missing: ${marker}`);
   }
 });
 
@@ -436,6 +452,13 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
   assert(!assistant.includes('No question asked yet. Ask a general question'), 'AI Assistant must not render the redundant empty-state sentence');
+  const threadsSource = await readFile(path.join(jsDir, 'ai-threads.js'), 'utf8');
+  for (const marker of ['titleHint', 'onRename', 'ai-thread__rename']) {
+    assert(threadsSource.includes(marker), `AI conversation rail missing ${marker}`);
+  }
+  for (const marker of ['renderRecentThreadGroups', 'Previous 7 days', 'Rename conversation', 'titleHint']) {
+    assert(assistant.includes(marker), `AI conversation management missing ${marker}`);
+  }
   const citationSource = await readFile(path.join(jsDir, 'ai-citations.js'), 'utf8');
   for (const marker of ['citation.label', 'citation.detail']) {
     assert(citationSource.includes(marker), `AI citations missing authorized metadata fallback ${marker}`);

@@ -16,6 +16,7 @@
 
 import * as aiCitations from './ai-citations.js?v=20261203g';
 import * as api from './api.js';
+import { localizeClinicalAnswer } from './clinical-i18n.js?v=20261210b';
 import * as i18n from './i18n.js';
 import * as markdown from './markdown.js?v=20261203g';
 import * as overlayHistory from './overlay-history.js';
@@ -95,7 +96,9 @@ function withEntryPatientId(options, entry) {
  */
 export function historyConversationNodes(entry, options = {}) {
   const question = typeof entry.question === 'string' ? entry.question.trim() : '';
-  const answer = typeof entry.answer === 'string' ? entry.answer.trim() : '';
+  const answer = localizeClinicalAnswer(
+    typeof entry.answer === 'string' ? entry.answer.trim() : '',
+  );
   const tools = Array.isArray(entry.used_tools) ? entry.used_tools.map(String) : [];
   const citations = Array.isArray(entry.citations) ? entry.citations.filter(Boolean) : [];
   const whenExact = ui.formatDateTime(entry.created_at) || '';

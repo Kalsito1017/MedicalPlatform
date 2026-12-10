@@ -19,14 +19,178 @@ from app.models.ai import AiMessage, AiThread
 from app.services.ai_history import decode_citation_entry, decode_list, encode_list
 
 TITLE_MAX = 80
+TITLE_MAX_WORDS = 5
 TITLE_FALLBACK = "New conversation"
 HISTORY_MAX_MESSAGES = 8
 HISTORY_MAX_CHARS = 6000
 
+# Small deterministic title vocabulary. These are presentation words only;
+# the original question is never altered and no model/provider is called.
+_TESTS = (
+    (("potassium", "калий"), ("Potassium", "Калий")),
+    (("glucose", "глюкоза"), ("Glucose", "Глюкоза")),
+    (("sodium", "натрий"), ("Sodium", "Натрий")),
+    (("creatinine", "креатинин"), ("Creatinine", "Креатинин")),
+    (("hemoglobin", "хемоглобин", "haemoglobin"), ("Hemoglobin", "Хемоглобин")),
+    (("platelet", "тромбоцит"), ("Platelets", "Тромбоцити")),
+    (("cholesterol", "холестерол"), ("Cholesterol", "Холестерол")),
+    (("hba1c", "гликиран"), ("HbA1c", "HbA1c")),
+    (("tsh", "тиреостимулиращ"), ("TSH", "TSH")),
+    (("egfr", "гломерулна"), ("eGFR", "eGFR")),
+    (("vitamin d", "витамин d"), ("Vitamin D", "Витамин D")),
+)
+
+_EN_STOPWORDS = {
+    "a", "an", "the", "and", "or", "of", "for", "in", "on", "at", "to", "from",
+    "with", "by", "about", "is", "are", "was", "were", "be", "been", "being",
+    "do", "does", "did", "have", "has", "had", "can", "could", "would", "should",
+    "which", "what", "who", "whom", "whose", "when", "where", "why", "how",
+    "show", "me", "find", "list", "give", "tell", "please", "patient", "patients",
+    "this", "that", "these", "those", "my", "our", "your", "their", "his", "her",
+    "recently", "recent", "last", "month", "year", "week", "day", "today",
+    "results", "result", "levels", "level", "values", "value", "record", "records",
+}
+_BG_STOPWORDS = {
+    "а", "и", "или", "на", "за", "в", "във", "от", "до", "с", "със", "по", "при",
+    "е", "са", "беше", "бяха", "има", "имат", "може", "моля", "кои", "кой", "какво",
+    "кога", "къде", "защо", "как", "покажи", "ми", "намери", "дай", "списък",
+    "този", "тази", "тези", "онзи", "пациент", "пациенти", "пациентът",
+    "пациентите", "скоро", "наскоро", "последните", "последен", "последна",
+    "резултат", "резултати", "стойности", "стойност", "данни", "записи",
+}
+
+
+def _clean_question(question: str) -> str:
+    return re.sub(r"\s+", " ", question or "").strip()
+
+
+def _is_bulgarian(text: str) -> bool:
+    cyrillic = len(re.findall(r"[\u0400-\u04FF]", text))
+    latin = len(re.findall(r"[A-Za-z]", text))
+    return cyrillic > latin
+
+
+def _format_title(words: list[str], *, bulgarian: bool) -> str:
+    words = [word for word in words if word][:TITLE_MAX_WORDS]
+    if not words:
+        return TITLE_FALLBACK
+    if bulgarian:
+        text = " ".join(words)
+        return text[:1].upper() + text[1:]
+    small = {"a", "an", "the", "and", "or", "of", "for", "in", "on", "at", "to", "with", "by"}
+    output: list[str] = []
+    for index, word in enumerate(words):
+        if index > 0 and word.lower() in small:
+            output.append(word.lower())
+        elif any(char.isupper() for char in word[1:]) or any(char.isdigit() for char in word):
+            output.append(word)
+        else:
+            output.append(word[:1].upper() + word[1:].lower())
+    return " ".join(output)
+
+
+def _test_topic(lower: str, *, bulgarian: bool) -> tuple[str, str] | None:
+    for markers, labels in _TESTS:
+        if any(marker in lower for marker in markers):
+            return labels
+    return None
+
+
+def _meaningful_words(text: str, *, bulgarian: bool) -> list[str]:
+    words = re.findall(r"[A-Za-z\u0400-\u04FF][A-Za-z0-9\u0400-\u04FF'’-]*", text)
+    stopwords = _BG_STOPWORDS if bulgarian else _EN_STOPWORDS
+    return [word for word in words if word.lower() not in stopwords and len(word) > 1]
+
 
 def title_for_question(question: str) -> str:
-    normalized = re.sub(r"\s+", " ", question or "").strip()
-    return (normalized[:TITLE_MAX].rstrip() or TITLE_FALLBACK)
+    """Deterministic 3-5 word title for the first user question.
+
+    The title is intentionally local and explainable: no model/provider call,
+    no question text persisted anywhere except the message itself. It removes
+    question scaffolding and keeps medical/technical terms. Short questions use
+    the words they actually contain instead of artificial filler.
+    """
+    text = _clean_question(question)
+    if not text:
+        return TITLE_FALLBACK
+    bulgarian = _is_bulgarian(text)
+    lower = text.lower()
+    topic = _test_topic(lower, bulgarian=bulgarian)
+    topic_en = topic[0] if topic else ""
+    topic_bg = topic[1] if topic else ""
+
+    summary_terms = ("summar", "overview", "обобщ", "резюме")
+    history_terms = ("history", "история", "истори")
+    if any(term in lower for term in summary_terms):
+        if any(term in lower for term in history_terms):
+            return _format_title(["История", "на", "пациента"], bulgarian=True) if bulgarian else _format_title(["Patient", "History", "Summary"], bulgarian=False)
+        return _format_title(["Обобщение", "на", "пациента"], bulgarian=True) if bulgarian else _format_title(["Patient", "Summary"], bulgarian=False)
+
+    visit_terms = ("visit", "посещ", "преглед", "went through me", "преминали през мен")
+    recent_terms = ("recent", "recently", "наскоро", "скоро", "последн")
+    if any(term in lower for term in visit_terms) and (
+        any(term in lower for term in recent_terms) or "went through me" in lower or "преминали през мен" in lower
+    ):
+        return _format_title(["Скорошни", "посещения"], bulgarian=True) if bulgarian else _format_title(["Recent", "Patient", "Visits"], bulgarian=False)
+
+    prescription_terms = ("prescription", "medication", "рецепт", "лекарств")
+    if any(term in lower for term in prescription_terms):
+        if any(term in lower for term in ("recent", "last month", "наскоро", "минал", "последн")):
+            return _format_title(["Скорошни", "рецепти"], bulgarian=True) if bulgarian else _format_title(["Recent", "Prescriptions"], bulgarian=False)
+        return _format_title(["Преглед", "на", "лекарствата"], bulgarian=True) if bulgarian else _format_title(["Medication", "Review"], bulgarian=False)
+
+    if topic and any(term in lower for term in ("latest", "last", "последн")):
+        return _format_title(["Последен", "резултат", "за", topic_bg.lower()], bulgarian=True) if bulgarian else _format_title(["Latest", topic_en, "Result"], bulgarian=False)
+
+    lab_terms = ("lab", "laborator", "лаборатор", "result", "резултат", "изследван")
+    abnormal_terms = ("abnormal", "high", "low", "elevated", "извън", "висок", "нисък", "повишен", "понижен")
+    change_terms = ("change", "trend", "промен", "тенденц")
+    if any(term in lower for term in lab_terms):
+        if any(term in lower for term in change_terms):
+            return _format_title(["Промени", "в", "лабораторните", "резултати"], bulgarian=True) if bulgarian else _format_title(["Laboratory", "Changes", "Review"], bulgarian=False)
+        if any(term in lower for term in abnormal_terms):
+            if topic:
+                high = any(term in lower for term in ("high", "elevated", "висок", "повишен"))
+                low = any(term in lower for term in ("low", "нисък", "понижен"))
+                if high:
+                    return _format_title(["Пациенти", "с", "висока", topic_bg.lower()], bulgarian=True) if bulgarian else _format_title(["High", topic_en, "Patients"], bulgarian=False)
+                if low:
+                    return _format_title(["Пациенти", "с", "ниска", topic_bg.lower()], bulgarian=True) if bulgarian else _format_title(["Low", topic_en, "Patients"], bulgarian=False)
+                return _format_title([topic_bg, "извън", "нормата"], bulgarian=True) if bulgarian else _format_title(["Abnormal", topic_en, "Results"], bulgarian=False)
+            return _format_title(["Абнормни", "лабораторни", "резултати"], bulgarian=True) if bulgarian else _format_title(["Abnormal", "Lab", "Results"], bulgarian=False)
+        if topic:
+            latest = any(term in lower for term in ("latest", "last", "последн"))
+            return _format_title(["Последен", "резултат", "за", topic_bg.lower()], bulgarian=True) if bulgarian and latest else (
+                _format_title(["Резултат", "за", topic_bg.lower()], bulgarian=True) if bulgarian else (
+                    _format_title(["Latest", topic_en, "Result"], bulgarian=False) if latest else _format_title([topic_en, "Results"], bulgarian=False)
+                )
+            )
+        return _format_title(["Лабораторни", "резултати"], bulgarian=True) if bulgarian else _format_title(["Laboratory", "Results"], bulgarian=False)
+
+    if topic and any(term in lower for term in ("patient", "пациент")):
+        if any(term in lower for term in ("high", "elevated", "висок", "повишен")):
+            return _format_title(["Пациенти", "с", "висока", topic_bg.lower()], bulgarian=True) if bulgarian else _format_title(["High", topic_en, "Patients"], bulgarian=False)
+        if any(term in lower for term in ("low", "нисък", "понижен")):
+            return _format_title(["Пациенти", "с", "ниска", topic_bg.lower()], bulgarian=True) if bulgarian else _format_title(["Low", topic_en, "Patients"], bulgarian=False)
+
+    medication_names = (
+        ("metformin", "метформин"), ("amlodipine", "амлодипин"), ("lisinopril", "лизиноприл"),
+        ("atorvastatin", "аторвастатин"), ("salbutamol", "салбутамол"), ("amoxicillin", "амоксицилин"),
+        ("levothyroxine", "левотироксин"), ("omeprazole", "омепразол"), ("sertraline", "сертралин"),
+        ("ibuprofen", "ибупрофен"), ("prednisone", "преднизон"), ("montelukast", "монтелукаст"),
+        ("insulin", "инсулин"), ("vitamin d3", "витамин d3"),
+    )
+    for en_name, bg_name in medication_names:
+        if en_name in lower or bg_name in lower:
+            name = bg_name if bulgarian else en_name
+            if "patient" in lower or "пациент" in lower:
+                return _format_title(["Пациенти", "на", name], bulgarian=True) if bulgarian else _format_title(["Patients", "on", _format_title([en_name], bulgarian=False)], bulgarian=False)
+            return _format_title([name], bulgarian=bulgarian)
+
+    words = _meaningful_words(text, bulgarian=bulgarian)
+    if not words:
+        return TITLE_FALLBACK
+    return _format_title(words, bulgarian=bulgarian)
 
 
 def _escape_like(value: str) -> str:
@@ -39,11 +203,14 @@ async def create_thread(
     user_id: uuid.UUID,
     patient_id: uuid.UUID | None,
     title: str | None = None,
+    title_hint: str | None = None,
 ) -> AiThread:
+    explicit = (title or "").strip()
+    generated = title_for_question(title_hint) if title_hint else ""
     row = AiThread(
         user_id=user_id,
         patient_id=patient_id,
-        title=(title or "").strip()[:TITLE_MAX] or TITLE_FALLBACK,
+        title=(explicit or generated)[:TITLE_MAX] or TITLE_FALLBACK,
     )
     db.add(row)
     await db.flush()
