@@ -30,6 +30,7 @@ import * as aiThreads from './ai-threads.js';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
+import { localizeClinicalAnswer } from './clinical-i18n.js?v=20261210b';
 import * as i18n from './i18n.js';
 import * as markdown from './markdown.js?v=20261203g';
 import * as prefetch from './prefetch.js';
@@ -670,7 +671,9 @@ function copyResponseButton(answer) {
 }
 
 function renderAssistantMessage(container, message) {
-  const answer = typeof message.content === 'string' ? message.content.trim() : '';
+  const answer = localizeClinicalAnswer(
+    typeof message.content === 'string' ? message.content.trim() : '',
+  );
   const tools = Array.isArray(message.used_tools) ? message.used_tools : [];
   const citations = Array.isArray(message.citations) ? message.citations : [];
   const bubble = chatBubble('assistant');

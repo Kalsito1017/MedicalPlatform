@@ -27,6 +27,7 @@ layer re-authorizes every call regardless of what the text says.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 _RULES = """\
@@ -117,9 +118,53 @@ SYSTEM_PROMPT = _PATIENT_SCOPE + _RULES
 GENERAL_SYSTEM_PROMPT = _GENERAL_SCOPE + _RULES
 
 
-def system_prompt(*, patient_scoped: bool) -> str:
-    """The system prompt for one mode (see module docstring)."""
-    return SYSTEM_PROMPT if patient_scoped else GENERAL_SYSTEM_PROMPT
+_CYRILLIC = re.compile(r"[\u0400-\u04FF]")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def detect_question_language(question: str) -> str:
+    """Return ``"bg"``, ``"en"`` or an empty string for an unclear script mix."""
+    text = question or ""
+    cyrillic = len(_CYRILLIC.findall(text))
+    latin = len(_LATIN.findall(text))
+    if cyrillic == 0 and latin == 0:
+        return ""
+    if cyrillic >= latin:
+        return "bg"
+    return "en"
+
+
+def language_instruction(language: str) -> str:
+    """A per-request override appended to the shared prompt.
+
+    The shared rules already say the question language wins, but clinical record
+    data is Bulgarian and models otherwise tend to mirror it. This explicit
+    directive makes English questions answer in English consistently, including
+    translated medication names/instructions, encounter summaries and diagnoses.
+    """
+    if language == "en":
+        return (
+            "\n\nLANGUAGE OVERRIDE (binding for this answer): the USER QUESTION is "
+            "written in English. Answer entirely in English. Translate clinical "
+            "content from the record data into English, including medication names, "
+            "forms, routes, frequencies, how the patient takes each medicine, "
+            "encounter summaries, diagnosis names and proposed plans. Do not answer "
+            "in Bulgarian and do not leave Bulgarian clinical text untranslated. "
+            "Keep units, test codes and record ids exactly as recorded."
+        )
+    if language == "bg":
+        return (
+            "\n\nLANGUAGE OVERRIDE (binding for this answer): the USER QUESTION is "
+            "written in Bulgarian. Answer entirely in Bulgarian, including clinical "
+            "terms, medication instructions, encounter summaries and diagnosis names."
+        )
+    return ""
+
+
+def system_prompt(*, patient_scoped: bool, question_language: str = "") -> str:
+    """The system prompt for one mode plus the current question's language."""
+    prompt = SYSTEM_PROMPT if patient_scoped else GENERAL_SYSTEM_PROMPT
+    return prompt + language_instruction(question_language)
 
 
 def user_message(question: str, *, patient_id: str | None = None) -> dict[str, Any]:

@@ -61,7 +61,7 @@ The product surface includes a permission-scoped **My Day** dashboard, patient r
 - ✅ **Background AI jobs:** durable PostgreSQL status rows, animated global completion toasts, a persistent topbar notification center and page-reload recovery.
 - ✅ **Internal messaging:** caller-private inbox/sent views, unread counts and bounded attachments.
 - ✅ **Admin operations:** staff/role management, audit history, analytics and live system logs.
-- ✅ **EN/BG localization:** English and Bulgarian strings, responsive layouts and three theme modes.
+- ✅ **EN/BG localization:** interface strings plus the synthetic clinical vocabulary (test names, medications, directions, encounter summaries and diagnoses), responsive layouts and three theme modes.
 - ✅ **Guardrails:** server-side sessions, CSRF, body limits, rate limits, audit redaction and no patient data in web storage.
 - ✅ **Verification:** backend tests, buildless frontend checks, render-path scenarios, Docker E2E and a repository security scan.
 

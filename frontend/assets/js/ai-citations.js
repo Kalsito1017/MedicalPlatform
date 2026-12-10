@@ -17,6 +17,7 @@
 // the interface language never rewrites record content.
 // ---------------------------------------------------------------------------
 
+import { localizeClinicalText } from './clinical-i18n.js?v=20261210b';
 import * as ui from './ui.js';
 
 const TYPE_LABEL = {
@@ -139,8 +140,12 @@ export function recordsBlock(citations, options = {}) {
     const type = citationType(citation);
     const id = citationId(citation);
     const meta = metadataFor(options.metadata, id);
-    const metaLabel = metadataLabel(meta) || String(citation.label || '').trim();
-    const detail = metadataDetail(meta) || String(citation.detail || '').trim();
+    const metaLabel = localizeClinicalText(
+      metadataLabel(meta) || String(citation.label || '').trim(),
+    );
+    const detail = localizeClinicalText(
+      metadataDetail(meta) || String(citation.detail || '').trim(),
+    );
     if (!type && !id && !metaLabel) continue;
     const key = `${type}|${id || metaLabel}`;
     if (seen.has(key)) continue;

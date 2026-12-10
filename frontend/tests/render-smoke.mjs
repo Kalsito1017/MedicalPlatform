@@ -1549,6 +1549,101 @@ await check('patient detail renders demographics, summary, labs, prescriptions',
   assertContains(rx, 'Three times daily', 'frequency missing');
 });
 
+await check('patient English view localizes seeded Bulgarian clinical vocabulary', async () => {
+  const previousLanguage = i18n.getLanguage();
+  i18n.setLanguage('en');
+  try {
+    const bgSummary = {
+      ...SUMMARY,
+      latest_labs: [
+        { test_name: 'Калий (K)', value_num: '5.68', unit: 'mmol/L', collected_at: '2026-10-07' },
+      ],
+      active_prescriptions: [
+        {
+          medication_name: 'Амлодипин',
+          dose_amount: '10',
+          dose_unit: 'mg',
+          route: 'перорално',
+          frequency: 'веднъж дневно',
+        },
+      ],
+      diagnoses: [
+        { id: 'dx-bg', code: 'N18.3', name: 'Хронична бъбречна болест, стадий 3', status: 'active' },
+      ],
+      encounters: [
+        {
+          id: 'e-bg',
+          encounter_type: 'chronic disease review',
+          occurred_at: '2026-10-07',
+          summary: 'Контрол на хронично заболяване — преглед на медикаментите.',
+        },
+      ],
+      medication_responses: [
+        {
+          medication: 'Амлодипин',
+          trend: 'improved',
+          metric_name: 'Systolic blood pressure',
+          baseline: { value: 159 },
+          current: { value: 134 },
+          unit: 'mmHg',
+        },
+      ],
+    };
+    const bgLabs = {
+      ...LABS,
+      items: [{ ...LABS.items[0], test_name: 'Калий (K)', test_code: 'K', unit: 'mmol/L' }],
+    };
+    const bgRx = {
+      ...PRESCRIPTIONS,
+      items: [{
+        ...PRESCRIPTIONS.items[0],
+        medication_name: 'Амлодипин',
+        route: 'перорално',
+        frequency: 'веднъж дневно',
+      }],
+    };
+    globalThis.fetch = makeFetch({
+      patient: PATIENT,
+      summary: bgSummary,
+      labs: bgLabs,
+      prescriptions: bgRx,
+    });
+    const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+    globalThis.location.search = '?id=p1';
+    await freshPage('patient.js');
+    await settle();
+
+    const summary = textOf(document.getElementById('summary-region'));
+    assertContains(summary, 'Amlodipine', 'English summary medication missing');
+    assertContains(summary, 'Potassium (K)', 'English summary lab missing');
+    assertContains(summary, 'Chronic kidney disease, stage 3', 'English diagnosis missing');
+    assert(!summary.includes('Амлодипин') && !summary.includes('Калий (K)'), 'Bulgarian clinical text leaked into English summary');
+    const encounters = textOf(document.getElementById('encounters-region'));
+    assertContains(encounters, 'Chronic disease review — medication review.', 'English encounter summary missing');
+
+    await document.getElementById('tab-labs').dispatch('click');
+    await settle();
+    assertContains(textOf(document.getElementById('labs-region')), 'Potassium (K)', 'English lab table missing');
+    assert(!textOf(document.getElementById('labs-region')).includes('Калий (K)'), 'Bulgarian lab name leaked into English labs');
+
+    await document.getElementById('tab-prescriptions').dispatch('click');
+    await settle();
+    const rx = textOf(document.getElementById('prescriptions-region'));
+    assertContains(rx, 'Amlodipine', 'English medication row missing');
+    assertContains(rx, 'oral', 'English route missing');
+    assertContains(rx, 'once daily', 'English frequency missing');
+    assert(!rx.includes('перорално') && !rx.includes('веднъж дневно'), 'Bulgarian directions leaked into English prescriptions');
+
+    i18n.setLanguage('bg');
+    i18n.applyLanguage(document.body);
+    await settle();
+    assertContains(textOf(document.getElementById('prescriptions-region')), 'Амлодипин', 'Bulgarian medication not restored');
+    assertContains(textOf(document.getElementById('labs-region')), 'Калий (K)', 'Bulgarian lab name not restored');
+  } finally {
+    i18n.setLanguage(previousLanguage);
+  }
+});
+
 await check('patient diagnosis block shows ICD-10 codes and gates assignment by role', async () => {
   const summaryWithDiagnoses = { ...SUMMARY, diagnoses: PATIENT_DIAGNOSES.items };
 
@@ -2155,6 +2250,50 @@ await check('AI panel is not interactive without permission to view patients', a
     'only available to accounts that can view this patient',
     'permission note missing',
   );
+});
+
+await check('clinical display vocabulary localizes only in English', async () => {
+  const clinical = await import(`${JS}clinical-i18n.js?clinical-test=${Date.now()}`);
+  const previousLanguage = i18n.getLanguage();
+  try {
+    i18n.setLanguage('en');
+    assertEqualLocal(clinical.localizeClinicalText('Калий (K)'), 'Potassium (K)', 'lab test translation missing');
+    assertEqualLocal(clinical.localizeClinicalText('Амлодипин'), 'Amlodipine', 'medication translation missing');
+    assertEqualLocal(clinical.localizeClinicalText('перорално'), 'oral', 'route translation missing');
+    assertEqualLocal(clinical.localizeClinicalText('веднъж дневно'), 'once daily', 'frequency translation missing');
+    assertEqualLocal(
+      clinical.localizeClinicalText('Амбулаторен преглед — контрола на кръвното налягане.'),
+      'Outpatient visit — blood pressure review.',
+      'encounter summary translation missing',
+    );
+    assertEqualLocal(
+      clinical.localizeClinicalText('Хронична бъбречна болест, стадий 3'),
+      'Chronic kidney disease, stage 3',
+      'diagnosis translation missing',
+    );
+    const note = clinical.localizeClinicalText(
+      'Бележка за Иван. Оплаквания: умора, световъртеж при изправяне. Оценка: анемия: хемоглобинът е под референтните стойности, вероятно желязодефицитна. Предложен план: повторно изследване на хемоглобин и феритин след 6 седмици; обмисляне на изследвания на желязния статус.',
+    );
+    assertContains(note, 'Note for Иван.', 'note heading translation missing');
+    assertContains(note, 'Symptoms: fatigue, dizziness on standing.', 'note symptoms translation missing');
+    assertContains(note, 'Assessment: anemia:', 'note assessment translation missing');
+    assertContains(note, 'Proposed plan: repeat hemoglobin and ferritin in 6 weeks', 'note plan translation missing');
+    assertEqualLocal(clinical.localizeClinicalText('Free text not in the catalogue'), 'Free text not in the catalogue', 'unknown clinical text must pass through');
+    assertContains(
+      clinical.localizeClinicalAnswer('**Амлодипин** 10 mg once daily; potassium is high.'),
+      '**Amlodipine** 10 mg once daily',
+      'English answer copied a Bulgarian medication name',
+    );
+    assertEqualLocal(
+      clinical.localizeClinicalAnswer('Това е български отговор с Амлодипин.'),
+      'Това е български отговор с Амлодипин.',
+      'Bulgarian answers must not be rewritten as English',
+    );
+    i18n.setLanguage('bg');
+    assertEqualLocal(clinical.localizeClinicalText('Калий (K)'), 'Калий (K)', 'Bulgarian must keep stored clinical text');
+  } finally {
+    i18n.setLanguage(previousLanguage);
+  }
 });
 
 /* ------------------------------------------------- AI Assistant page (general) */
@@ -2779,6 +2918,11 @@ await check('AI Patient submits a background job and renders the completed answe
     textOf(document.getElementById('ai-response-region')),
     'The latest haemoglobin is 13.5 g/dL.',
     'AI Patient completed answer missing',
+  );
+  assertEqualLocal(
+    document.getElementById('ai-quick-suggestions').hidden,
+    true,
+    'completed first answer must collapse the quick suggestions',
   );
 });
 
@@ -4322,7 +4466,7 @@ await check('AI panel history is filtered to the patient and grows without a rel
   assertContains(textOf(firstEntry), '13.5 g/dL', 'new answer missing from history');
 });
 
-await check('AI panel quick action "Summarize this patient" fills the composer and sends', async () => {
+await check('AI panel quick action "Summarize this patient" sends without filling the composer', async () => {
   const calls = [];
   globalThis.fetch = makeFetch({
     calls,
@@ -4353,10 +4497,10 @@ await check('AI panel quick action "Summarize this patient" fills the composer a
   const body = JSON.parse(askCall.init.body);
   assertEqualLocal(body.patient_id, 'p1', 'quick action must stay patient-scoped');
   assertContains(body.question, 'Summarize this patient', 'quick action must send the canonical summary question');
-  assertContains(
+  assertEqualLocal(
     document.getElementById('ai-question').value,
-    'Summarize this patient',
-    'quick action must also fill the composer',
+    '',
+    'quick action must not put the internal prompt in the composer',
   );
   assertContains(textOf(document.getElementById('ai-response-region')), '13.5 g/dL', 'quick action answer missing');
 

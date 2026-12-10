@@ -14032,3 +14032,43 @@ body.voice-modal-open {
   overflow-wrap: anywhere;
   line-height: 1.4;
 }
+
+/* AI Patient quick actions follow the AI Assistant reading-first pattern:
+   a vertical, full-width list instead of a horizontal carousel, and no visible
+   composer label/hint stealing height from the conversation. */
+.ai-panel .ai-quick {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.ai-panel .ai-quick .ai-summarize {
+  width: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+}
+
+.ai-panel .ai-quick__suggestions {
+  flex: 0 0 auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 100%;
+  overflow: visible;
+}
+
+.ai-panel .ai-quick__suggestions .chip--action {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: none;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-md);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.ai-panel .ai-composer__hint {
+  display: none;
+}

@@ -301,11 +301,27 @@ await check('patient.html: AI Patient is one bounded scroll with the composer as
     '.ai-quick__suggestions',
     '.ai-quick__toggle',
     '.ai-quick__suggestions[hidden]',
+    'flex-direction: column;',
     '--ai-patient-workspace-height: calc(100dvh - 9rem)',
     'body.ai-patient-view-expanded .ai-panel',
     'font-size: clamp(1.0625rem',
   ]) {
     assert(css.includes(marker), `AI Patient layout CSS missing: ${marker}`);
+  }
+  const patient = await readFile(path.join(jsDir, 'patient.js'), 'utf8');
+  for (const marker of [
+    'localizeClinicalText',
+    'localizeClinicalAnswer',
+    'refreshClinicalSectionsForLanguage',
+    'collapseSuggestionsAfterFirstTurn',
+    'questionOverride: i18n.t(SUMMARY_QUESTION)',
+  ]) {
+    assert(patient.includes(marker), `AI Patient localization/UX guardrail missing: ${marker}`);
+  }
+  assert(!patient.includes('fillComposer(SUMMARY_QUESTION)'), 'Summarize this patient must not fill the composer');
+  const clinical = await readFile(path.join(jsDir, 'clinical-i18n.js'), 'utf8');
+  for (const marker of ['localizeClinicalText', 'localizeClinicalAnswer', 'Калий (K)', 'Амлодипин']) {
+    assert(clinical.includes(marker), `clinical vocabulary map missing: ${marker}`);
   }
 });
 

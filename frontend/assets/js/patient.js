@@ -20,6 +20,7 @@ import * as aiJobs from './ai-jobs.js';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
+import { localizeClinicalAnswer, localizeClinicalText } from './clinical-i18n.js?v=20261210b';
 import * as i18n from './i18n.js';
 import * as markdown from './markdown.js?v=20261203g';
 import * as prefetch from './prefetch.js';
@@ -44,6 +45,10 @@ const state = {
   prescriptionsOffset: 0,
   labsTotal: 0,
   prescriptionsTotal: 0,
+  labsPage: null,
+  prescriptionsPage: null,
+  labTrendsPayload: null,
+  outcomesPayload: null,
 };
 
 // Authorized citation metadata resolved from records this page already loaded.
@@ -186,7 +191,9 @@ function normalizeLab(lab) {
     else if (low != null || high != null) rangeText = String(low != null ? low : high);
   }
   return {
-    name: firstValue(lab, ['test_name', 'name', 'test', 'test_code', 'code']) || 'Unnamed test',
+    name: localizeClinicalText(
+      firstValue(lab, ['test_name', 'name', 'test', 'test_code', 'code']) || 'Unnamed test',
+    ),
     value: firstValue(lab, ['value_num', 'value_text', 'value', 'result', 'result_value']),
     unit: firstValue(lab, ['unit', 'units', 'uom']),
     range: rangeText,
@@ -199,11 +206,12 @@ function normalizePrescription(rx) {
   const dose = firstValue(rx, ['dose_amount', 'dose', 'dose_value', 'strength']);
   const doseUnit = firstValue(rx, ['dose_unit', 'unit', 'strength_unit']);
   return {
-    medication:
+    medication: localizeClinicalText(
       firstValue(rx, ['medication_name', 'medication', 'name', 'drug_name']) || 'Unnamed medication',
+    ),
     dose: dose != null ? `${dose}${doseUnit ? ` ${doseUnit}` : ''}` : null,
-    route: firstValue(rx, ['route', 'route_name']),
-    frequency: firstValue(rx, ['frequency', 'schedule', 'frequency_name']),
+    route: localizeClinicalText(firstValue(rx, ['route', 'route_name'])),
+    frequency: localizeClinicalText(firstValue(rx, ['frequency', 'schedule', 'frequency_name'])),
     status: firstValue(rx, ['status']),
     startDate: firstValue(rx, ['start_date', 'start', 'started_at', 'prescribed_at']),
     endDate: firstValue(rx, ['end_date', 'end', 'ended_at', 'stopped_at']),
@@ -231,7 +239,10 @@ function medLabel(entry) {
     const name = firstValue(entry, ['medication_name', 'medication', 'name', 'drug_name']);
     if (name) {
       const rx = normalizePrescription(entry);
-      return rx.dose ? `${name} (${rx.dose}${rx.route ? `, ${rx.route}` : ''})` : name;
+      const localizedName = rx.medication || name;
+      return rx.dose
+        ? `${localizedName} (${rx.dose}${rx.route ? `, ${rx.route}` : ''})`
+        : localizedName;
     }
   }
   return listItemLabel(entry);
@@ -273,7 +284,7 @@ function renderDiagnosisItem(entry, canWrite) {
   const codeStatus = firstValue(entry, ['code_status']) || (code ? 'unknown' : 'missing');
   const description = diagnosisDescription(entry);
   const review = Boolean(code && codeStatus !== 'confirmed');
-  const name = firstValue(entry, ['name', 'display_name']) || 'Unnamed diagnosis';
+  const name = localizeClinicalText(firstValue(entry, ['name', 'display_name']) || 'Unnamed diagnosis');
   const status = firstValue(entry, ['status']) || 'active';
   return ui.el('li', { class: 'diagnosis-item' },
     ui.el('div', { class: 'diagnosis-item__body' },
@@ -458,7 +469,7 @@ function openIcd10Dialog(diagnosis) {
   const handle = ui.openDialog({
     title: 'Assign ICD-10 code',
     bodyNodes: [
-      ui.el('p', {}, ui.el('strong', { text: firstValue(diagnosis, ['name']) || 'Diagnosis' })),
+      ui.el('p', {}, ui.el('strong', { text: localizeClinicalText(firstValue(diagnosis, ['name']) || 'Diagnosis') })),
       current,
       ui.el('div', { class: 'field' },
         ui.el('label', { for: 'icd10-search-input', text: 'ICD-10 code' }),
@@ -662,7 +673,7 @@ function responseListNode(responses, { compact = true } = {}) {
     const trend = firstValue(response, ['trend']) || 'insufficient_data';
     return ui.el('div', { class: `outcome-response${compact ? ' outcome-response--compact' : ''}` },
       ui.el('div', { class: 'outcome-response__head' },
-        ui.el('strong', { text: firstValue(response, ['medication']) || 'Medication' }),
+        ui.el('strong', { text: localizeClinicalText(firstValue(response, ['medication']) || 'Medication') }),
         ui.el('span', { class: `badge badge--${responseTrendTone(trend)}`, text: responseTrendLabel(trend) }),
       ),
       ui.el('p', { class: 'outcome-response__values', text: responseSummaryText(response) }),
@@ -725,7 +736,7 @@ function renderSummary(summary) {
         ui.el('p', { class: 'last-visit__date', text: ui.displayDate(firstValue(lastVisit, ['occurred_at', 'date'])) || 'Date not recorded' }),
         ui.el('p', { class: 'last-visit__type', text: firstValue(lastVisit, ['encounter_type', 'type']) || 'Visit' }),
         firstValue(lastVisit, ['summary', 'description'])
-          ? ui.el('p', { class: 'text-muted', text: firstValue(lastVisit, ['summary', 'description']) })
+          ? ui.el('p', { class: 'text-muted', text: localizeClinicalText(firstValue(lastVisit, ['summary', 'description'])) })
           : null,
         ui.el('p', { class: 'field-hint', text: `${visitCount} recorded visit${visitCount === 1 ? '' : 's'}` }),
       )
@@ -754,7 +765,7 @@ function renderEncounters(encounters) {
     ? ui.el('ol', { class: 'timeline' }, encounters.map((encounter) => {
         const date = ui.formatDate(firstValue(encounter, ['date', 'encounter_date', 'occurred_at', 'datetime', 'start']));
         const type = firstValue(encounter, ['type', 'encounter_type', 'kind']);
-        const text = firstValue(encounter, ['summary', 'reason', 'description', 'note']);
+        const text = localizeClinicalText(firstValue(encounter, ['summary', 'reason', 'description', 'note']));
         return ui.el('li', { class: 'timeline__item' },
           ui.el('p', { class: 'timeline__meta' },
             ui.el('span', { text: date || 'Date not recorded' }),
@@ -769,6 +780,7 @@ function renderEncounters(encounters) {
 }
 
 async function renderLabTrends(payload) {
+  state.labTrendsPayload = payload;
   const region = document.getElementById('lab-trends-region');
   if (!region) return;
   ui.clear(region);
@@ -798,7 +810,7 @@ async function renderLabTrends(payload) {
   const graphify = await loadGraphify();
   graphify.renderLabTrendPanels(gridHost, {
     series: usable.map((entry) => ({
-      testName: entry.test_name || entry.test_code,
+      testName: localizeClinicalText(entry.test_name || entry.test_code),
       testCode: entry.test_code,
       unit: entry.unit,
       refLow: entry.ref_low,
@@ -821,6 +833,7 @@ async function renderLabTrends(payload) {
 }
 
 async function renderOutcomes(payload) {
+  state.outcomesPayload = payload;
   const region = document.getElementById('outcomes-region');
   if (!region) return;
   ui.clear(region);
@@ -927,7 +940,7 @@ async function renderOutcomes(payload) {
               : null,
           ),
           firstValue(encounter, ['summary'])
-            ? ui.el('p', { class: 'timeline__text', text: firstValue(encounter, ['summary']) })
+            ? ui.el('p', { class: 'timeline__text', text: localizeClinicalText(firstValue(encounter, ['summary'])) })
             : null,
           vitals ? ui.el('p', { class: 'field-hint', text: vitals }) : null,
         );
@@ -973,6 +986,7 @@ function loadOutcomes() {
 }
 
 function renderLabs(page) {
+  state.labsPage = page;
   const region = document.getElementById('labs-region');
   const labs = asList(page.items);
   state.labsTotal = Number.isFinite(page.total) ? page.total : labs.length;
@@ -1040,6 +1054,7 @@ function renderLabs(page) {
 }
 
 function renderPrescriptions(page) {
+  state.prescriptionsPage = page;
   const region = document.getElementById('prescriptions-region');
   const prescriptions = asList(page.items);
   state.prescriptionsTotal = Number.isFinite(page.total)
@@ -1246,8 +1261,7 @@ ui.onReady(async () => {
         group: 'Actions',
         run: () => {
           openAiPatientTab();
-          fillComposer(SUMMARY_QUESTION);
-          askAssistant();
+          askAssistant({ questionOverride: i18n.t(SUMMARY_QUESTION) });
         },
       },
       {
@@ -1302,6 +1316,7 @@ ui.onReady(async () => {
   initRemoveAction(user);
   initCitationNavigation();
   initTabs({ onActivate: ensureTabData });
+  document.addEventListener('medicore:languagechange', refreshClinicalSectionsForLanguage);
 
   // Deep links such as patient.html?id=…#tab-labs open the requested record
   // section without adding another navigation surface.
@@ -1316,8 +1331,7 @@ ui.onReady(async () => {
     // "Prepare Patient Brief" reuses the existing authorized AI Patient
     // summary prompt; it does not add a second briefing generator.
     openAiPatientTab({ focusComposer: false });
-    fillComposer(SUMMARY_QUESTION);
-    await askAssistant();
+    await askAssistant({ questionOverride: i18n.t(SUMMARY_QUESTION) });
   }
   void openPatientJobDeepLink();
 });
@@ -1409,6 +1423,14 @@ function ensureTabData(tab, previous) {
       if (window.__MEDICORE_AI_VIEW?.tab === 'ai-patient') renderAiTranscript();
     });
   }
+}
+
+function refreshClinicalSectionsForLanguage() {
+  if (state.summary) renderSummary(state.summary);
+  if (state.labsPage) renderLabs(state.labsPage);
+  if (state.prescriptionsPage) renderPrescriptions(state.prescriptionsPage);
+  if (state.labTrendsPayload) void renderLabTrends(state.labTrendsPayload);
+  if (state.outcomesPayload) void renderOutcomes(state.outcomesPayload);
 }
 
 function initTabs({ onActivate } = {}) {
@@ -1851,6 +1873,13 @@ function ensurePatientPendingJob(job) {
   return entry;
 }
 
+function collapseSuggestionsAfterFirstTurn() {
+  if (state.aiTurns.length === 1 && patientSuggestionsExpanded) {
+    patientSuggestionsExpanded = false;
+    renderQuickActions();
+  }
+}
+
 function appendCompletedJobTurn(job) {
   if (!job || !job.answer) return false;
   if (state.aiTurns.some((turn) => turn.jobId && String(turn.jobId) === String(job.id))) {
@@ -1868,6 +1897,7 @@ function appendCompletedJobTurn(job) {
     jobId: job.id,
   });
   recordHistoryEntry(job.question || '', payload);
+  collapseSuggestionsAfterFirstTurn();
   return true;
 }
 
@@ -2061,8 +2091,9 @@ function renderQuickActions() {
     class: 'btn btn-primary ai-summarize',
     type: 'button',
     onClick: () => {
-      fillComposer(SUMMARY_QUESTION);
-      askAssistant();
+      // Send the canonical summary prompt directly; never put the internal
+      // prompt into the doctor's editable question field.
+      askAssistant({ questionOverride: i18n.t(SUMMARY_QUESTION) });
     },
   },
     ui.icon('sparkles', 'icon--sm'),
@@ -2286,7 +2317,9 @@ function appendUserTurn(region, question, { fromVoice = false, meta = null, at =
 
 function appendAssistantTurn(region, payload, { at = null } = {}) {
   if (!region) return null;
-  const answer = payload && typeof payload.answer === 'string' ? payload.answer.trim() : '';
+  const answer = localizeClinicalAnswer(
+    payload && typeof payload.answer === 'string' ? payload.answer.trim() : '',
+  );
   const usedTools = Array.isArray(payload && payload.used_tools) ? payload.used_tools : [];
   const citations = Array.isArray(payload && payload.citations) ? payload.citations : [];
 
@@ -2568,10 +2601,7 @@ async function askAssistant({
       userAt,
       assistantAt,
     });
-    if (state.aiTurns.length === 1 && patientSuggestionsExpanded) {
-      patientSuggestionsExpanded = false;
-      renderQuickActions();
-    }
+    collapseSuggestionsAfterFirstTurn();
     recordHistoryEntry(question, payload);
     scrollAssistantIntoView(answerBubble);
     setAiStatus('Answer received.');
