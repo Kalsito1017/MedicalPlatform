@@ -3069,15 +3069,6 @@ a.patient-card:hover {
   color: #ffffff;
 }
 
-.ai-card__subtitle {
-  margin: 0;
-  padding: var(--space-3) var(--space-5);
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  background: var(--color-canvas-alt);
-  border-bottom: 1px solid var(--color-border);
-}
-
 .ai-chat {
   display: flex;
   flex-direction: column;
@@ -11559,7 +11550,6 @@ body.ai-drawer-open {
 }
 
 .ai-viewport-page .ai-card__header,
-.ai-viewport-page .ai-card__subtitle,
 .ai-viewport-page .ai-suggestions {
   flex: 0 0 auto;
 }
@@ -11749,10 +11739,6 @@ body.ai-drawer-open {
 
 .ai-viewport-page .ai-card__context {
   font-size: 0.8125rem;
-}
-
-.ai-viewport-page .ai-card__subtitle {
-  font-size: 0.9375rem;
 }
 
 .ai-viewport-page .ai-rail__head h2 {
@@ -13775,16 +13761,6 @@ body.voice-modal-open {
   font-size: var(--text-xs);
 }
 
-.ai-viewport-page .ai-card__subtitle {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  min-height: 2.5rem;
-  padding: 0 var(--space-5);
-  font-size: 0.875rem;
-  line-height: 1.35;
-}
-
 .ai-viewport-page .ai-suggestions {
   padding: var(--space-2) var(--space-5);
 }
@@ -13810,7 +13786,6 @@ body.voice-modal-open {
   max-width: calc(1080px + 2 * var(--space-5));
 }
 
-.ai-viewport-page .ai-workspace.is-reading-expanded .ai-card__subtitle,
 .ai-viewport-page .ai-workspace.is-reading-expanded .ai-suggestions {
   display: none;
 }
@@ -13943,12 +13918,6 @@ body.voice-modal-open {
     font-size: 1.125rem;
   }
 
-  .ai-viewport-page .ai-card__subtitle {
-    min-height: 2.25rem;
-    padding-inline: var(--space-3);
-    font-size: 0.8125rem;
-  }
-
   .ai-viewport-page .ai-suggestions {
     padding-inline: var(--space-3);
   }
@@ -14038,4 +14007,28 @@ body.voice-modal-open {
 
 .ai-viewport-page .ai-composer {
   min-height: 5.9rem;
+}
+
+/* AI Assistant suggestions read as a vertical list, not a horizontal carousel.
+   The four starter questions are full-width rows with normal wrapping; the
+   strip disappears after the first answer, so it never competes with the
+   transcript during a conversation. */
+.ai-viewport-page .ai-suggestions {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--space-2);
+  overflow-x: visible;
+  overflow-y: visible;
+}
+
+.ai-viewport-page .ai-suggestions .chip--action {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-md);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }

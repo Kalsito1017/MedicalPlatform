@@ -268,19 +268,27 @@ headings 700 weight, tight leading.
     question and timestamps are relative. Empty, loading, error+retry and
     no-search-results states are explicit.
   - right pane: a 74px gradient AI header with the AI mark, **AI Assistant**,
-    **General lookup**, **Conversations** and **Expand view**; a 40px
-    informational strip; suggested questions while the conversation is empty;
+    **General lookup**, **Conversations** and **Expand view**; suggested
+    questions while the conversation is empty, presented as a vertical column
+    of full-width rows rather than a horizontal carousel;
     the transcript (`#ai-response-region`); and the composer. The 19px answer
     type is document-first: H3 22px, H4 19px, 16px tables, 14px source
     references and 13px metadata. User messages are right-aligned bubbles;
     assistant answers are readable Markdown with heading hierarchy, lists,
     tables in keyboard-focusable scroll regions, source chips,
-    record-citation links and a **Copy** action with feedback. Pending answers
-    show the heart loader and **Stop**; 503, 429 and generic errors stay inline.
-    Suggested questions fill the composer and are never auto-sent.
+    record-citation links and a **Copy** action with feedback. The
+    **Records consulted** disclosure uses authorized citation labels/details:
+    patient name + MRN, visit type + date, lab test + value/date, and
+    medication/status where the server resolved them. Embedded labels never
+    override the safer metadata already loaded by a patient page; unknown or
+    inaccessible references fall back to the generic type label and never expose
+    a raw id. Pending answers show the heart loader and **Stop**; 503, 429 and
+    generic errors stay inline. Suggested questions fill the composer and are
+    never auto-sent. The empty conversation has no redundant placeholder
+    sentence; the suggestion chips and composer are the empty state.
   - viewport layout: the page body/app shell is exactly `100dvh` with no page
     scroll. The main column is a flex column; the AI card is a flex column with
-    fixed 74px header / 40px strip, a `flex: 1; min-height: 0` transcript that
+    fixed 74px header, a `flex: 1; min-height: 0` transcript that
     is the **only** vertical scroller in the chat, and a composer that is a
     separate `flex: 0 0 auto` sibling after it. The outer card has no padding;
     its sections own their spacing. The transcript/reading column maxes at
@@ -295,7 +303,7 @@ headings 700 weight, tight leading.
     away and restored when returning; the transcript scrolls to bottom for new
     answers.
   - expanded reading view: the small **Expand view** control collapses the rail,
-    hides the informational strip and suggestions, widens the transcript to
+    hides the suggestions, widens the transcript to
     1080px and the composer to match, and leaves the global nav/topbar/composer
     intact. **Collapse view** restores the previous rail state. The control uses
     `aria-pressed` and a translated visible/accessibility label; it is hidden at

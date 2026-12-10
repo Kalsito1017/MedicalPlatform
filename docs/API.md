@@ -722,7 +722,7 @@ UTC timestamp as an input it can choose.
 | GET | `/api/v1/ai/jobs` | `patient:read` | The caller's active jobs plus completed/failed jobs not yet acknowledged, newest first, in the standard `{items,total,limit,offset}` envelope. Every row is owner-scoped; another user's job is never returned. Query `limit`/`offset` only. Acknowledged terminal jobs disappear from this notification feed. |
 | GET | `/api/v1/ai/jobs/{job_id}` | `patient:read` | One owned job with `{..., status, error: {code,message}\|null}`. Completed rows additionally return the owner-only `answer`, `used_tools`, `citations`, `model`. Patient-scoped jobs re-check current patient access; a foreign/unknown/inaccessible job is `404 not_found`. |
 | POST | `/api/v1/ai/jobs/{job_id}/ack` | `patient:read` | Acknowledge an owned terminal job after showing its toast. `204`, idempotent; foreign/unknown is `404`. CSRF-protected. |
-| GET | `/api/v1/ai/conversations` | `patient:read` | **Conversation history (new, wave V).** The caller's **own** persisted exchanges, newest first, in the standard pagination envelope `{ "items", "total", "limit", "offset" }` (`limit` 1–100 default 20, `offset` ≥ 0). Query: `patient_id` (optional UUID filter — patient-scoped exchanges only), `limit`, `offset`; unknown query parameters are `400 validation_error`. Each item: `{ "id", "patient_id", "question", "answer", "used_tools", "citations", "model", "created_at" }` where `patient_id` is `null` for general-lookup questions, `citations` are the `{type, id}` references as in the ask response, and `created_at` is ISO-8601 UTC `Z`. 401 anonymous; 403 without `patient:read`. Rows of other users are **never** returned (server-side `user_id` scoping; a foreign read is simply empty). |
+| GET | `/api/v1/ai/conversations` | `patient:read` | **Conversation history (new, wave V).** The caller's **own** persisted exchanges, newest first, in the standard pagination envelope `{ "items", "total", "limit", "offset" }` (`limit` 1–100 default 20, `offset` ≥ 0). Query: `patient_id` (optional UUID filter — patient-scoped exchanges only), `limit`, `offset`; unknown query parameters are `400 validation_error`. Each item: `{ "id", "patient_id", "question", "answer", "used_tools", "citations", "model", "created_at" }` where `patient_id` is `null` for general-lookup questions, `citations` are the canonical `{type, id}` references as in the ask response, with optional `label`/`detail` display metadata, and `created_at` is ISO-8601 UTC `Z`. 401 anonymous; 403 without `patient:read`. Rows of other users are **never** returned (server-side `user_id` scoping; a foreign read is simply empty). |
 | DELETE | `/api/v1/ai/conversations` | `patient:read` | Clear the caller's **entire own** history. `204` empty body. Audited as `ai.history.clear` (metadata only). CSRF-protected. |
 | DELETE | `/api/v1/ai/conversations/{conversation_id}` | `patient:read` | Delete one **own** exchange. `204`; a foreign or unknown id is `404 not_found` (concealment) and changes nothing. Audited as `ai.history.delete` (metadata only). CSRF-protected. |
 | GET | `/api/v1/ai/threads` | `patient:read` | **Multi-turn threads (new, 2026-12-03).** The caller's own thread summaries, newest activity first, in the standard `{ "items", "total", "limit", "offset" }` envelope (`limit` 1–100 default 20, `offset` ≥ 0). Query: `pinned=true\|false`, `scope=general\|patient`, `patient_id` (required with `scope=patient`; rejected with `scope=general`), `q` (1–100 chars, case-insensitive title/message search), `limit`, `offset`; unknown parameters are `400 validation_error`. Items: `{ "id", "patient_id", "title", "pinned", "message_count", "created_at", "updated_at" }`. Owner-scoped server-side; a foreign or inaccessible patient thread is `404 not_found`. |
@@ -732,6 +732,15 @@ UTC timestamp as an input it can choose.
 | PATCH | `/api/v1/ai/threads/{thread_id}` | `patient:read` | Update only the caller's own thread. Body `{ "title"?: string, "pinned"?: boolean }` (at least one). Returns the updated ThreadOut. Foreign/unknown is `404`. CSRF-protected. |
 | DELETE | `/api/v1/ai/threads/{thread_id}` | `patient:read` | Delete one own thread and cascade its messages. `204`; foreign/unknown is `404` (concealment). Audited as `ai.history.delete` with resource type `ai_thread` (metadata only). CSRF-protected. |
 | DELETE | `/api/v1/ai/threads` | `patient:read` | Clear **all** own threads **and** the legacy per-exchange history in one action so the two stores cannot diverge. `204`. Audited as `ai.history.clear` (metadata only). CSRF-protected. |
+
+**Citation metadata.** Every citation keeps the canonical `{type, id}` reference
+and may also include optional `label`/`detail` display strings resolved from
+records the caller can read: patient name/MRN, visit type/date, lab test/value
+and date, or medication/status. These are presentation hints only; clients must
+not infer labels for unknown records. Metadata is persisted with history and
+thread messages and is omitted when unavailable (for example, a malformed or
+inaccessible reference). The AI endpoint never returns note bodies, symptoms,
+assessments, prompts or answer text in citation metadata.
 
 **Conversation history semantics** (storage: `admin.ai_conversation`, see
 `backend/app/models/ai.py`): per-user **private** history of synthetic-demo
@@ -782,7 +791,7 @@ toast through `POST /ai/jobs/{id}/ack`.
   caller is authorized for (e.g. "who is on metformin?"). The model may search
   patients and read their records via the same seven MCP tools under the same
   authorization; `citations` may reference multiple patients (`{type, id}`
-  entries as in patient mode). Requires `patient:read` — users without clinical
+  entries as in patient mode, with optional `label`/`detail` display metadata). Requires `patient:read` — users without clinical
   read access get `403`, exactly as for clinical reads.
 
 Bounds differ only in the tool-round cap: patient-scoped questions allow

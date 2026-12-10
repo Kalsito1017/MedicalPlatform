@@ -192,6 +192,21 @@ async def test_tool_loop_answers_a_seeded_data_question(
     assert ("lab_result", str(clinical_data.lab_ids[1])) in citation_ids
     assert ("prescription", str(clinical_data.prescription_ids[0])) in citation_ids
 
+    by_key = {(c["type"], c["id"]): c for c in body["citations"]}
+    patient_citation = by_key[("patient", patient_id)]
+    assert patient_citation["label"] == clinical_data.patient_name
+    assert patient_citation["detail"] == clinical_data.patient_mrn
+    encounter_citation = by_key[("encounter", str(clinical_data.encounter_id))]
+    assert encounter_citation["label"] == "Annual Exam"
+    assert clinical_data.patient_mrn in encounter_citation["detail"]
+    lab_citation = by_key[("lab_result", str(clinical_data.lab_ids[1]))]
+    assert lab_citation["label"] == "Glucose, fasting"
+    assert "6.1 mg/dL" in lab_citation["detail"]
+    assert clinical_data.patient_name in lab_citation["detail"]
+    prescription_citation = by_key[("prescription", str(clinical_data.prescription_ids[0]))]
+    assert prescription_citation["label"] == "Metformin"
+    assert clinical_data.patient_mrn in prescription_citation["detail"]
+
     # The model received the seven-tool allowlist and retrieved DATA in a marked block.
     first, second = scripted.calls[0], scripted.calls[1]
     tool_names = {t["function"]["name"] for t in first["tools"]}
@@ -229,7 +244,12 @@ async def test_missing_data_is_reported_not_invented(
 
     body = response.json()
     assert "No encounters" in body["answer"]
-    assert body["citations"] == [{"type": "patient", "id": empty_id}]
+    assert len(body["citations"]) == 1
+    citation = body["citations"][0]
+    assert citation["type"] == "patient"
+    assert citation["id"] == empty_id
+    assert citation["label"] == clinical_data.empty_patient_name
+    assert citation["detail"] == f"MRN-T{clinical_data.token}B"
 
     tool_payload = scripted.calls[1]["messages"][-1]["content"]
     assert '"encounters": []' in tool_payload

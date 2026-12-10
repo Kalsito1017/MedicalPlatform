@@ -81,6 +81,7 @@ from app.schemas.ai import (
 )
 from app.schemas.common import Page
 from app.services import ai_history, ai_threads
+from app.services.ai_citations import enrich_citations
 from app.services.access import check_patient_access
 
 router = APIRouter(tags=["ai"])
@@ -301,6 +302,14 @@ async def ask(
             citations.append(Citation.model_validate(reference))
         except ValidationError:
             continue  # never fail the answer on a malformed reference
+    citations = [
+        Citation.model_validate(entry)
+        for entry in await enrich_citations(
+            db,
+            [citation.model_dump(exclude_none=True) for citation in citations],
+            principal,
+        )
+    ]
 
     # Persist the exchange to the caller's private history before the single
     # commit below: one transaction for history row + ai.ask audit event, so a

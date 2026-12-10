@@ -139,8 +139,8 @@ export function recordsBlock(citations, options = {}) {
     const type = citationType(citation);
     const id = citationId(citation);
     const meta = metadataFor(options.metadata, id);
-    const metaLabel = metadataLabel(meta);
-    const detail = metadataDetail(meta);
+    const metaLabel = metadataLabel(meta) || String(citation.label || '').trim();
+    const detail = metadataDetail(meta) || String(citation.detail || '').trim();
     if (!type && !id && !metaLabel) continue;
     const key = `${type}|${id || metaLabel}`;
     if (seen.has(key)) continue;
