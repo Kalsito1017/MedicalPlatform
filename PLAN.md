@@ -1875,3 +1875,9 @@ Start with **Phase 0 only**. Inspect the repository, establish the baseline, and
 - Real Chromium against Docker with MRN-0024: a Bulgarian custom question cleared immediately on send, stayed empty after the completed answer and rendered the expected Bulgarian response. Screenshot: `docs/screenshots/patient-ai-cleared-composer-1570x826.png`.
 - Files changed: `frontend/assets/js/patient.js`, `frontend/tests/render-smoke.mjs`, `frontend/DESIGN.md`, this entry, and the screenshot.
 - Verification: backend unchanged (last full run **814 passed, 5 skipped**); frontend smoke **287/287**, render **154/154**, i18n **17/17**, graphify **4/4**, print **10/10**, Markdown **21/21**, voice **6/6**; security scan **PASS**.
+
+### 2026-12-11 — Remove the AI Assistant help card
+- Removed the large **Need help?** sidebar card from the AI Assistant page. About, Privacy and Terms remain reachable through a compact bottom-left legal link row; authenticated sidebar footers on other pages are unchanged.
+- Kept the existing About dialog hook and legal links so the required chrome/security links remain present. Updated the shell smoke contract to assert the help card is absent specifically on `ai.html` and present elsewhere.
+- Verification: frontend smoke **287/287**, render **154/154**, i18n **17/17**, graphify **4/4**, print **10/10**, Markdown **21/21**, voice **6/6**, security **PASS**. Updated `ai-assistant-1570x826.png` plus the conversation rail desktop/mobile screenshots.
+- Files changed: `frontend/ai.html`, `frontend/assets/css/styles.css`, `frontend/tests/smoke.mjs`, `frontend/DESIGN.md`, this entry, and AI screenshots.

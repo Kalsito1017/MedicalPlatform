@@ -1315,7 +1315,11 @@ for (const file of SHELL_PAGES) {
     assert(source.includes('class="app-shell"'), 'missing app shell');
     assert(source.includes('class="sidebar"'), 'missing sidebar');
     assert(source.includes('class="topbar"'), 'missing topbar');
-    assert(source.includes('class="help-card"'), 'missing sidebar help card');
+    if (file === 'ai.html') {
+      assert(!source.includes('class="help-card"'), 'AI Assistant must not carry the sidebar help card');
+    } else {
+      assert(source.includes('class="help-card"'), 'missing sidebar help card');
+    }
     assert(source.includes('class="brand__mark"'), 'missing brand mark');
     assert(source.includes('MediCore'), 'missing product brand');
   });

@@ -279,7 +279,9 @@ headings 700 weight, tight leading.
   topbar, with the AI workspace in the main column:
   - shell: the normal permission-filtered navigation sidebar and topbar. The
     topbar keeps **Search & commands** and the real `#user-area` account chip
-    with language, theme and profile controls.
+    with language, theme and profile controls. The former large **Need help?**
+    sidebar card is removed on this page; About/Privacy/Terms remain available
+    as a compact bottom-left legal link row.
   - main column: no visible duplicate page heading; the semantic `h1` is
     visually hidden and the app-owned gradient header is the reading surface's
     title. The two-pane workspace uses the full app column with a 16px gutter
