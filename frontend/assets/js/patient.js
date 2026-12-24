@@ -2476,10 +2476,20 @@ async function askAssistant({
   const region = document.getElementById('ai-response-region');
   const submit = document.getElementById('ai-submit');
   const cancel = document.getElementById('ai-stop');
+  const fromInput = questionOverride == null;
   const rawQuestion = questionOverride != null
     ? questionOverride
     : (input ? input.value : '');
   const question = String(rawQuestion || '').trim();
+  const clearSentComposer = () => {
+    // A question that came from the field belongs to the sent turn; clear it so
+    // the doctor never mistakes it for an unsent draft. Override actions
+    // (Summarize this patient) intentionally leave an unrelated draft alone.
+    if (!fromInput || !input) return;
+    input.value = '';
+    syncQuestionCounter();
+    syncSendButton();
+  };
 
   if (patientVoice.input && patientVoice.input.isBusy()) {
     setAiStatus('Finish or cancel the voice recording first.');
@@ -2576,6 +2586,7 @@ async function askAssistant({
       }
       setAiStatus('AI Patient is working in the background.');
       aiJobs.notifyAiJobCreated();
+      clearSentComposer();
       scrollChatToBottom();
       return;
     }
@@ -2603,6 +2614,7 @@ async function askAssistant({
     });
     collapseSuggestionsAfterFirstTurn();
     recordHistoryEntry(question, payload);
+    clearSentComposer();
     scrollAssistantIntoView(answerBubble);
     setAiStatus('Answer received.');
   } catch (error) {

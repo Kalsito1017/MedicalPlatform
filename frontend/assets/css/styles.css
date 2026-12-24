@@ -14158,3 +14158,32 @@ body.voice-modal-open {
     opacity: 0.55;
   }
 }
+
+/* AI Assistant keeps legal access without the former large help card. */
+.ai-viewport-page .sidebar__legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-top: auto;
+  padding: var(--space-4) var(--space-3) 0;
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.ai-viewport-page .sidebar__legal a,
+.ai-viewport-page .sidebar__legal .link-button {
+  color: var(--color-text-muted);
+  font-size: inherit;
+}
+
+.ai-viewport-page .sidebar__legal a:hover,
+.ai-viewport-page .sidebar__legal .link-button:hover {
+  color: var(--color-text);
+}
+
+@media (max-width: 959px) {
+  .ai-viewport-page .sidebar__legal {
+    display: none;
+  }
+}

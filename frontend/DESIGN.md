@@ -232,9 +232,12 @@ headings 700 weight, tight leading.
     controls stay inside the composer. Accounts without `appointment:write` do
     not see the microphone. The visible composer label and keyboard hint were
     removed to match the AI Assistant: the field label is visually hidden and
-    the placeholder carries the instruction. It is a compact single row
-    (~90px on desktop): one-line textarea that auto-grows to 7rem and the
-    controls aligned at the end. Long drafts scroll inside the textarea only after it
+    the placeholder carries the instruction. A typed, suggested or voice message
+    that was sent from the field clears immediately once the job/request is
+    accepted, so it cannot be mistaken for an unsent draft. Override actions such
+    as **Summarize this patient** leave an unrelated draft alone. It is a compact
+    single row (~90px on desktop): one-line textarea that auto-grows to 7rem and
+    the controls aligned at the end. Long drafts scroll inside the textarea only after it
     reaches its maximum height; the conversation shrinks and the composer stays
     visible. Voice transcription appends to the editable draft, the microphone
     returns to idle for another recording, and the doctor must confirm with
@@ -276,7 +279,9 @@ headings 700 weight, tight leading.
   topbar, with the AI workspace in the main column:
   - shell: the normal permission-filtered navigation sidebar and topbar. The
     topbar keeps **Search & commands** and the real `#user-area` account chip
-    with language, theme and profile controls.
+    with language, theme and profile controls. The former large **Need help?**
+    sidebar card is removed on this page; About/Privacy/Terms remain available
+    as a compact bottom-left legal link row.
   - main column: no visible duplicate page heading; the semantic `h1` is
     visually hidden and the app-owned gradient header is the reading surface's
     title. The two-pane workspace uses the full app column with a 16px gutter

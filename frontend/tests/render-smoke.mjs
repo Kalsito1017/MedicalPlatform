@@ -2070,6 +2070,7 @@ await check('AI panel renders the answer with tools and citations', async () => 
   const body = JSON.parse(askCall.init.body);
   assertEqualLocal(body.patient_id, 'p1', 'patient_id missing from the AI request');
   assertEqualLocal(body.question, 'What is the latest haemoglobin?', 'question missing from the AI request');
+  assertEqualLocal(input.value, '', 'a sent typed question must clear the AI Patient composer');
 
   const region = textOf(document.getElementById('ai-response-region'));
   assertContains(region, 'The latest haemoglobin is 13.5 g/dL.', 'answer text missing');
@@ -2905,6 +2906,7 @@ await check('AI Patient submits a background job and renders the completed answe
     'AI Patient background job endpoint not called',
   );
   assert(!calls.some((call) => call.url.includes('/ai/ask')), 'AI Patient job flow must not call sync ask');
+  assertEqualLocal(input.value, '', 'the AI Patient composer must clear as soon as the job is accepted');
   assertContains(
     textOf(document.getElementById('ai-response-region')),
     'AI Patient is working in the background',
@@ -2925,6 +2927,7 @@ await check('AI Patient submits a background job and renders the completed answe
     true,
     'completed first answer must collapse the quick suggestions',
   );
+  assertEqualLocal(input.value, '', 'the composer must stay empty after the completed answer');
 });
 
 await check('AI page fills suggestion chips in the active language', async () => {
@@ -3976,7 +3979,8 @@ await check('AI panel send button sends and compose is disabled while in flight'
   await settle();
   assertContains(textOf(document.getElementById('ai-response-region')), '13.5 g/dL', 'answer missing after the send button');
   assertEqualLocal(input.disabled, false, 'compose must re-enable when the request finishes');
-  assertEqualLocal(send.disabled, false, 'the send button must re-enable when the request finishes');
+  assertEqualLocal(input.value, '', 'a sent typed question must leave the composer empty');
+  assertEqualLocal(send.disabled, true, 'the send button stays disabled while the cleared composer is empty');
 });
 
 await check('AI page loading title follows the Bulgarian interface', async () => {
