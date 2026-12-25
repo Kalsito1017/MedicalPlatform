@@ -44,7 +44,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authorization.policy import Principal, has_permission
+from app.authorization.policy import Principal, principal_has_permission
 from app.config import Settings
 from app.errors import RateLimited
 from app.llm.limiter import SlidingWindowRateLimiter
@@ -244,7 +244,7 @@ async def _minimize_transcript(
     """Redact exact authorized patient names and MRN-like identifiers."""
     minimized = _MRN_CANONICAL_RE.sub("[MRN]", text)
     minimized = _MRN_SPACED_RE.sub("[MRN]", minimized)
-    if not has_permission(principal.roles, "patient:read"):
+    if not principal_has_permission(principal, "patient:read"):
         # No authorized patient lookup is available: conservatively redact
         # name-like phrases rather than sending them to the model.
         return _NAME_CANDIDATE_RE.sub("[PATIENT_NAME]", minimized)

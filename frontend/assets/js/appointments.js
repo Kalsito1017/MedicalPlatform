@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import * as api from './api.js';
+import { appointmentTypeLabel, canonicalAppointmentType } from './appointment-types.js';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
@@ -63,6 +64,8 @@ const DAY_NAMES_FULL = [
 const STATUS_LABEL = {
   scheduled: 'Scheduled',
   confirmed: 'Confirmed',
+  arrived: 'Arrived',
+  in_room: 'In room',
   completed: 'Completed',
   cancelled: 'Cancelled',
   no_show: 'No show',
@@ -70,6 +73,8 @@ const STATUS_LABEL = {
 const STATUS_BADGE = {
   scheduled: 'badge--info',
   confirmed: 'badge--ok',
+  arrived: 'badge--warn',
+  in_room: 'badge--info',
   completed: 'badge--neutral',
   cancelled: 'badge--alert',
   no_show: 'badge--warn',
@@ -85,10 +90,12 @@ const state = {
   timezone: CLINIC_TZ,
   isAdmin: false,
   isNurse: false,
+  isClinicScheduler: false,
   canWrite: false,
   canManage: false,
   canExport: false,
   doctors: [],
+  configDoctors: null,
   doctorId: null,
   mode: 'calendar',
   view: 'month',
@@ -99,6 +106,7 @@ const state = {
   activeExpiryTimer: null,
   slots: null,
   availability: null,
+  waiting: { items: [], counts: null, date: null, doctorId: '', loading: false },
   history: {
     items: [],
     total: 0,
@@ -455,30 +463,46 @@ function utcToClinicInput(iso) {
 /* --------------------------------------------------------------- API helpers */
 
 function doctorQuery() {
-  return state.isAdmin && state.doctorId ? { doctor_id: state.doctorId } : undefined;
+  return state.isClinicScheduler && state.doctorId ? { doctor_id: state.doctorId } : undefined;
 }
 
 function scopedQuery(extra = {}) {
   const query = { ...extra };
-  if (state.isAdmin && state.doctorId) query.doctor_id = state.doctorId;
+  if (state.isClinicScheduler && state.doctorId) query.doctor_id = state.doctorId;
   return query;
 }
 
 async function loadConfig() {
   const config = await api.get('/appointments/config');
   state.timezone = config.timezone || CLINIC_TZ;
+  state.configDoctors = Array.isArray(config.doctors) ? config.doctors : null;
 }
 
 async function loadDoctors() {
-  if (!state.isAdmin) {
-    if (state.isNurse) {
-      // Nurses get the clinic-wide read-only schedule, not a doctor selector.
-      state.doctors = [];
-      state.doctorId = null;
-      return;
-    }
+  if (!state.isAdmin && !state.isNurse) {
     state.doctors = [{ id: state.me.id, display_name: state.me.display_name || 'My calendar' }];
     state.doctorId = state.me.id;
+    return;
+  }
+  if (state.isNurse && !state.isClinicScheduler) {
+    // When clinic policy disables nurse scheduling, nurses keep the
+    // clinic-wide read-only schedule and do not get a doctor selector.
+    state.doctors = [];
+    state.doctorId = null;
+    return;
+  }
+  if (Array.isArray(state.configDoctors)) {
+    state.doctors = state.configDoctors
+      .slice()
+      .sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)));
+    if (!state.doctors.some((doctor) => doctor.id === state.doctorId)) {
+      state.doctorId = state.doctors[0] ? state.doctors[0].id : null;
+    }
+    return;
+  }
+  if (!state.isAdmin) {
+    state.doctors = [];
+    state.doctorId = null;
     return;
   }
   const page = await api.get('/staff', { limit: 100 });
@@ -531,7 +555,7 @@ function appointmentChip(appointment) {
     },
     ui.el('span', { class: 'appointment-chip__time', text: formatClinicTime(appointment.start_at) }),
     ui.el('span', { class: 'appointment-chip__name', text: appointment.patient_display_name }),
-    state.isAdmin
+    state.isClinicScheduler
       ? ui.el('span', { class: 'appointment-chip__meta', text: appointment.doctor_display_name })
       : null
   );
@@ -683,7 +707,7 @@ function renderDay(root, availability) {
           onClick: () => openAppointmentDetail(appointment),
         },
         ui.el('span', { class: 'timeline__patient', text: appointment.patient_display_name }),
-        ui.el('span', { class: 'timeline__meta', text: `${appointment.appointment_type || 'Appointment'} · ${appointment.duration_minutes} min` }),
+        ui.el('span', { class: 'timeline__meta', text: `${appointmentTypeLabel(appointment.appointment_type, i18n.t('Appointment'))} · ${appointment.duration_minutes} min` }),
         statusBadge(appointment.status)
       )
     );
@@ -774,7 +798,7 @@ function renderUpcoming(root) {
           ui.el('span', { class: 'upcoming-row__time', text: formatClinicTime(appointment.start_at) }),
           ui.el('span', { class: 'upcoming-row__main' },
             ui.el('span', { class: 'upcoming-row__patient', text: appointment.patient_display_name }),
-            ui.el('span', { class: 'upcoming-row__meta', text: `${appointment.appointment_type || 'Appointment'} · ${appointment.doctor_display_name}` })
+            ui.el('span', { class: 'upcoming-row__meta', text: `${appointmentTypeLabel(appointment.appointment_type, i18n.t('Appointment'))} · ${appointment.doctor_display_name}` })
           ),
           statusBadge(appointment.status)
         )
@@ -912,7 +936,7 @@ function updateContext() {
   const node = document.getElementById('appointments-context');
   if (!node) return;
   let scope = 'Your calendar';
-  if (state.isAdmin) scope = doctorLabel();
+  if (state.isClinicScheduler) scope = doctorLabel();
   else if (state.isNurse) scope = 'Read-only clinic calendar';
   node.textContent = `Clinic timezone: ${state.timezone} · ${scope}`;
 }
@@ -921,9 +945,9 @@ function renderDoctorPicker() {
   const picker = document.getElementById('doctor-picker');
   const select = document.getElementById('doctor-select');
   if (!picker || !select) return;
-  picker.hidden = !state.isAdmin;
+  picker.hidden = !state.isClinicScheduler;
   ui.clear(select);
-  if (!state.isAdmin) return;
+  if (!state.isClinicScheduler) return;
   if (state.doctors.length === 0) {
     select.append(ui.el('option', { value: '', text: 'No active doctors' }));
     select.disabled = true;
@@ -1294,7 +1318,7 @@ function renderHistory() {
         ui.el('td', { 'data-label': 'Doctor', text: appointment.doctor_display_name }),
         ui.el('td', { 'data-label': 'Start', text: formatClinicDateTime(appointment.start_at) }),
         ui.el('td', { 'data-label': 'End', text: formatClinicDateTime(appointment.end_at) }),
-        ui.el('td', { 'data-label': 'Visit type', text: appointment.appointment_type || 'Not recorded' }),
+        ui.el('td', { 'data-label': 'Visit type', text: appointmentTypeLabel(appointment.appointment_type, i18n.t('Not recorded')) }),
         ui.el('td', { 'data-label': 'Duration', text: `${appointment.duration_minutes} min` }),
         ui.el('td', { 'data-label': 'Status' },
           ui.el('span', {
@@ -1390,23 +1414,340 @@ function setMode(mode) {
     }
   }
   const calendarCard = document.getElementById('appointments-calendar-card');
+  const followUpsSection = document.getElementById('appointments-followups');
+  const waitingSection = document.getElementById('appointments-waiting');
   const historySection = document.getElementById('appointments-history');
-  if (calendarCard) calendarCard.hidden = mode === 'history';
+  if (calendarCard) calendarCard.hidden = mode !== 'calendar';
+  if (followUpsSection) followUpsSection.hidden = mode !== 'calendar';
+  if (waitingSection) waitingSection.hidden = mode !== 'waiting';
   if (historySection) historySection.hidden = mode !== 'history';
   const voiceButton = document.getElementById('voice-open');
-  if (voiceButton) voiceButton.hidden = mode === 'history' || !state.canWrite;
+  if (voiceButton) voiceButton.hidden = mode !== 'calendar' || !state.canWrite;
+  const newButton = document.getElementById('appointment-new');
+  if (newButton) newButton.hidden = mode !== 'calendar' || !state.canWrite;
+  const availabilityButton = document.getElementById('availability-open');
+  if (availabilityButton) availabilityButton.hidden = mode !== 'calendar' || !state.canManage;
+  const doctorPicker = document.getElementById('doctor-picker');
+  if (doctorPicker) doctorPicker.hidden = mode === 'waiting' || !state.isClinicScheduler;
   if (mode === 'history') {
     clearActiveExpiryCleanup();
     loadHistory();
+  } else if (mode === 'waiting') {
+    clearActiveExpiryCleanup();
+    hideHistorySuggestions({ clearStatus: true });
+    void loadWaitingRoom();
   } else {
     hideHistorySuggestions({ clearStatus: true });
     scheduleActiveExpiryCleanup();
     loadData();
+    void loadAppointmentsFollowUps();
   }
+}
+
+/* ----------------------------------------------------------- waiting room */
+
+function syncWaitingRoomFilter() {
+  const wrapper = document.getElementById('waiting-doctor-picker');
+  const select = document.getElementById('waiting-doctor-filter');
+  if (!wrapper || !select) return;
+  if (!state.isClinicScheduler || state.doctors.length === 0) {
+    wrapper.hidden = true;
+    return;
+  }
+  wrapper.hidden = false;
+  const current = state.waiting.doctorId || '';
+  ui.clear(select);
+  select.append(ui.el('option', { value: '', text: i18n.t('All doctors') }));
+  for (const doctor of state.doctors) {
+    select.append(ui.el('option', { value: doctor.id, text: doctor.display_name }));
+  }
+  select.value = state.doctors.some((doctor) => doctor.id === current) ? current : '';
+  state.waiting.doctorId = select.value;
+}
+
+async function loadWaitingRoom() {
+  const region = document.getElementById('appointments-waiting-region');
+  if (!region || state.mode !== 'waiting') return;
+  syncWaitingRoomFilter();
+  const firstLoad = !state.waiting.items.length;
+  if (firstLoad) ui.renderLoading(region, { label: 'Loading waiting room', rows: 4 });
+  state.waiting.loading = true;
+  const query = {};
+  if (state.isClinicScheduler && state.waiting.doctorId) {
+    query.doctor_id = state.waiting.doctorId;
+  }
+  try {
+    const payload = await api.get('/appointments/waiting-room', query);
+    state.waiting.items = Array.isArray(payload.items) ? payload.items : [];
+    state.waiting.counts = payload.counts || {};
+    state.waiting.date = payload.date || clinicTodayKey();
+    renderWaitingRoom();
+  } catch (error) {
+    ui.renderErrorState(region, error, {
+      describe: api.describeApiError,
+      onRetry: loadWaitingRoom,
+      headingTag: 'h3',
+    });
+  } finally {
+    state.waiting.loading = false;
+  }
+}
+
+function waitingStatusMessage(message, tone = 'info') {
+  const status = document.getElementById('appointments-waiting-status');
+  if (!status) return;
+  status.textContent = message;
+  status.dataset.tone = tone;
+}
+
+async function waitingTransition(item, action, body, busyButton) {
+  if (!item || !state.canWrite) return;
+  if (busyButton) ui.setBusy(busyButton, true, 'Working…');
+  try {
+    if (action === 'complete') {
+      await api.patch(`/appointments/${encodeURIComponent(item.id)}`, body || { status: 'completed' });
+    } else if (action === 'cancel') {
+      await api.post(`/appointments/${encodeURIComponent(item.id)}/cancel`, {});
+    } else {
+      await api.post(`/appointments/${encodeURIComponent(item.id)}/${action}`, body || {});
+    }
+    await loadWaitingRoom();
+    if (action === 'check-in') waitingStatusMessage(`${item.patient_display_name} checked in.`, 'success');
+    else if (action === 'room') waitingStatusMessage(`${item.patient_display_name} moved to a room.`, 'success');
+    else if (action === 'complete') waitingStatusMessage(`${item.patient_display_name} marked completed.`, 'success');
+    else if (action === 'cancel') waitingStatusMessage(`${item.patient_display_name} cancelled.`, 'success');
+  } catch (error) {
+    if (busyButton) ui.setBusy(busyButton, false);
+    const info = api.describeApiError(error);
+    waitingStatusMessage(`${info.title}. ${info.message}`, 'error');
+    toast.showErrorToast(error);
+  }
+}
+
+function waitingActionButton(label, className, onClick, ariaLabel = '') {
+  return ui.el('button', {
+    class: `${className} hit-slop`,
+    type: 'button',
+    'aria-label': ariaLabel || label,
+    onClick,
+  }, label);
+}
+
+function waitingCard(item) {
+  const waitingMinutes = item.arrived_at
+    ? Math.max(0, Math.round((Date.now() - Date.parse(item.arrived_at)) / 60000))
+    : null;
+  const meta = ui.el('div', { class: 'waiting-card__meta' },
+    ui.el('span', { class: 'waiting-card__time', text: `${formatClinicTime(item.start_at)}–${formatClinicTime(item.end_at)}` }),
+    ui.el('span', { text: appointmentTypeLabel(item.appointment_type, i18n.t('Appointment')), 'data-no-i18n': '' }),
+    item.doctor_display_name ? ui.el('span', { text: item.doctor_display_name, 'data-no-i18n': '' }) : null,
+  );
+  const actions = ui.el('div', { class: 'waiting-card__actions' });
+  if (state.canWrite) {
+    const labelBase = `${item.patient_display_name}, ${formatClinicTime(item.start_at)}`;
+    if (item.status === 'scheduled' || item.status === 'confirmed') {
+      actions.append(waitingActionButton(i18n.t('Check in'), 'btn btn-primary btn-sm', (event) => {
+        void waitingTransition(item, 'check-in', {}, event.currentTarget);
+      }, `${i18n.t('Check in')} — ${labelBase}`));
+    } else if (item.status === 'arrived') {
+      actions.append(waitingActionButton(i18n.t('Move to room'), 'btn btn-primary btn-sm', (event) => {
+        void waitingTransition(item, 'room', {}, event.currentTarget);
+      }, `${i18n.t('Move to room')} — ${labelBase}`));
+    }
+    if (item.status === 'arrived' || item.status === 'in_room') {
+      actions.append(waitingActionButton(i18n.t('Mark completed'), 'btn btn-secondary btn-sm', async () => {
+        const confirmed = await ui.confirmDialog({
+          title: i18n.t('Mark as completed?'),
+          message: i18n.t('This records the appointment outcome and moves it to history. The scheduled times and audit history are retained.'),
+          confirmLabel: i18n.t('Mark as completed'),
+          cancelLabel: i18n.t('Keep as is'),
+          details: [
+            { label: i18n.t('Patient'), value: item.patient_display_name },
+            { label: i18n.t('Doctor'), value: item.doctor_display_name || i18n.t('Not recorded') },
+          ],
+        });
+        if (!confirmed) return;
+        await waitingTransition(item, 'complete', { status: 'completed' }, null);
+      }, `${i18n.t('Mark completed')} — ${labelBase}`));
+    }
+    if (['scheduled', 'confirmed', 'arrived', 'in_room'].includes(item.status)) {
+      actions.append(waitingActionButton(i18n.t('Cancel appointment'), 'btn btn-danger btn-sm', async () => {
+        const confirmed = await ui.confirmDialog({
+          title: i18n.t('Cancel this appointment?'),
+          message: i18n.t('The time is released for other patients. The appointment remains in history as cancelled.'),
+          confirmLabel: i18n.t('Cancel appointment'),
+          cancelLabel: i18n.t('Keep appointment'),
+          danger: true,
+          details: [
+            { label: i18n.t('Patient'), value: item.patient_display_name },
+            { label: i18n.t('When'), value: formatClinicDateTime(item.start_at) },
+          ],
+        });
+        if (!confirmed) return;
+        await waitingTransition(item, 'cancel', {}, null);
+      }, `${i18n.t('Cancel appointment')} — ${labelBase}`));
+    }
+  }
+  return ui.el('li', { class: 'waiting-card', 'data-status': item.status, 'data-appointment-id': item.id },
+    ui.el('article', { class: 'card waiting-card__inner' },
+      ui.el('div', { class: 'waiting-card__head' },
+        ui.el('div', {},
+          ui.el('h4', { class: 'waiting-card__patient', text: item.patient_display_name, 'data-no-i18n': '' }),
+          ui.el('span', { class: 'mono', text: item.patient_mrn, 'data-no-i18n': '' }),
+        ),
+        statusBadge(item.status),
+      ),
+      meta,
+      waitingMinutes != null && item.status === 'arrived'
+        ? ui.el('p', { class: 'waiting-card__elapsed', text: `${i18n.t('Waiting')} ${waitingMinutes} ${i18n.t('min')}` })
+        : null,
+      actions.childNodes && actions.childNodes.length ? actions : null,
+    ),
+  );
+}
+
+function renderWaitingRoom() {
+  const region = document.getElementById('appointments-waiting-region');
+  if (!region) return;
+  ui.clear(region);
+  const counts = state.waiting.counts || {};
+  const countsNode = document.getElementById('appointments-waiting-counts');
+  if (countsNode) {
+    ui.clear(countsNode);
+    for (const [key, label] of [
+      ['scheduled', 'Scheduled'],
+      ['confirmed', 'Confirmed'],
+      ['arrived', 'Waiting'],
+      ['in_room', 'In room'],
+      ['completed', 'Completed'],
+    ]) {
+      countsNode.append(ui.el('span', { class: 'badge badge--neutral', text: `${i18n.t(label)}: ${counts[key] || 0}` }));
+    }
+  }
+  const items = state.waiting.items || [];
+  if (items.length === 0) {
+    ui.renderEmptyState(region, {
+      title: 'No appointments in the waiting room',
+      message: 'No appointments are scheduled for the selected clinic day.',
+      headingTag: 'h3',
+    });
+    return;
+  }
+  const groups = [
+    { key: 'checkin', title: 'To check in', statuses: ['scheduled', 'confirmed'] },
+    { key: 'waiting', title: 'Waiting', statuses: ['arrived'] },
+    { key: 'in_room', title: 'In room', statuses: ['in_room'] },
+    { key: 'finished', title: 'Finished today', statuses: ['completed', 'cancelled', 'no_show'] },
+  ];
+  for (const group of groups) {
+    const groupItems = items.filter((item) => group.statuses.includes(item.status));
+    if (groupItems.length === 0) continue;
+    const section = ui.el('section', { class: `waiting-group waiting-group--${group.key}` },
+      ui.el('h3', { class: 'waiting-group__title', text: `${i18n.t(group.title)} (${groupItems.length})` }),
+      ui.el('ul', { class: 'waiting-list' }, groupItems.map(waitingCard)),
+    );
+    region.append(section);
+  }
+}
+
+function followUpBadge(item) {
+  if (item && item.overdue) {
+    return ui.el('span', { class: 'badge badge--alert', text: i18n.t('Overdue') });
+  }
+  const status = item && item.status === 'booked' ? 'Booked' : 'Due';
+  return ui.el('span', {
+    class: `badge ${status === 'Booked' ? 'badge--info' : 'badge--warn'}`,
+    text: i18n.t(status),
+  });
+}
+
+function renderAppointmentsFollowUps(followUps) {
+  const region = document.getElementById('appointments-followups-region');
+  if (!region) return;
+  ui.clear(region);
+  if (!followUps || !followUps.available) {
+    region.append(ui.el('p', {
+      class: 'text-muted',
+      text: (followUps && followUps.reason) || i18n.t('Follow-up requirements are temporarily unavailable.'),
+    }));
+    return;
+  }
+  const items = Array.isArray(followUps.items) ? followUps.items : [];
+  if (items.length === 0) {
+    region.append(ui.el('p', {
+      class: 'text-muted',
+      text: i18n.t('There are no active recorded follow-up requirements.'),
+    }));
+    return;
+  }
+  const list = ui.el('div', { class: 'appointments-followups__list' });
+  for (const item of items) {
+    const actions = ui.el('div', { class: 'appointments-followup__actions' });
+    if (state.canWrite && auth.hasPermission(state.me, 'followup:write')) {
+      actions.append(ui.el('button', {
+        class: 'btn btn-primary btn-sm hit-slop',
+        type: 'button',
+        onClick: () => openFollowUpBooking(item),
+      }, 'Book appointment'));
+    }
+    actions.append(ui.el('a', {
+      class: 'btn btn-secondary btn-sm',
+      href: `patient.html?id=${encodeURIComponent(item.patient_id)}#tab-followups`,
+    }, i18n.t('View follow-ups')));
+    list.append(ui.el('article', { class: 'card appointments-followup' },
+      ui.el('div', { class: 'appointments-followup__main' },
+        ui.el('div', { class: 'appointments-followup__title' },
+          ui.el('strong', { text: item.patient_display_name || 'Patient', 'data-no-i18n': '' }),
+          item.patient_mrn ? ui.el('span', { class: 'mono', text: item.patient_mrn, 'data-no-i18n': '' }) : null,
+          followUpBadge(item),
+        ),
+        item.reason ? ui.el('p', { class: 'appointments-followup__reason', text: item.reason, 'data-no-i18n': '' }) : null,
+        ui.el('p', {
+          class: 'field-hint',
+          text: `${i18n.t('Due date')}: ${item.due_date ? formatClinicLongDate(item.due_date) : i18n.t('Not recorded')}`,
+        }),
+      ),
+      actions,
+    ));
+  }
+  region.append(list);
+}
+
+async function loadAppointmentsFollowUps() {
+  const region = document.getElementById('appointments-followups-region');
+  if (!region || state.mode === 'history') return;
+  try {
+    const dashboard = await api.get('/dashboard/my-day');
+    renderAppointmentsFollowUps(dashboard && dashboard.follow_ups);
+  } catch (error) {
+    ui.renderErrorState(region, error, {
+      describe: api.describeApiError,
+      onRetry: loadAppointmentsFollowUps,
+      headingTag: 'h3',
+    });
+  }
+}
+
+function openFollowUpBooking(followUp) {
+  openAppointmentForm({
+    followUp,
+    onCreated: async () => {
+      try {
+        await api.patch(
+          `/patients/${encodeURIComponent(followUp.patient_id)}/follow-ups/${encodeURIComponent(followUp.id)}`,
+          { status: 'booked' },
+        );
+      } catch (error) {
+        toast.showErrorToast(error);
+      }
+      await loadAppointmentsFollowUps();
+    },
+  });
 }
 
 async function refreshCurrentView() {
   if (state.mode === 'history') await loadHistory();
+  else if (state.mode === 'waiting') await loadWaitingRoom();
   else await loadData();
 }
 
@@ -1501,7 +1842,7 @@ async function fetchSlots(key) {
 }
 
 async function loadAvailability() {
-  if (state.isAdmin && !state.doctorId) {
+  if (state.isClinicScheduler && !state.doctorId) {
     state.availability = null;
     return;
   }
@@ -1514,7 +1855,7 @@ async function loadAvailability() {
 }
 
 async function loadData() {
-  if (state.isAdmin && !state.doctorId) {
+  if (state.isClinicScheduler && !state.doctorId) {
     clearCancelledCleanup();
     clearActiveExpiryCleanup();
     state.appointments = [];
@@ -1594,6 +1935,7 @@ async function refreshAll() {
     });
   }
   await loadData();
+  await loadAppointmentsFollowUps();
 }
 
 /* --------------------------------------------------------------- dialogs */
@@ -1667,7 +2009,7 @@ function openAppointmentDetail(appointment) {
     ['When', formatClinicDateTime(appointment.start_at)],
     ['Ends', formatClinicDateTime(appointment.end_at)],
     ['Duration', `${appointment.duration_minutes} minutes`],
-    ['Type', appointment.appointment_type || 'Not recorded'],
+    ['Type', appointmentTypeLabel(appointment.appointment_type, i18n.t('Not recorded'))],
     ['Status', statusBadge(appointment.status)],
     ['Created', formatClinicDateTime(appointment.created_at)],
     ['Last updated', formatClinicDateTime(appointment.updated_at)],
@@ -2082,9 +2424,9 @@ async function loadSlotsForForm(dateKey) {
   return fetchSlots(dateKey);
 }
 
-function openAppointmentForm({ appointment = null, proposal = null, slot = null, patientSuggestions = [], voiceTranscript = '', onCreated = null } = {}) {
+function openAppointmentForm({ appointment = null, proposal = null, slot = null, followUp = null, patientSuggestions = [], voiceTranscript = '', onCreated = null } = {}) {
   if (!state.canWrite) return;
-  if (state.isAdmin && !state.doctorId) {
+  if (state.isClinicScheduler && !state.doctorId) {
     toast.showToast({ message: 'Select a doctor first.', tone: 'error' });
     return;
   }
@@ -2096,10 +2438,16 @@ function openAppointmentForm({ appointment = null, proposal = null, slot = null,
         display_name: appointment.patient_display_name,
         mrn: appointment.patient_mrn,
       }
-    : proposal?.patient || null;
+    : proposal?.patient || (followUp ? {
+        id: followUp.patient_id,
+        display_name: followUp.patient_display_name,
+        mrn: followUp.patient_mrn,
+      } : null);
+  const todayKey = clinicTodayKey();
   const initialDate = appointment
     ? clinicKeyFromIso(appointment.start_at)
-    : proposal?.date || slot?.date || clinicTodayKey();
+    : proposal?.date || slot?.date
+      || (followUp?.due_date && followUp.due_date >= todayKey ? followUp.due_date : todayKey);
   let selectedStartAt = appointment?.start_at || proposal?.start_at || slot?.start_at || null;
   let slotButtons = [];
 
@@ -2199,10 +2547,12 @@ function openAppointmentForm({ appointment = null, proposal = null, slot = null,
   );
   body.append(durationField);
 
-  const initialTypeText = appointment?.appointment_type || proposal?.appointment_type || '';
-  const matchedType = findVisitType(initialTypeText);
+  const initialTypeText = appointment?.appointment_type || proposal?.appointment_type
+    || (followUp ? 'Follow-up Visit' : '');
+  const canonicalTypeText = canonicalAppointmentType(initialTypeText);
+  const matchedType = findVisitType(canonicalTypeText);
   const initialTypeId = matchedType ? matchedType.id : initialTypeText ? 'other' : 'general';
-  const initialCustomType = matchedType ? '' : initialTypeText;
+  const initialCustomType = matchedType ? '' : canonicalTypeText;
 
   const typeField = ui.el('div', { class: 'field' });
   const typeSelect = ui.el('select', { id: 'appointment-type' });
@@ -2251,7 +2601,8 @@ function openAppointmentForm({ appointment = null, proposal = null, slot = null,
     rows: 3,
     maxlength: 2000,
   });
-  notesInput.value = appointment?.notes || proposal?.notes || '';
+  notesInput.value = appointment?.notes || proposal?.notes
+    || (followUp ? `Follow-up: ${followUp.reason || 'review'}` : '');
   notesField.append(ui.el('label', { for: 'appointment-notes', text: 'Notes' }), notesInput);
   body.append(notesField);
 
@@ -2379,7 +2730,7 @@ function openAppointmentForm({ appointment = null, proposal = null, slot = null,
         appointment_type: appointmentType,
         notes: notesInput.value.trim() || null,
       };
-      if (!editing && state.isAdmin) payload.doctor_id = state.doctorId;
+      if (!editing && state.isClinicScheduler) payload.doctor_id = state.doctorId;
       ui.setBusy(saveButton, true, editing ? 'Saving…' : 'Creating…');
       try {
         if (editing) {
@@ -2448,7 +2799,7 @@ function timeOffRow(startValue = '', endValue = '', reason = '') {
 
 async function openAvailability() {
   if (!state.canManage) return;
-  if (state.isAdmin && !state.doctorId) {
+  if (state.isClinicScheduler && !state.doctorId) {
     toast.showToast({ message: 'Select a doctor first.', tone: 'error' });
     return;
   }
@@ -3840,7 +4191,7 @@ function openManualVoiceForm(text, patientSuggestions = []) {
 
 async function interpretAndShowProposal(text, patientSuggestions = []) {
   if (!text || text.length < 3) return;
-  if (state.isAdmin && !state.doctorId) {
+  if (state.isClinicScheduler && !state.doctorId) {
     voiceStatus(i18n.t('Select a doctor first.'), 'warn');
     return;
   }
@@ -3851,7 +4202,7 @@ async function interpretAndShowProposal(text, patientSuggestions = []) {
   }
   const controller = new AbortController();
   state.voice.interpretController = controller;
-  const query = state.isAdmin && state.doctorId ? { doctor_id: state.doctorId } : undefined;
+  const query = state.isClinicScheduler && state.doctorId ? { doctor_id: state.doctorId } : undefined;
   voiceStatus(i18n.t('Preparing the appointment…'));
   try {
     const proposal = await api.post('/appointments/interpret', { text }, { query, signal: controller.signal });
@@ -3962,9 +4313,9 @@ function renderProposal(proposal) {
     ['Date', proposal.date || 'Not stated'],
     ['Time', proposal.start_time || 'Not stated'],
     ['Duration', `${proposal.duration_minutes} minutes`],
-    ['Type', proposal.appointment_type || 'Not stated'],
+    ['Type', appointmentTypeLabel(proposal.appointment_type, i18n.t('Not stated'))],
     ['Notes', proposal.notes || 'None'],
-    ['Doctor', state.isAdmin ? doctorLabel() : state.me.display_name],
+    ['Doctor', state.isClinicScheduler ? doctorLabel() : state.me.display_name],
   ];
   const dl = ui.el('dl', { class: 'detail-grid' });
   for (const [label, value] of rows) {
@@ -4039,7 +4390,7 @@ async function interpretVoice() {
   const controller = new AbortController();
   state.voice.interpretController = controller;
   try {
-    const query = state.isAdmin && state.doctorId ? { doctor_id: state.doctorId } : undefined;
+    const query = state.isClinicScheduler && state.doctorId ? { doctor_id: state.doctorId } : undefined;
     const proposal = await api.post('/appointments/interpret', { text }, { query, signal: controller.signal });
     if (interpretSeq !== state.voice.interpretSeq) return;
     voiceStatus(i18n.t('Proposal ready for review.'), 'success');
@@ -4411,6 +4762,13 @@ function wireToolbar() {
       await refreshCurrentView();
     });
   }
+  const waitingDoctorFilter = document.getElementById('waiting-doctor-filter');
+  if (waitingDoctorFilter) {
+    waitingDoctorFilter.addEventListener('change', () => {
+      state.waiting.doctorId = waitingDoctorFilter.value || '';
+      void loadWaitingRoom();
+    });
+  }
 
   const typeSelect = document.getElementById('appointments-history-type');
   if (typeSelect) {
@@ -4470,6 +4828,7 @@ ui.onReady(async () => {
     state.canWrite = auth.hasPermission(user, 'appointment:write');
     state.canManage = auth.hasPermission(user, 'appointment:manage_availability');
     state.canExport = auth.hasPermission(user, 'appointment:export');
+    state.isClinicScheduler = state.isAdmin || (state.isNurse && state.canWrite);
     state.anchorKey = clinicTodayKey();
 
     wireToolbar();
@@ -4491,6 +4850,9 @@ ui.onReady(async () => {
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && state.mode === 'calendar' && state.anchorKey) {
         loadData();
+        void loadAppointmentsFollowUps();
+      } else if (!document.hidden && state.mode === 'waiting') {
+        void loadWaitingRoom();
       }
     });
 

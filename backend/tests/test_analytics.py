@@ -237,6 +237,8 @@ async def test_summary_response_shape_is_exact_and_typed(auth_client, make_user)
     assert set(body["appointments"]["by_status"]) == {
         "scheduled",
         "confirmed",
+        "arrived",
+        "in_room",
         "completed",
         "cancelled",
         "no_show",
@@ -837,7 +839,7 @@ async def test_labs_and_appointments_match_direct_queries(db_engine, auth_client
         assert body["appointments"]["total"] == sum(status_totals.values())
         assert body["appointments"]["by_status"] == {
             key: status_totals.get(key, 0)
-            for key in ("scheduled", "confirmed", "completed", "cancelled", "no_show")
+            for key in ("scheduled", "confirmed", "arrived", "in_room", "completed", "cancelled", "no_show")
         }
         # The bounded list may omit low-volume types; every returned entry is
         # still a real grouped count.

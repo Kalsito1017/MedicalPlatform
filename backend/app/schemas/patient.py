@@ -199,6 +199,13 @@ class LabResultOut(BaseModel):
     resulted_at: Timestamp | None = None
     created_at: Timestamp
     updated_at: Timestamp
+    # Derived comparison fields computed by the service layer from recorded
+    # values and reference bounds only (never inferred clinical advice).
+    flag: Literal["high", "low", "normal", "unclassified"] | None = None
+    previous_value_num: Decimal | None = None
+    previous_collected_at: Timestamp | None = None
+    change_abs: Decimal | None = None
+    change_pct: Decimal | None = None
 
 
 class LabTrendPointOut(BaseModel):

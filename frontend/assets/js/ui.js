@@ -211,6 +211,7 @@ export const ICONS = {
   clipboard: `${SVG_OPEN}<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M9 10h6"/><path d="M9 14h6"/></svg>`,
   capsule: `${SVG_OPEN}<path d="M10.5 4.5 4.5 10.5a4.2 4.2 0 0 0 6 6l6-6a4.2 4.2 0 0 0-6-6z"/><path d="m7.5 7.5 6 6"/></svg>`,
   calendar: `${SVG_OPEN}<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4"/><path d="M16 3v4"/><path d="M4 10h16"/></svg>`,
+  clock: `${SVG_OPEN}<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>`,
   mail: `${SVG_OPEN}<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>`,
   bell: `${SVG_OPEN}<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>`,
   chart: `${SVG_OPEN}<path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V6"/><path d="M17 16v-8"/></svg>`,
@@ -928,7 +929,11 @@ function ensureDialogHost() {
     title: 'Close',
     html: ICONS.x,
   });
-  dialog = el('dialog', { id: 'app-dialog', class: 'dialog' },
+  dialog = el('dialog', {
+    id: 'app-dialog',
+    class: 'dialog',
+    'aria-labelledby': 'app-dialog-title',
+  },
     el('form', { class: 'dialog__inner', method: 'dialog' },
       grabber,
       el('div', { class: 'dialog__head' },
@@ -1226,6 +1231,7 @@ const NAV_ICONS = {
   dashboard: 'home',
   patients: 'users',
   appointments: 'calendar',
+  'lab-reviews': 'flask',
   ai: 'sparkles',
   messages: 'mail',
   admin: 'shield',

@@ -261,3 +261,116 @@ class PatientAssignment(TimestampMixin, Base):
     care_role: Mapped[str] = mapped_column(Text, nullable=False)
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+FOLLOW_UP_STATUSES = ("due", "booked", "completed", "cancelled")
+
+
+class FollowUp(TimestampMixin, SoftDeleteMixin, Base):
+    """One clinician-recorded follow-up / recall requirement.
+
+    This is an explicit workflow record, never inferred from visits, labs or AI
+    suggestions. ``due_date`` is a clinic-local calendar date; ``overdue`` is a
+    derived read-model flag (active status and due date before the clinic day),
+    not a stored status.
+    """
+
+    __tablename__ = "follow_up"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('due', 'booked', 'completed', 'cancelled')",
+            name="ck_follow_up_status",
+        ),
+        Index("ix_follow_up_patient_due", "patient_id", "due_date"),
+        Index("ix_follow_up_status_due", "status", "due_date"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.patient.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    encounter_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.encounter.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    lab_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("laboratory.lab_result.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="due", server_default="due")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("admin.staff_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("admin.staff_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+
+LAB_REVIEW_STATUSES = ("open", "acknowledged", "followed_up", "reviewed")
+
+
+class LabReview(TimestampMixin, Base):
+    """Workflow state for one abnormal lab result (not a second clinical result).
+
+    A missing row means the result is still ``open`` in the inbox. The row is
+    created on first triage action. ``follow_up_id`` links the current follow-up
+    created from the review; ``FollowUp.lab_result_id`` carries the reverse link
+    for the patient follow-up list/timeline.
+    """
+
+    __tablename__ = "lab_review"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('open', 'acknowledged', 'followed_up', 'reviewed')",
+            name="ck_lab_review_status",
+        ),
+        Index("ix_lab_review_status_updated", "status", "updated_at"),
+        Index("ix_lab_review_assigned_to", "assigned_to"),
+        {"schema": SCHEMA},
+    )
+
+    lab_result_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("laboratory.lab_result.id", ondelete="RESTRICT"),
+        primary_key=True,
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="open", server_default="open")
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("admin.staff_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    acknowledged_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("admin.staff_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    follow_up_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.follow_up.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("admin.staff_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("admin.staff_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )

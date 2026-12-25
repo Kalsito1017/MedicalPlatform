@@ -51,6 +51,10 @@ export function fetchJob(jobId) {
   return api.get(`/ai/jobs/${encodeURIComponent(jobId)}`);
 }
 
+export function cancelJob(jobId) {
+  return api.post(`/ai/jobs/${encodeURIComponent(jobId)}/cancel`, {});
+}
+
 export function acknowledgeJob(jobId) {
   return api.post(`/ai/jobs/${encodeURIComponent(jobId)}/ack`, {});
 }
@@ -175,6 +179,13 @@ async function refresh() {
       if (!job || !job.id) continue;
       if (job.status === 'queued' || job.status === 'running') {
         active += 1;
+        continue;
+      }
+      if (job.status === 'failed' && job.error && job.error.code === 'cancelled') {
+        // A stop initiated by the owner is not a failure notification.
+        state.notified.add(String(job.id));
+        notificationCenter.forget(job.id);
+        ackQuietly(job.id);
         continue;
       }
       if (state.notified.has(String(job.id))) continue;

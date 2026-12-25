@@ -97,6 +97,29 @@ MATRIX: tuple[EndpointCase, ...] = (
         needs_patient=True,
     ),
     EndpointCase(
+        "GET",
+        "/api/v1/patients/{patient_id}/follow-ups",
+        "followup:read",
+        200,
+        needs_patient=True,
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/patients/{patient_id}/follow-ups",
+        "followup:write",
+        201,
+        body_kind="follow_up_create",
+        needs_patient=True,
+    ),
+    EndpointCase(
+        "PATCH",
+        "/api/v1/patients/{patient_id}/follow-ups/{follow_up_id}",
+        "followup:write",
+        404,
+        body_kind="follow_up_update",
+        needs_patient=True,
+    ),
+    EndpointCase(
         "GET", "/api/v1/patients/{patient_id}/labs", "lab:read", 200, needs_patient=True
     ),
     EndpointCase(
@@ -108,6 +131,20 @@ MATRIX: tuple[EndpointCase, ...] = (
     ),
     EndpointCase(
         "GET",
+        "/api/v1/patients/{patient_id}/timeline",
+        "patient:read",
+        200,
+        needs_patient=True,
+    ),
+    EndpointCase(
+        "GET",
+        "/api/v1/patients/{patient_id}/notes/{note_id}",
+        "patient:read",
+        404,
+        needs_patient=True,
+    ),
+    EndpointCase(
+        "GET",
         "/api/v1/patients/{patient_id}/prescriptions",
         "prescription:read",
         200,
@@ -115,6 +152,34 @@ MATRIX: tuple[EndpointCase, ...] = (
     ),
     EndpointCase(
         "GET", "/api/v1/encounters/{encounter_id}", "patient:read", 200, needs_encounter=True
+    ),
+    EndpointCase("GET", "/api/v1/lab-reviews", "labreview:read", 200),
+    EndpointCase("GET", "/api/v1/lab-reviews/doctors", "labreview:read", 200),
+    EndpointCase(
+        "POST",
+        "/api/v1/lab-reviews/{lab_result_id}/acknowledge",
+        "labreview:triage",
+        404,
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/lab-reviews/{lab_result_id}/assign",
+        "labreview:triage",
+        404,
+        body_kind="lab_review_assign",
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/lab-reviews/{lab_result_id}/follow-up",
+        "labreview:triage",
+        404,
+        body_kind="lab_review_followup",
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/lab-reviews/{lab_result_id}/review",
+        "labreview:signoff",
+        404,
     ),
     EndpointCase("GET", "/api/v1/staff", "staff:read", 200),
     EndpointCase("POST", "/api/v1/staff", "staff:manage", 201, body_kind="staff_create"),
@@ -144,12 +209,47 @@ MATRIX: tuple[EndpointCase, ...] = (
         target_roles=("doctor", "nurse"),
         role_path="doctor",
     ),
+    EndpointCase("GET", "/api/v1/staff/permission-policy", "staff:read", 200),
+    EndpointCase(
+        "PUT",
+        "/api/v1/staff/permission-policy/{role_key}/{permission_key}",
+        "staff:manage",
+        404,
+        body_kind="permission_policy_update",
+    ),
+    EndpointCase("GET", "/api/v1/staff/sessions", "staff:read", 200),
+    EndpointCase(
+        "POST",
+        "/api/v1/staff/sessions/{session_id}/revoke",
+        "staff:manage",
+        404,
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/staff/{user_id}/sessions/revoke",
+        "staff:manage",
+        200,
+        needs_target_user=True,
+    ),
     EndpointCase("GET", "/api/v1/audit", "audit:read", 200),
     EndpointCase("GET", "/api/v1/admin/logs", "logs:read", 200),
     EndpointCase("GET", "/api/v1/admin/logs/stream", "logs:read", 200),
     EndpointCase("GET", "/api/v1/messages", "message:read", 200),
     EndpointCase("GET", "/api/v1/messages/counts", "message:read", 200),
     EndpointCase("GET", "/api/v1/messages/recipients", "message:read", 200),
+    EndpointCase("GET", "/api/v1/messages/conversations", "message:read", 200),
+    EndpointCase(
+        "GET",
+        "/api/v1/messages/conversations/{staff_id}",
+        "message:read",
+        404,
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/messages/conversations/{staff_id}/read",
+        "message:read",
+        404,
+    ),
     EndpointCase(
         "POST",
         "/api/v1/messages",
@@ -169,6 +269,8 @@ MATRIX: tuple[EndpointCase, ...] = (
     # Appointments: doctors are scoped to their own calendar server-side; the
     # write probes use unknown ids, so an authorized caller reaches the route
     # and receives the concealment 404 while a forbidden caller gets 403.
+    # Nurses have appointment:write by default (Admin-configurable), while
+    # availability management and history export remain restricted.
     EndpointCase("GET", "/api/v1/appointments/config", "appointment:read", 200),
     EndpointCase(
         "GET",
@@ -178,6 +280,19 @@ MATRIX: tuple[EndpointCase, ...] = (
         query_kind="appointments_list",
     ),
     EndpointCase("GET", "/api/v1/appointments/history", "appointment:read", 200),
+    EndpointCase("GET", "/api/v1/appointments/waiting-room", "appointment:read", 200),
+    EndpointCase(
+        "POST",
+        "/api/v1/appointments/{appointment_id}/check-in",
+        "appointment:write",
+        404,
+    ),
+    EndpointCase(
+        "POST",
+        "/api/v1/appointments/{appointment_id}/room",
+        "appointment:write",
+        404,
+    ),
     EndpointCase(
         "GET",
         "/api/v1/appointments/history/export.csv",
@@ -330,6 +445,12 @@ MATRIX: tuple[EndpointCase, ...] = (
         "patient:read",
         404,
     ),
+    EndpointCase(
+        "POST",
+        "/api/v1/ai/jobs/{job_id}/cancel",
+        "patient:read",
+        404,
+    ),
     # Conversation history (wave V): per-user private, always scoped to the
     # caller server-side. The delete-by-id probe below targets an id the caller
     # does not own, so its authorized status is the concealment 404 - own-row
@@ -395,6 +516,10 @@ async def _build_request(
             values["patient_id"] = clinical_data.patient_id
         if case.needs_diagnosis:
             values["diagnosis_id"] = uuid.uuid4()
+        if "{follow_up_id}" in path:
+            values["follow_up_id"] = uuid.uuid4()
+        if "{note_id}" in path:
+            values["note_id"] = uuid.uuid4()
         path = path.format(**values)
     if case.needs_encounter:
         path = path.format(encounter_id=clinical_data.encounter_id)
@@ -409,8 +534,20 @@ async def _build_request(
         path = path.format(appointment_id=uuid.uuid4())
     if "{message_id}" in path:
         path = path.format(message_id=uuid.uuid4())
+    if "{staff_id}" in path:
+        path = path.format(staff_id=uuid.uuid4())
     if "{job_id}" in path:
         path = path.format(job_id=uuid.uuid4())
+    if "{session_id}" in path:
+        path = path.format(session_id=uuid.uuid4())
+    if "{follow_up_id}" in path:
+        path = path.format(follow_up_id=uuid.uuid4())
+    if "{role_key}" in path:
+        path = path.format(role_key="nurse", permission_key="unknown:permission")
+    if "{lab_result_id}" in path:
+        path = path.format(lab_result_id=uuid.uuid4())
+    if "{note_id}" in path:
+        path = path.format(note_id=uuid.uuid4())
 
     now = datetime.now(timezone.utc)
     params: dict[str, str] | None = None
@@ -449,6 +586,17 @@ async def _build_request(
         body = {"display_name": "Matrix Updated Name"}
     elif case.body_kind == "role_assign":
         body = {"role": "doctor"}
+    elif case.body_kind == "follow_up_create":
+        body = {"reason": "Matrix follow-up review", "due_date": (now + timedelta(days=7)).date().isoformat()}
+    elif case.body_kind == "follow_up_update":
+        body = {"status": "booked"}
+    elif case.body_kind == "lab_review_assign":
+        body = {"doctor_id": str(uuid.uuid4())}
+    elif case.body_kind == "lab_review_followup":
+        body = {
+            "reason": "Review abnormal result",
+            "due_date": (now + timedelta(days=7)).date().isoformat(),
+        }
     elif case.body_kind == "ai_ask":
         body = {
             "patient_id": str(clinical_data.patient_id),
@@ -488,12 +636,14 @@ async def _build_request(
             "start_at": (now + timedelta(days=7)).isoformat(),
             "duration_minutes": 30,
         }
-        if actor_role == "clinical_admin":
+        if actor_role in {"clinical_admin", "nurse"}:
             body["doctor_id"] = str(uuid.uuid4())
     elif case.body_kind == "appointment_interpret":
         body = {"text": "Book an appointment tomorrow at 10:00 for the patient."}
     elif case.body_kind == "appointment_update":
         body = {}
+    elif case.body_kind == "permission_policy_update":
+        body = {"enabled": False}
     elif case.body_kind == "availability_write":
         body = {
             "default_duration_minutes": 30,
@@ -686,8 +836,8 @@ async def test_nurse_reads_clinical_data_but_has_no_admin_panel_access(
     assert (await client.get("/api/v1/patients")).status_code == 200
     assert (await client.get(f"/api/v1/patients/{clinical_data.patient_id}/labs")).status_code == 200
 
-    # Nurse now has read-only clinic appointments: list/config are readable,
-    # every write/availability route remains forbidden.
+    # Nurse has clinic-wide appointments: list/config are readable and default
+    # scheduling writes are allowed, while availability/export remain forbidden.
     now = datetime.now(timezone.utc)
     appointments = await client.get(
         "/api/v1/appointments",
@@ -698,17 +848,21 @@ async def test_nurse_reads_clinical_data_but_has_no_admin_panel_access(
     )
     assert appointments.status_code == 200, appointments.text
     assert (await client.get("/api/v1/appointments/config")).status_code == 200
+    # Nurses now have clinic scheduling by default (Admin-configurable), but
+    # availability management and export stay forbidden. The authorized write
+    # probe reaches scheduling validation (unknown doctor -> 404).
     assert (
         await client.post(
             "/api/v1/appointments",
             json={
                 "patient_id": str(clinical_data.patient_id),
+                "doctor_id": str(uuid.uuid4()),
                 "start_at": (now + timedelta(days=2)).isoformat(),
                 "duration_minutes": 30,
             },
             headers=csrf_headers(client),
         )
-    ).status_code == 403
+    ).status_code == 404
     assert (
         await client.put(
             "/api/v1/appointments/availability",
@@ -737,6 +891,7 @@ async def test_nurse_reads_clinical_data_but_has_no_admin_panel_access(
     assert (await client.get("/api/v1/messages")).status_code == 200
     assert (await client.get("/api/v1/messages/counts")).status_code == 200
     assert (await client.get("/api/v1/messages/recipients")).status_code == 200
+    assert (await client.get("/api/v1/messages/conversations")).status_code == 200
 
     assert (await client.get("/api/v1/staff")).status_code == 403  # no staff:read
     assert (await client.get("/api/v1/audit")).status_code == 403  # no audit:read

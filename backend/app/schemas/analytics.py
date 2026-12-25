@@ -138,6 +138,8 @@ class AppointmentStatusOut(BaseModel):
 
     scheduled: int = Field(ge=0)
     confirmed: int = Field(ge=0)
+    arrived: int = Field(ge=0)
+    in_room: int = Field(ge=0)
     completed: int = Field(ge=0)
     cancelled: int = Field(ge=0)
     no_show: int = Field(ge=0)

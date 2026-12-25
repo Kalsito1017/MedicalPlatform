@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 
 import * as api from './api.js';
+import { appointmentTypeLabel } from './appointment-types.js';
 import * as auth from './auth.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
 import * as i18n from './i18n.js';
@@ -21,10 +22,18 @@ const REFRESH_AFTER_MS = 60 * 1000;
 const STATUS = {
   scheduled: { label: 'Scheduled', badge: 'badge--info' },
   confirmed: { label: 'Confirmed', badge: 'badge--ok' },
+  arrived: { label: 'Arrived', badge: 'badge--warn' },
+  in_room: { label: 'In room', badge: 'badge--info' },
   completed: { label: 'Completed', badge: 'badge--neutral' },
   cancelled: { label: 'Cancelled', badge: 'badge--alert' },
   no_show: { label: 'No show', badge: 'badge--warn' },
   past_unmarked: { label: 'Past — Status not updated', badge: 'badge--warn' },
+};
+const FOLLOW_UP_STATUS = {
+  due: { label: 'Due', badge: 'badge--warn' },
+  booked: { label: 'Booked', badge: 'badge--info' },
+  completed: { label: 'Completed', badge: 'badge--ok' },
+  cancelled: { label: 'Cancelled', badge: 'badge--alert' },
 };
 const AI_STATUS = {
   queued: { label: 'Queued', badge: 'badge--info' },
@@ -139,7 +148,7 @@ function unavailablePanel(message) {
 function appointmentMeta(appointment, data) {
   return [
     formatClinicTime(appointment.start_at) + '–' + formatClinicTime(appointment.end_at),
-    appointment.appointment_type || i18n.t('Visit'),
+    appointmentTypeLabel(appointment.appointment_type, i18n.t('Visit')),
     data.scope === 'clinic' ? appointment.doctor_display_name : null,
   ].filter(Boolean).join(' · ');
 }
@@ -222,7 +231,7 @@ function renderUpcoming(data) {
           ui.el('strong', { text: visit.patient_display_name, 'data-no-i18n': '' }),
           statusBadge(visit.display_status),
         ),
-        ui.el('p', { class: 'my-day-visit__when', text: `${formatClinicDateTime(visit.start_at)} · ${visit.appointment_type || i18n.t('Visit')}` }),
+        ui.el('p', { class: 'my-day-visit__when', text: `${formatClinicDateTime(visit.start_at)} · ${appointmentTypeLabel(visit.appointment_type, i18n.t('Visit'))}` }),
         ui.el('p', { class: 'my-day-visit__mrn', text: visit.patient_mrn, 'data-no-i18n': '' }),
         data.scope === 'clinic' ? ui.el('p', { class: 'my-day-visit__doctor', text: visit.doctor_display_name }) : null,
         actions,
@@ -234,25 +243,40 @@ function renderUpcoming(data) {
   return result.section;
 }
 
+function followUpStatusBadge(item) {
+  if (item && item.overdue) {
+    return ui.el('span', { class: 'badge badge--alert', text: i18n.t('Overdue') });
+  }
+  const entry = FOLLOW_UP_STATUS[item && item.status] || {
+    label: item && item.status ? item.status : 'Unknown',
+    badge: 'badge--neutral',
+  };
+  return ui.el('span', { class: `badge ${entry.badge}`, text: i18n.t(entry.label) });
+}
+
 function renderFollowUps(data) {
   const result = section({ id: 'my-day-followups', title: 'Patients Requiring Follow-up' });
   if (!data.follow_ups.available) {
     result.body.append(emptyPanel(
       'Structured follow-ups are not available yet',
-      data.follow_ups.reason || 'No clinician-approved follow-up records are implemented.',
+      data.follow_ups.reason || 'Follow-up requirements are temporarily unavailable.',
     ));
   } else if (!data.follow_ups.items.length) {
-    result.body.append(emptyPanel('No follow-ups due', 'There are no recorded follow-up requirements.'));
+    result.body.append(emptyPanel(
+      'No follow-ups due',
+      'There are no active recorded follow-up requirements.',
+    ));
   } else {
     const list = ui.el('div', { class: 'my-day-followups' });
     for (const item of data.follow_ups.items) {
       list.append(ui.el('a', {
         class: 'card my-day-followup',
-        href: `patient.html?id=${encodeURIComponent(item.patient_id)}`,
+        href: `patient.html?id=${encodeURIComponent(item.patient_id)}#tab-followups`,
       },
         ui.el('strong', { text: item.patient_display_name, 'data-no-i18n': '' }),
+        item.reason ? ui.el('span', { class: 'my-day-followup__reason', text: item.reason, 'data-no-i18n': '' }) : null,
         ui.el('span', { text: item.due_date ? formatClinicDate(item.due_date) : i18n.t('No due date') }),
-        item.overdue ? ui.el('span', { class: 'badge badge--alert', text: i18n.t('Overdue') }) : null,
+        followUpStatusBadge(item),
       ));
     }
     result.body.append(list);
@@ -329,7 +353,7 @@ function renderCompleted(data) {
         href: `appointments.html?appointment=${encodeURIComponent(appointment.id)}`,
       },
         ui.el('strong', { text: appointment.patient_display_name, 'data-no-i18n': '' }),
-        ui.el('span', { class: 'my-day-completed__meta', text: `${formatClinicDateTime(appointment.start_at)} · ${appointment.appointment_type || i18n.t('Visit')}` }),
+        ui.el('span', { class: 'my-day-completed__meta', text: `${formatClinicDateTime(appointment.start_at)} · ${appointmentTypeLabel(appointment.appointment_type, i18n.t('Visit'))}` }),
         statusBadge(appointment.display_status),
       ));
     }
@@ -413,9 +437,13 @@ function render(data) {
       href: data.follow_ups.available ? '#my-day-followups' : null,
       icon: 'clipboard',
       label: 'Follow-ups',
-      value: data.follow_ups.available ? String(data.follow_ups.items.length) : i18n.t('Not available'),
+      value: data.follow_ups.available
+        ? String(data.follow_ups.active_count != null ? data.follow_ups.active_count : data.follow_ups.items.length)
+        : i18n.t('Not available'),
       note: data.follow_ups.available
-        ? i18n.t('Recorded follow-up requirements')
+        ? (data.follow_ups.overdue_count > 0
+          ? `${data.follow_ups.overdue_count} ${i18n.t('overdue')}`
+          : i18n.t('Recorded follow-up requirements'))
         : i18n.t('No structured follow-up source yet'),
     }),
     kpiCard({

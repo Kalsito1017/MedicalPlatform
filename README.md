@@ -52,7 +52,7 @@ The product surface includes a permission-scoped **My Day** dashboard, patient r
 
 ## Features
 
-- ✅ **My Day:** one bounded dashboard request with today's schedule, upcoming visits, recent completions, unread messages, AI activity and explicit follow-up availability.
+- ✅ **My Day:** one bounded dashboard request with today's schedule, upcoming visits, recent completions, unread messages, AI activity and explicit follow-up requirements.
 - ✅ **Role-aware authorization:** Doctor, Nurse and Admin permissions enforced server-side; the UI is never the control.
 - ✅ **Clinical records:** synthetic patients, encounters, diagnoses with ICD-10 coding, labs, prescriptions and printable records.
 - ✅ **Appointments:** a full-width month/week/day/year/upcoming calendar, availability, conflict-safe writes under PostgreSQL advisory locks, history and CSV export.
@@ -60,7 +60,10 @@ The product surface includes a permission-scoped **My Day** dashboard, patient r
 - ✅ **AI Patient and AI Assistant:** a reading-first assistant workspace with a ChatGPT-style time-grouped conversation rail, concise server-generated titles, manual rename, collapsed-rail/expanded reading view, patient-labelled record citations, guarded tool calls, source references and XSS-safe Markdown.
 - ✅ **Background AI jobs:** durable PostgreSQL status rows, animated global completion toasts, a persistent topbar notification center and page-reload recovery.
 - ✅ **Internal messaging:** caller-private inbox/sent views, unread counts and bounded attachments.
-- ✅ **Admin operations:** staff/role management, audit history, analytics and live system logs.
+- ✅ **Lab review inbox:** abnormal lab worklist with acknowledge, assign, linked follow-up creation and Doctor/Admin final sign-off; Nurse triage is Admin-configurable.
+- ✅ **Patient timeline:** unified chronological view across encounters, labs, prescriptions, follow-ups, appointments and read-only clinical notes.
+- ✅ **Waiting room:** clinic-wide all-doctors check-in flow for Nurse/Admin, with arrived/in-room states and Doctor/Admin/Nurse actions governed by `appointment:write`.
+- ✅ **Admin operations:** staff/role management, clinic role-permission policy, active sessions, audit history, analytics and live system logs.
 - ✅ **EN/BG localization:** interface strings plus the synthetic clinical vocabulary (test names, medications, directions, encounter summaries and diagnoses), responsive layouts and three theme modes.
 - ✅ **Guardrails:** server-side sessions, CSRF, body limits, rate limits, audit redaction and no patient data in web storage.
 - ✅ **Verification:** backend tests, buildless frontend checks, render-path scenarios, Docker E2E and a repository security scan.
@@ -73,7 +76,7 @@ MediCore will not claim a clinical or security property it does not have:
 - ❌ **No diagnosis or treatment advice.** AI output is informational only and can be incomplete or wrong.
 - ❌ **No MFA, SSO, SCIM, backups/PITR, monitoring/on-call or retention/erasure workflows yet.** See `docs/BACKLOG.md`.
 - ❌ **No patient-care-relationship authorization.** Access is role-based, not relationship-based.
-- ❌ **No structured follow-up records.** My Day shows an explicit unavailable state instead of inventing follow-up counts from visits, labs or AI.
+- ❌ **No inferred follow-up tasks.** Follow-ups are only explicit clinician-recorded requirements; they are never inferred from visits, labs or AI, and no automatic appointment linkage is stored beyond the follow-up status.
 - ❌ **No audio/transcript persistence in the AI or audit path.** Audio and transcripts are not sent to the LLM and are not written to audit logs.
 - ❌ **No stable public demo URL is claimed.** Any current demo runs behind a temporary tunnel; do not bookmark the hostname.
 
@@ -152,7 +155,7 @@ Credentials are never committed. They are seeded from the `DEMO_*` variables in 
 | Account | Environment variables | Role | Scope |
 |---|---|---|---|
 | Doctor | `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | `doctor` | Clinical reads/writes, own calendar, messaging, AI |
-| Nurse | `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | `nurse` | Read-only clinical/appointment scope; staff messaging only |
+| Nurse | `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | `nurse` | Clinical reads, clinic scheduling and follow-ups (Admin-configurable), staff messaging; no patient creation or availability/export administration |
 | Admin | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | `clinical_admin` | All permissions, including staff, audit, logs and analytics |
 
 Nobody can assign roles to themselves. The full matrix is in `docs/SECURITY.md`.
@@ -213,6 +216,7 @@ Read `docs/SECURITY.md`, `docs/AI_GUARDRAILS.md`, `docs/ARCHITECTURE.md` and `do
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Permission matrix, sessions, audit, secrets and non-claims |
 | [`docs/API.md`](docs/API.md) | Frozen API contract and endpoint reference |
 | [`docs/CONCEPT.md`](docs/CONCEPT.md) | Product concept, example questions and agent-vs-REST comparison |
+| [`docs/BRAND_TEMPLATE.md`](docs/BRAND_TEMPLATE.md) | Canonical brand template text, lockup and live placements |
 | [`docs/FEATURES_EXPLAINED.md`](docs/FEATURES_EXPLAINED.md) | Feature-by-feature guide with a demo script |
 | [`docs/AI_GUARDRAILS.md`](docs/AI_GUARDRAILS.md) | Patient-data/AI guardrail assessment and gap register |
 | [`docs/SPEECH_RECOGNITION.md`](docs/SPEECH_RECOGNITION.md) | Voice design, model choices, benchmarks and limits |

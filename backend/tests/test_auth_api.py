@@ -51,6 +51,11 @@ async def test_login_success_sets_cookies_and_returns_payload(make_client, make_
         "appointment:write",
         "appointment:manage_availability",
         "appointment:export",
+        "followup:read",
+        "followup:write",
+        "labreview:read",
+        "labreview:triage",
+        "labreview:signoff",
     }
     assert payload["is_active"] is True
     assert uuid.UUID(payload["id"]) == account.id
@@ -214,9 +219,10 @@ async def test_me_401_anonymous_and_200_authenticated(make_client, api_login, ma
     payload = response.json()
     assert payload["id"] == str(account.id)
     assert payload["roles"] == ["nurse"]
-    # Nurse is least privilege: clinical reads, read-only appointments and
-    # internal staff messaging — no staff/audit permissions, no clinical writes
-    # and no appointment writes/availability.
+    # Nurse is least privilege: clinical reads, clinic scheduling/follow-up
+    # writes (default policy; Admin can disable the curated toggles) and
+    # internal staff messaging — no staff/audit permissions, no patient:write
+    # and no availability/export administration.
     assert set(payload["permissions"]) == {
         "patient:read",
         "message:read",
@@ -224,6 +230,11 @@ async def test_me_401_anonymous_and_200_authenticated(make_client, api_login, ma
         "lab:read",
         "prescription:read",
         "appointment:read",
+        "appointment:write",
+        "followup:read",
+        "followup:write",
+        "labreview:read",
+        "labreview:triage",
     }
 
 

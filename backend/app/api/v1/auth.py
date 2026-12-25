@@ -23,6 +23,7 @@ from app.authorization.policy import Principal
 from app.api.deps import DbSession, RequestId
 from app.errors import RateLimited, Unauthenticated
 from app.schemas.auth import LoginRequest, UserPayload
+from app.services.role_policy import effective_permissions_for_roles
 from app.services.staff import get_staff_user, get_staff_user_by_email, get_user_roles, to_user_payload
 
 logger = logging.getLogger(__name__)
@@ -123,7 +124,8 @@ async def login(
         max_age_seconds=settings.session_ttl_hours * 3600,
     )
     logger.info("login succeeded", extra={"request_id": request_id, "user_id": str(user.id)})
-    return to_user_payload(user, roles)
+    permissions = await effective_permissions_for_roles(db, roles)
+    return to_user_payload(user, roles, permissions)
 
 
 @router.post("/logout", status_code=http_status.HTTP_204_NO_CONTENT)
@@ -176,4 +178,4 @@ async def me(
     if user is None:  # pragma: no cover - resolver only returns live users
         raise Unauthenticated()
     roles = await get_user_roles(db, user.id)
-    return to_user_payload(user, roles)
+    return to_user_payload(user, roles, principal.permissions)

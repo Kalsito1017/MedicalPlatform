@@ -248,7 +248,6 @@ await check('patient.html: AI assistant panel is labelled and bounded', async ()
     'id="ai-composer-box"',
     'id="ai-composer-actions"',
     'id="ai-voice-button"',
-    'id="ai-voice-language"',
     'id="ai-voice-surface-host"',
     'id="ai-voice-help"',
     'assets/css/voice-input.css',
@@ -278,6 +277,13 @@ await check('patient.html: AI Patient is one bounded scroll with the composer as
   ]) {
     assert(source.includes(marker), `AI Patient conversation marker missing: ${marker}`);
   }
+  assert(!source.includes('ai-card__header'), 'AI Patient card must not render a header band');
+  assert(!source.includes('ai-card__context'), 'AI Patient card must not render a context subtitle');
+  assert(!source.includes('ai-patient-scope'), 'AI Patient card must not render the removed scope badge');
+  const contextIndex = source.indexOf('id="ai-patient-context"');
+  const expandIndex = source.indexOf('id="ai-expand-view"');
+  assert(contextIndex > 0 && expandIndex > contextIndex,
+    'expand control must follow the patient context strip');
   const scrollIndex = source.indexOf('id="ai-chat-scroll"');
   const messagesIndex = source.indexOf('id="ai-response-region"');
   const composerIndex = source.indexOf('id="ai-question-form"');
@@ -314,6 +320,9 @@ await check('patient.html: AI Patient is one bounded scroll with the composer as
     'localizeClinicalAnswer',
     'refreshClinicalSectionsForLanguage',
     'collapseSuggestionsAfterFirstTurn',
+    'let patientSuggestionsExpanded = false;',
+    'View suggestions',
+    'Hide suggestions',
     'questionOverride: i18n.t(SUMMARY_QUESTION)',
   ]) {
     assert(patient.includes(marker), `AI Patient localization/UX guardrail missing: ${marker}`);
@@ -382,13 +391,12 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-history-toggle"',
     'id="ai-rail-collapse"',
     'id="ai-reading-toggle"',
-    'id="ai-context-label"',
+    'class="ai-topbar-controls"',
     'id="ai-question-form"',
     'id="ai-stop"',
     'id="ai-composer-box"',
     'id="ai-composer-actions"',
     'id="ai-voice-button"',
-    'id="ai-voice-language"',
     'id="ai-voice-surface-host"',
     'id="ai-voice-preview"',
     'assets/css/voice-input.css',
@@ -398,6 +406,14 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   for (const removed of ['id="ai-question-hint"', 'id="ai-keyboard-hint"', 'id="ai-char-count"']) {
     assert(!source.includes(removed), `AI composer must not render ${removed}`);
   }
+  assert(!source.includes('ai-card__header'), 'AI Assistant must not render a header band');
+  assert(!source.includes('ai-card__context'), 'AI Assistant must not render a context subtitle');
+  assert(!source.includes('ai-context-label'), 'AI Assistant must not render the removed context label');
+  const topbarControls = source.indexOf('class="ai-topbar-controls"');
+  const historyToggle = source.indexOf('id="ai-history-toggle"');
+  const readingToggle = source.indexOf('id="ai-reading-toggle"');
+  assert(topbarControls > 0 && historyToggle > topbarControls && readingToggle > topbarControls,
+    'AI topbar controls must live in the topbar');
   assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
   assert(source.includes('ai-stop'), 'missing stop control style hook');
   assert(!source.includes('ai-voice-panel-host'), 'voice UI must not be a separate panel below the composer');
@@ -408,6 +424,7 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(source.includes('class="ai-viewport-page"'), 'AI page must use the fixed viewport shell');
   assert(source.includes('page-header visually-hidden'), 'the duplicate page heading must be visually hidden');
   assert(source.includes('rows="2"'), 'the composer must start at its compact two-line height');
+  assert(!source.includes('ai-voice-language'), 'AI Assistant composer must not render a spoken-language selector');
   const transcriptIndex = source.indexOf('id="ai-response-region"');
   const composerIndex = source.indexOf('id="ai-question-form"');
   assert(transcriptIndex > 0 && composerIndex > transcriptIndex, 'composer must be a sibling after the transcript, not inside it');
@@ -431,7 +448,7 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     '.ai-viewport-page .ai-page-card',
     'is-rail-collapsed',
     'is-reading-expanded',
-    'min-height: 74px',
+    '.ai-topbar-controls',
     'min-height: 2.5rem',
     '.ai-viewport-page .ai-reading-toggle',
     'flex-wrap: nowrap',
@@ -448,6 +465,7 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   ]) {
     assert(layoutCss.includes(marker), `AI viewport layout missing ${marker}`);
   }
+  assert(!layoutCss.includes('.ai-viewport-page .ai-card__header'), 'AI header-band CSS must be removed');
   assert(css.includes('@media (max-width: 1180px)'), 'AI conversation drawer breakpoint missing');
   const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
@@ -602,26 +620,51 @@ await check('ai-assistant.js: general lookup sends no patient_id and keeps AI ou
   assert(!DEMARKED_COPY.test(source), 'AI rendering must not carry de-marked copy');
 });
 
-await check('messages.html: three-pane conversation layout with contact profile', async () => {
+await check('messages.html: Messenger-style two-column chat layout', async () => {
   const source = await readFile(path.join(frontendRoot, 'messages.html'), 'utf8');
   for (const marker of [
     'id="messages-workspace"',
     'id="messages-list-panel"',
     'id="messages-detail"',
-    'id="messages-profile"',
     'id="messages-new"',
+    'id="messages-heading"',
+    'id="messages-region"',
+    'id="messages-list-pagination"',
     'class="messages-panel__head"',
+    '>Chats</h1>',
+    'Search chats',
+    'New chat',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
+  for (const removed of [
+    'messages-profile',
+    'messages-inbox-tab',
+    'messages-sent-tab',
+    'messages-count',
+    'messages-unread',
+  ]) {
+    assert(!source.includes(removed), `legacy surface must be removed: ${removed}`);
+  }
   const js = stripComments(await readFile(path.join(jsDir, 'messages.js'), 'utf8'));
-  assert(js.includes('avatarForUser'), 'message list must use directory-backed staff avatars');
-  assert(js.includes('renderProfile'), 'messages page must render the contact profile pane');
+  assert(js.includes('avatarForUser'), 'conversation list must use directory-backed staff avatars');
+  assert(js.includes('contactDetailsDialog') && js.includes('ui.openDialog'), 'contact details info dialog missing');
+  assert(js.includes('/messages/conversations'), 'conversation API endpoints missing');
   assert(js.includes("api.postForm('/messages/attachments'"), 'message attachments must use multipart upload');
   assert(js.includes('message-composer'), 'messages page must use the inline composer');
   assert(js.includes("ui.icon('paperclip')"), 'attachment control missing');
-  assert(!js.includes('openDialog'), 'messages must not use a modal composer');
+  assert(js.includes('isComposing'), 'composer must respect IME composition');
+  assert(!js.includes('message-subject'), 'subject field must be removed from composer');
+  assert(!js.includes('box=sent'), 'legacy sent/inbox split must be removed');
+  assert(!js.includes('renderProfile'), 'permanent contact profile pane must be removed');
+  assert(!js.includes('Reply'), 'duplicate Reply button must be removed');
+  assert(!js.includes('New message'), 'duplicate New message button must be removed');
+  assert(!/innerHTML|insertAdjacentHTML/.test(js), 'message text must be rendered as text, never HTML');
   assert(!js.includes('can read this message'), 'legacy privacy notice must be removed');
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(css.includes('.conversation-row__unread'), 'chat list unread indicator styles missing');
+  assert(css.includes('.message-detail__thread'), 'chat thread styles missing');
+  assert(css.includes('field-sizing: content'), 'auto-growing composer field styles missing');
 });
 
 await check('appointments.html: calendar, voice, and availability surfaces present', async () => {
@@ -653,6 +696,14 @@ await check('appointments.html: calendar, voice, and availability surfaces prese
     'id="availability-open"',
     'id="appointment-new"',
     'id="appointments-mode-switcher"',
+    'Waiting room',
+    'id="appointments-waiting"',
+    'id="appointments-waiting-region"',
+    'id="waiting-doctor-filter"',
+    'id="appointments-followups"',
+    'id="appointments-followups-status"',
+    'id="appointments-followups-region"',
+    'Follow-ups due',
     'id="appointments-history"',
     'id="appointments-history-filters"',
     'id="appointments-history-region"',
@@ -692,6 +743,10 @@ await check('appointments.js: clinic timezone, MediaRecorder, and explicit confi
     "api.get('/appointments/history'",
     'appointments/history/export.csv',
     'appointment:export',
+    "followup:write",
+    "appointments/waiting-room",
+    "waitingTransition",
+    "check-in",
   ]) {
     assert(source.includes(marker), `appointments.js missing ${marker}`);
   }
@@ -705,6 +760,7 @@ const entryModules = {
   'patient.html': 'patient.js',
   'ai.html': 'ai-assistant.js',
   'appointments.html': 'appointments.js',
+  'lab-reviews.html': 'lab-reviews.js',
   '404.html': 'error-page.js',
   'admin.html': 'admin.js',
   'analytics.html': 'analytics.js',
@@ -722,7 +778,6 @@ const DYNAMIC_IDS = new Set([
   'new-patient-blood-type',
   'new-patient-error',
   'message-recipient',
-  'message-subject',
   'message-body',
   'message-compose-error',
   'message-composer',
@@ -730,6 +785,8 @@ const DYNAMIC_IDS = new Set([
   'message-file',
   'message-send',
   'message-attachment-preview',
+  'message-thread',
+  'message-load-older',
 ]);
 const CHROME_IDS = ['global-status', 'site-nav', 'user-area', 'nav-toggle'];
 const SHELL_PAGES = [
@@ -738,6 +795,7 @@ const SHELL_PAGES = [
   'patient.html',
   'ai.html',
   'appointments.html',
+  'lab-reviews.html',
   'admin.html',
   'analytics.html',
   'messages.html',
@@ -827,10 +885,13 @@ await check('every rendered image has an alt attribute', async () => {
   assert(uiSource.includes("alt: ''"), 'dynamic avatar images must set an empty alt');
 });
 
-await check('landing has above-the-fold and sticky mobile CTAs only', async () => {
+await check('landing has the sticky mobile CTA only', async () => {
   const index = await readFile(path.join(frontendRoot, 'index.html'), 'utf8');
-  assert(index.includes('landing-hero__cta'), 'landing hero CTA missing');
+  assert(!index.includes('landing-hero__cta'), 'landing hero CTA must be removed');
+  assert(!index.includes('landing-hero__actions'), 'empty hero actions wrapper must be removed');
   assert(index.includes('landing-mobile-cta'), 'landing sticky mobile CTA missing');
+  const login = await readFile(path.join(jsDir, 'login.js'), 'utf8');
+  assert(!login.includes('landing-hero-cta'), 'login.js must not reference the removed hero CTA');
   for (const file of htmlFiles) {
     if (file === 'index.html') continue;
     const source = await readFile(path.join(frontendRoot, file), 'utf8');
@@ -1315,15 +1376,21 @@ for (const file of SHELL_PAGES) {
     assert(source.includes('class="app-shell"'), 'missing app shell');
     assert(source.includes('class="sidebar"'), 'missing sidebar');
     assert(source.includes('class="topbar"'), 'missing topbar');
-    if (file === 'ai.html') {
-      assert(!source.includes('class="help-card"'), 'AI Assistant must not carry the sidebar help card');
-    } else {
-      assert(source.includes('class="help-card"'), 'missing sidebar help card');
+    assert(!source.includes('help-card'), 'sidebar help card must be removed');
+    assert(source.includes('class="sidebar__legal"'), 'compact sidebar legal footer missing');
+    for (const marker of ['data-open-about', 'href="privacy.html"', 'href="terms.html"']) {
+      assert(source.includes(marker), `sidebar legal footer missing ${marker}`);
     }
     assert(source.includes('class="brand__mark"'), 'missing brand mark');
     assert(source.includes('MediCore'), 'missing product brand');
   });
 }
+
+await check('sidebar help card styles are removed', async () => {
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(!css.includes('.help-card'), 'obsolete help-card styles must be removed');
+  assert(css.includes('.sidebar__legal'), 'compact sidebar legal styles missing');
+});
 
 await check('patient.html: redesigned patient detail structures present', async () => {
   const source = await readFile(path.join(frontendRoot, 'patient.html'), 'utf8');
@@ -1331,11 +1398,59 @@ await check('patient.html: redesigned patient detail structures present', async 
     'class="card patient-header"',
     'id="patient-avatar"',
     'role="tablist"',
+    'id="tab-followups"',
+    'id="panel-followups"',
+    'id="tab-timeline"',
+    'id="panel-timeline"',
+    'id="timeline-filters"',
+    'id="timeline-region"',
+    'id="followup-form"',
+    'id="labs-region"',
+    'id="followups-region"',
+    'id="labs-filters"',
+    'id="labs-abnormal-only"',
     'id="tab-ai-patient"',
     'id="panel-ai-patient"',
     'id="ai-patient-context"',
     'class="ai-card"',
     'AI Patient',
+  ]) {
+    assert(source.includes(marker), `missing ${marker}`);
+  }
+  assert(!source.includes('ai-voice-language'), 'AI Patient composer must not render a spoken-language selector');
+});
+
+await check('admin.html: active sessions and role permission dropdown present', async () => {
+  const source = await readFile(path.join(frontendRoot, 'admin.html'), 'utf8');
+  for (const marker of [
+    'id="permissions-dropdown"',
+    'id="permissions-toggle"',
+    'aria-controls="permissions-panel"',
+    'id="permissions-panel" hidden',
+    'id="permissions-status"',
+    'id="permissions-region"',
+    'Role permissions',
+    'id="sessions-section"',
+    'id="sessions-status"',
+    'id="sessions-region"',
+    'Active sessions',
+  ]) {
+    assert(source.includes(marker), `missing ${marker}`);
+  }
+  assert(!source.includes('id="permissions-section"'), 'role permissions must not occupy a separate page section');
+});
+
+await check('lab-reviews.html: abnormal lab inbox and filters present', async () => {
+  const source = await readFile(path.join(frontendRoot, 'lab-reviews.html'), 'utf8');
+  for (const marker of [
+    'id="lab-review-filter-form"',
+    'id="lab-review-status"',
+    'id="lab-review-assigned"',
+    'id="lab-review-flag"',
+    'id="lab-reviews-region"',
+    'id="lab-reviews-pagination"',
+    'id="lab-reviews-status"',
+    'Abnormal lab worklist',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
@@ -1416,11 +1531,13 @@ await check('index.html: brand panel and sign-in form present', async () => {
     'id="password-toggle"',
     'class="landing-shell"',
     'class="landing-header__actions"',
-    'Role-based access with server-side audit logging.',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
   assert(!source.toLowerCase().includes('hipaa'), 'the landing page must not claim HIPAA compliance');
+  assert(!source.includes('Role-based access with server-side audit logging.'), 'landing sign-in info line must be removed');
+  assert(!source.includes('landing-card__secure'), 'removed landing security note container must stay gone');
+  assert(!source.includes('landing-card__note'), 'removed landing credentials note must stay gone');
 });
 
 await check('hidden and disabled boolean attributes cannot be overridden accidentally', async () => {
@@ -1501,6 +1618,8 @@ await check('analytics page + module use pure CSS/SVG charts with no external re
   assert(moduleSource.includes("role: 'img'"), 'charts must carry role="img"');
   assert(moduleSource.includes("'aria-label'"), 'charts must carry aria-label summaries');
   assert(moduleSource.includes('visually-hidden'), 'charts must ship hidden data tables');
+  const chartSource = stripComments(await readFile(path.join(jsDir, 'graphify.js'), 'utf8'));
+  assert(chartSource.includes('chart-data-toggle'), 'charts must ship the Show data table disclosure');
   assert(moduleSource.includes("'stroke-dasharray'"), 'the donut arc must be an attribute, not a style');
   assert(!moduleSource.includes('.style.'), 'analytics.js must not write inline styles');
   const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');

@@ -119,9 +119,10 @@ async def test_my_day_is_owner_scoped_and_honest_about_followups(
     assert body["current_user"]["display_name"] == "Dr My Day"
     assert body["scope"] == "personal"
     assert body["timezone"] == "Europe/Sofia"
-    assert body["follow_ups"]["available"] is False
+    assert body["follow_ups"]["available"] is True
+    assert body["follow_ups"]["active_count"] == 0
+    assert body["follow_ups"]["overdue_count"] == 0
     assert body["follow_ups"]["items"] == []
-    assert "clinician-approved" in body["follow_ups"]["reason"]
 
     own_items = body["appointments"]["items"]
     assert all(item["doctor_id"] == str(doctor.id) for item in own_items)

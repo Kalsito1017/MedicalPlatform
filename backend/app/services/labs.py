@@ -6,12 +6,15 @@ through serialization (JSON strings — never floats).
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.errors import ValidationFailed
 from app.models.lab import LabResult, TestCatalog
 from app.services import patients as patients_service
@@ -29,13 +32,59 @@ TREND_TESTS_QUERY_MAX_LENGTH = (
 TrendFlag = Literal["high", "low", "normal", "unclassified"]
 
 
-async def list_lab_results(
-    db: AsyncSession, patient_id: uuid.UUID, *, limit: int, offset: int
-) -> tuple[list[LabResult], int]:
-    """Paginated lab results for a patient, most recently collected first."""
-    base = select(LabResult).where(
-        LabResult.patient_id == patient_id, LabResult.not_deleted()
+def clinic_day_start(day: date) -> datetime:
+    zone = ZoneInfo(get_settings().clinic_timezone)
+    return datetime.combine(day, time.min, tzinfo=zone).astimezone(timezone.utc)
+
+
+def _abnormal_condition():
+    return or_(
+        and_(LabResult.ref_high.is_not(None), LabResult.value_num > LabResult.ref_high),
+        and_(LabResult.ref_low.is_not(None), LabResult.value_num < LabResult.ref_low),
     )
+
+
+def abnormal_condition():
+    """SQL predicate: numeric value outside its own recorded reference bounds."""
+    return _abnormal_condition()
+
+
+def is_abnormal(value: Decimal | None, ref_low: Decimal | None, ref_high: Decimal | None) -> bool:
+    """Python mirror of the abnormal SQL predicate (recorded bounds only)."""
+    if value is None:
+        return False
+    if ref_high is not None and value > ref_high:
+        return True
+    if ref_low is not None and value < ref_low:
+        return True
+    return False
+
+
+async def list_lab_results(
+    db: AsyncSession,
+    patient_id: uuid.UUID,
+    *,
+    limit: int,
+    offset: int,
+    abnormal_only: bool = False,
+    from_date: date | None = None,
+    to_date: date | None = None,
+) -> tuple[list[LabResult], int]:
+    """Paginated lab results for a patient, most recently collected first.
+
+    Filters use only recorded values/bounds and collection timestamps; clinic
+    dates are interpreted in the configured clinic timezone.
+    """
+    conditions = [LabResult.patient_id == patient_id, LabResult.not_deleted()]
+    if abnormal_only:
+        conditions.extend([LabResult.value_num.is_not(None), _abnormal_condition()])
+    if from_date is not None:
+        conditions.append(LabResult.collected_at >= clinic_day_start(from_date))
+    if to_date is not None:
+        conditions.append(
+            LabResult.collected_at < clinic_day_start(to_date + timedelta(days=1))
+        )
+    base = select(LabResult).where(*conditions)
     total = (await db.scalar(select(func.count()).select_from(base.subquery()))) or 0
     rows = list(
         (
@@ -45,6 +94,65 @@ async def list_lab_results(
         ).all()
     )
     return rows, int(total)
+
+
+def _quantize(value: Decimal, places: str) -> Decimal | None:
+    try:
+        return value.quantize(Decimal(places))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+async def lab_result_extras(
+    db: AsyncSession, patient_id: uuid.UUID | None, rows: list[LabResult]
+) -> dict[uuid.UUID, dict[str, Any]]:
+    """Derived comparison metadata for one page of lab results.
+
+    The previous result is the nearest earlier numeric result for the same
+    test. Percent change uses the absolute previous value so a falling value
+    never flips the sign.
+    """
+    extras: dict[uuid.UUID, dict[str, Any]] = {}
+    for row in rows:
+        item: dict[str, Any] = {
+            "flag": _flag_for(row.value_num, row.ref_low, row.ref_high),
+            "previous_value_num": None,
+            "previous_collected_at": None,
+            "change_abs": None,
+            "change_pct": None,
+        }
+        if row.value_num is not None:
+            row_patient_id = getattr(row, "patient_id", None) or patient_id
+            previous = (
+                await db.execute(
+                    select(LabResult.value_num, LabResult.collected_at)
+                    .where(
+                        LabResult.patient_id == row_patient_id,
+                        LabResult.test_code == row.test_code,
+                        LabResult.not_deleted(),
+                        LabResult.value_num.is_not(None),
+                        or_(
+                            LabResult.collected_at < row.collected_at,
+                            and_(
+                                LabResult.collected_at == row.collected_at,
+                                LabResult.id < row.id,
+                            ),
+                        ),
+                    )
+                    .order_by(LabResult.collected_at.desc(), LabResult.id.desc())
+                    .limit(1)
+                )
+            ).first()
+            if previous is not None and previous.value_num is not None:
+                delta = row.value_num - previous.value_num
+                item["previous_value_num"] = previous.value_num
+                item["previous_collected_at"] = previous.collected_at
+                item["change_abs"] = _quantize(delta, "0.001")
+                if previous.value_num != 0:
+                    pct = (delta / abs(previous.value_num)) * Decimal("100")
+                    item["change_pct"] = _quantize(pct, "0.01")
+        extras[row.id] = item
+    return extras
 
 
 def parse_trend_test_codes(raw: str | None) -> list[str] | None:

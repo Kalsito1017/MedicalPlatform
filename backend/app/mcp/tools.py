@@ -44,7 +44,7 @@ from pydantic import Field
 from sqlalchemy import and_, func, or_, select
 
 from app.audit.logger import record_audit_event
-from app.authorization.policy import has_permission
+from app.authorization.policy import principal_has_permission
 from app.mcp.context import ToolContext, is_valid_context
 from app.mcp.limits import (
     LIST_LIMIT_DEFAULT,
@@ -316,7 +316,7 @@ async def _authorize_patient(
     """Shared authorization path. Returns (patient_uuid, None) or (None, deny envelope)."""
     pid = _parse_patient_id(patient_id)
     resource_id = str(pid) if pid is not None else None
-    if not has_permission(ctx.principal.roles, permission):
+    if not principal_has_permission(ctx.principal, permission):
         return None, await _finish(
             tool_name,
             ctx,
@@ -357,7 +357,7 @@ async def search_authorized_patients(
     if not is_valid_context(tool_context):
         return await _denied_context(name)
     ctx = tool_context
-    if not has_permission(ctx.principal.roles, "patient:read"):
+    if not principal_has_permission(ctx.principal, "patient:read"):
         return await _finish(
             name,
             ctx,
@@ -683,7 +683,7 @@ async def get_my_recent_patients(
             },
         )
     ctx = tool_context
-    if not has_permission(ctx.principal.roles, "patient:read"):
+    if not principal_has_permission(ctx.principal, "patient:read"):
         return await _finish(
             name,
             ctx,
@@ -905,8 +905,8 @@ async def _lookup_permission_gate(
     Mirrors search_authorized_patients: a caller without the permissions gets
     an empty result (outcome `denied`, audited) and learns nothing.
     """
-    if has_permission(ctx.principal.roles, "patient:read") and has_permission(
-        ctx.principal.roles, extra_permission
+    if principal_has_permission(ctx.principal, "patient:read") and principal_has_permission(
+        ctx.principal, extra_permission
     ):
         return None
     return await _finish(

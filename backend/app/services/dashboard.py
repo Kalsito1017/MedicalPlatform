@@ -1,10 +1,10 @@
 """My Day aggregate read model.
 
 One bounded endpoint for the operational dashboard. All identity comes from the
-verified principal. Doctors see their own calendar; Nurse/Admin keep the
-existing read-only clinic-wide appointment scope. Messages are always
-caller-private and AI jobs are always owner-scoped. Structured follow-ups are
-not implemented, so the response says so instead of inventing counts.
+verified principal. Doctors see their own calendar; Nurse/Admin get the
+clinic-wide appointment scope. Messages are always caller-private and AI jobs are
+always owner-scoped. Follow-ups come only from explicit ``patients.follow_up``
+records, never inferred from visits, labs or AI.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from datetime import datetime, time, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authorization.policy import Principal, has_permission
+from app.authorization.policy import Principal, principal_has_permission
 from app.models.admin import Message, StaffUser
 from app.schemas.dashboard import (
     MyDayAiActivityOut,
@@ -23,20 +23,16 @@ from app.schemas.dashboard import (
     MyDayAppointmentCountsOut,
     MyDayAppointmentOut,
     MyDayAppointmentsOut,
+    MyDayFollowUpOut,
     MyDayFollowUpsOut,
     MyDayMessagesOut,
     MyDayOut,
     MyDayUserOut,
 )
-from app.services import ai_jobs, appointments as appointments_service
+from app.services import ai_jobs, appointments as appointments_service, follow_ups as follow_ups_service
 
 logger = logging.getLogger(__name__)
 
-FOLLOW_UP_REASON = (
-    "Structured, clinician-approved follow-up requirements are not recorded in "
-    "MediCore yet. No follow-up count is shown rather than inferring one from "
-    "past visits, abnormal labs or AI suggestions."
-)
 CLINIC_SCOPE_ROLES = {"clinical_admin", "nurse"}
 
 
@@ -92,7 +88,7 @@ async def build_my_day(
         except Exception:  # noqa: BLE001 - a display name must not blank the dashboard
             logger.warning("my-day display name lookup failed")
 
-    appointments_available = has_permission(principal.roles, "appointment:read")
+    appointments_available = principal_has_permission(principal, "appointment:read")
     appointment_reason: str | None = None
     if not appointments_available:
         appointment_reason = "Appointment access is not enabled for this account."
@@ -145,7 +141,7 @@ async def build_my_day(
             upcoming_rows = [
                 row
                 for row in upcoming_rows
-                if row[0].status in appointments_service.ACTIVE_APPOINTMENT_STATUSES
+                if row[0].status in {"scheduled", "confirmed"}
                 and row[0].start_at > now
             ][:3]
         except Exception:  # noqa: BLE001
@@ -174,7 +170,7 @@ async def build_my_day(
         available=False,
         reason="Message access is not enabled for this account.",
     )
-    if has_permission(principal.roles, "message:read") and user_uuid is not None:
+    if principal_has_permission(principal, "message:read") and user_uuid is not None:
         try:
             async with db.begin_nested():
                 unread = (
@@ -198,7 +194,7 @@ async def build_my_day(
         completed_unacknowledged=0,
         failed_unacknowledged=0,
     )
-    if has_permission(principal.roles, "patient:read") and user_uuid is not None:
+    if principal_has_permission(principal, "patient:read") and user_uuid is not None:
         try:
             async with db.begin_nested():
                 jobs = await ai_jobs.list_recent_jobs(db, user_id=user_uuid, limit=8)
@@ -236,6 +232,30 @@ async def build_my_day(
     else:
         ai_activity.reason = "AI activity requires patient-record access."
 
+    follow_ups = MyDayFollowUpsOut(available=False, reason="Follow-up access requires patient-record access.")
+    if principal_has_permission(principal, "patient:read"):
+        try:
+            async with db.begin_nested():
+                summary = await follow_ups_service.my_day_follow_ups(
+                    db,
+                    user_id=user_uuid,
+                    scope=scope,
+                    today=now_local.date(),
+                    limit=10,
+                )
+            follow_ups = MyDayFollowUpsOut(
+                available=True,
+                active_count=int(summary["active_count"]),
+                overdue_count=int(summary["overdue_count"]),
+                items=[MyDayFollowUpOut(**item) for item in summary["items"]],
+            )
+        except Exception:  # noqa: BLE001 - a section failure must not hide the rest
+            logger.warning("my-day follow-up lookup failed")
+            follow_ups = MyDayFollowUpsOut(
+                available=False,
+                reason="Follow-up requirements are temporarily unavailable.",
+            )
+
     return MyDayOut(
         current_user=MyDayUserOut(
             id=str(user_uuid) if user_uuid is not None else "",
@@ -256,5 +276,5 @@ async def build_my_day(
         recent_completed=[_appointment_out(row, now=now) for row in recent_rows],
         messages=messages,
         ai_activity=ai_activity,
-        follow_ups=MyDayFollowUpsOut(available=False, reason=FOLLOW_UP_REASON),
+        follow_ups=follow_ups,
     )

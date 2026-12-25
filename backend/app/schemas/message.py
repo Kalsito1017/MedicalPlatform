@@ -93,3 +93,30 @@ class MessageCountsOut(BaseModel):
     inbox_total: int = Field(ge=0)
     unread_total: int = Field(ge=0)
     sent_total: int = Field(ge=0)
+
+
+class MessageConversationOut(BaseModel):
+    """One staff member the caller has exchanged messages with.
+
+    Derived from existing sender/recipient pairs (no separate thread table).
+    `last_message` is the newest message in either direction and
+    `unread_count` counts only unread messages addressed to the caller.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    staff_id: UUID
+    display_name: str
+    roles: list[str] = Field(default_factory=list)
+    is_active: bool
+    can_message: bool
+    unread_count: int = Field(ge=0)
+    last_message: MessageOut
+
+
+class MessageReadBulkOut(BaseModel):
+    """Result of marking every message from one colleague to the caller read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    updated: int = Field(ge=0)

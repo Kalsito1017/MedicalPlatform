@@ -14,9 +14,10 @@ from __future__ import annotations
 from fastapi import Request
 
 from app.auth.sessions import load_session_with_roles
-from app.authorization.policy import Principal, permissions_for_roles
+from app.authorization.policy import Principal
 from app.db.base import get_session_factory
 from app.errors import Unauthenticated
+from app.services.role_policy import effective_permissions_for_roles
 
 
 def client_ip(request: Request) -> str | None:
@@ -45,12 +46,13 @@ async def resolve_principal(request: Request) -> Principal | None:
         if resolved is None:
             return None
         _session_row, user, roles = resolved
+        permissions = await effective_permissions_for_roles(db, roles)
     principal = Principal(
         user_id=str(user.id),
         roles=roles,
         is_active=user.is_active,
         email=user.email,
-        permissions=permissions_for_roles(roles),
+        permissions=permissions,
     )
     request.state.principal = principal
     return principal

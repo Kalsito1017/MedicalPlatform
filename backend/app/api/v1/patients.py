@@ -13,6 +13,7 @@ encounters, labs and prescriptions remain read-only on these endpoints.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
@@ -428,9 +429,27 @@ async def get_patient_labs(
     db: DbSession,
     pagination: Pagination,
     request_id: RequestId,
-    _unknown: None = Depends(reject_unknown_query("limit", "offset")),
+    abnormal_only: bool = Query(default=False),
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    _unknown: None = Depends(
+        reject_unknown_query("limit", "offset", "abnormal_only", "from_date", "to_date")
+    ),
     principal: Principal = Depends(require_permission("lab:read")),
 ) -> Page[LabResultOut]:
+    if from_date is not None and to_date is not None and from_date > to_date:
+        raise ValidationFailed(
+            "from_date must be on or before to_date.",
+            details={
+                "fields": [
+                    {
+                        "loc": "query.from_date",
+                        "msg": "from_date must be on or before to_date.",
+                        "type": "date_range",
+                    }
+                ]
+            },
+        )
     allowed = await check_patient_access(principal, patient_id, db=db)
     if not allowed:
         await _audit_read(
@@ -445,8 +464,15 @@ async def get_patient_labs(
         )
         raise NotFound()
     items, total = await labs_service.list_lab_results(
-        db, patient_id, limit=pagination.limit, offset=pagination.offset
+        db,
+        patient_id,
+        limit=pagination.limit,
+        offset=pagination.offset,
+        abnormal_only=abnormal_only,
+        from_date=from_date,
+        to_date=to_date,
     )
+    extras = await labs_service.lab_result_extras(db, patient_id, items)
     await _audit_read(
         db,
         request=request,
@@ -458,7 +484,10 @@ async def get_patient_labs(
         outcome="success",
     )
     return Page[LabResultOut](
-        items=[LabResultOut.model_validate(item) for item in items],
+        items=[
+            LabResultOut.model_validate(item).model_copy(update=extras.get(item.id, {}))
+            for item in items
+        ],
         total=total,
         limit=pagination.limit,
         offset=pagination.offset,

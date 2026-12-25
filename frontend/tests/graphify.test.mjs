@@ -129,6 +129,79 @@ await check('lab trend panels render one chart per test with ranges and labels',
   assert(container.querySelectorAll('.lab-chart__point--normal').length === 2, 'normal point styling missing');
 });
 
+await check('charts expose a Show data table disclosure that toggles the responsive table', async () => {
+  installDom();
+  const container = document.createElement('div');
+  document.body.append(container);
+  graphify.renderHorizontalBars(container, {
+    rows: [{ label: 'Potassium (K)', value: 4 }],
+    ariaLabel: 'Abnormal tests.',
+    tableCaption: 'Abnormal table',
+    valueFormatter: (value) => String(value),
+  });
+  const button = container.querySelector('.chart-data-toggle');
+  const scroller = container.querySelector('.chart-data-table__scroll');
+  assert(button && scroller, 'data table disclosure missing');
+  assert(button.getAttribute('aria-expanded') === 'false', 'table toggle must start collapsed');
+  assert(scroller.classList.contains('visually-hidden'), 'closed data table must stay screen-reader accessible');
+  assert(button.textContent === 'Show data table', 'toggle label missing');
+  await button.dispatch('click');
+  assert(button.getAttribute('aria-expanded') === 'true', 'table toggle must expand');
+  assert(!scroller.classList.contains('visually-hidden'), 'data table must become visible');
+  assert(button.textContent === 'Hide data table', 'expanded toggle label missing');
+  assert(scroller.getAttribute('role') === 'region', 'visible table scroll region missing role');
+  assert(scroller.getAttribute('tabindex') === '0', 'visible table scroll region must be focusable');
+});
+
+await check('clicked chart marks pin the readout until changed or clicked again', async () => {
+  installDom();
+  const container = document.createElement('div');
+  document.body.append(container);
+  graphify.renderLabTrendPanels(container, {
+    series: [{
+      testName: 'Fasting glucose',
+      testCode: 'GLU',
+      unit: 'mg/dL',
+      refLow: '70',
+      refHigh: '99',
+      abnormalCount: 0,
+      points: [
+        { x: '2026-07-01', y: '90', flag: 'normal' },
+        { x: '2026-09-14', y: '92', flag: 'normal' },
+      ],
+    }],
+  });
+  const readout = container.querySelector('.chart-readout');
+  const points = container.querySelectorAll('.lab-chart__point');
+  const firstLabel = points[0].getAttribute('aria-label');
+  const secondLabel = points[1].getAttribute('aria-label');
+  assert(readout.textContent.includes('Hover or focus'), 'default readout missing');
+
+  await points[0].dispatch('click');
+  assert(readout.textContent === firstLabel, 'clicked mark must show its readout');
+  assert(points[0].classList.contains('is-pinned'), 'clicked mark must be pinned');
+  await points[0].dispatch('mouseleave');
+  await points[0].dispatch('blur');
+  assert(readout.textContent === firstLabel, 'pinned readout must survive pointer leave and blur');
+  assert(points[0].classList.contains('is-active'), 'pinned mark must stay highlighted');
+
+  await points[1].dispatch('mouseenter');
+  assert(readout.textContent === secondLabel, 'hovering another mark previews its value');
+  await points[1].dispatch('mouseleave');
+  assert(readout.textContent === firstLabel, 'pointer leave must restore the pinned mark value');
+
+  await points[1].dispatch('click');
+  assert(readout.textContent === secondLabel, 'clicking another mark must switch the pinned readout');
+  assert(!points[0].classList.contains('is-pinned'), 'previous pinned mark must clear');
+  assert(points[1].classList.contains('is-pinned'), 'new mark must be pinned');
+  await points[1].dispatch('mouseleave');
+  assert(readout.textContent === secondLabel, 'new pinned readout must survive pointer leave');
+
+  await points[1].dispatch('click');
+  assert(!points[1].classList.contains('is-pinned'), 'clicking a pinned mark again must unpin it');
+  assert(readout.textContent.includes('Hover or focus'), 'unpinning must restore the default readout');
+});
+
 for (const result of results) {
   process.stdout.write(`${result.ok ? 'ok' : 'FAIL'} ${result.name}${result.detail ? ` — ${result.detail}` : ''}\n`);
 }

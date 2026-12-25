@@ -96,7 +96,7 @@ const DOCTOR = {
 };
 const PATIENT_WRITER = {
   ...DOCTOR,
-  permissions: [...DOCTOR.permissions, 'patient:write'],
+  permissions: [...DOCTOR.permissions, 'patient:write', 'followup:read', 'followup:write'],
 };
 const AI_VOICE_DOCTOR = {
   ...DOCTOR,
@@ -186,9 +186,9 @@ const MESSAGE_ATTACHMENT = {
   filename: 'rota.pdf',
   content_type: 'application/pdf',
   size_bytes: 2048,
-  created_at: '2026-11-09T10:00:00Z',
+  created_at: '2026-12-24T10:00:00Z',
 };
-const MESSAGE_INBOX = {
+const MESSAGE_FROM_DOC = {
   id: 'm1',
   sender_id: 'u9',
   sender_display_name: 'Doc Sender',
@@ -198,8 +198,78 @@ const MESSAGE_INBOX = {
   body: 'Please review the rota for next week.',
   read_at: null,
   attachment: MESSAGE_ATTACHMENT,
-  created_at: '2026-11-09T10:00:00Z',
-  updated_at: '2026-11-09T10:00:00Z',
+  created_at: '2026-12-24T10:00:00Z',
+  updated_at: '2026-12-24T10:00:00Z',
+};
+const MESSAGE_FROM_ME = {
+  id: 'm2',
+  sender_id: 'u2',
+  sender_display_name: 'Cal Admin',
+  recipient_id: 'u9',
+  recipient_display_name: 'Doc Sender',
+  subject: null,
+  body: 'Thanks for the update.',
+  read_at: '2026-12-24T10:05:00Z',
+  attachment: null,
+  created_at: '2026-12-24T10:05:00Z',
+  updated_at: '2026-12-24T10:05:00Z',
+};
+const MESSAGE_CONVERSATION = {
+  staff_id: 'u9',
+  display_name: 'Doc Sender',
+  roles: ['doctor'],
+  is_active: true,
+  can_message: true,
+  unread_count: 1,
+  last_message: MESSAGE_FROM_DOC,
+};
+const MESSAGE_CONVERSATION_ATTACHMENT = {
+  staff_id: 'u10',
+  display_name: 'Nurse Person',
+  roles: ['nurse'],
+  is_active: true,
+  can_message: true,
+  unread_count: 0,
+  last_message: {
+    id: 'm0',
+    sender_id: 'u2',
+    sender_display_name: 'Cal Admin',
+    recipient_id: 'u10',
+    recipient_display_name: 'Nurse Person',
+    subject: null,
+    body: '',
+    read_at: null,
+    attachment: {
+      id: 'att2',
+      filename: 'notes.txt',
+      content_type: 'text/plain',
+      size_bytes: 120,
+      created_at: '2026-12-23T09:00:00Z',
+    },
+    created_at: '2026-12-23T09:00:00Z',
+    updated_at: '2026-12-23T09:00:00Z',
+  },
+};
+const MESSAGE_CONVERSATION_INACTIVE = {
+  staff_id: 'u12',
+  display_name: 'Former Nurse',
+  roles: ['nurse'],
+  is_active: false,
+  can_message: false,
+  unread_count: 0,
+  last_message: {
+    id: 'm-inactive',
+    sender_id: 'u12',
+    sender_display_name: 'Former Nurse',
+    recipient_id: 'u2',
+    recipient_display_name: 'Cal Admin',
+    subject: 'Old subject',
+    body: 'History stays readable.',
+    read_at: '2026-12-20T09:00:00Z',
+    attachment: null,
+    created_at: '2026-12-20T09:00:00Z',
+    updated_at: '2026-12-20T09:00:00Z',
+  },
 };
 const MESSAGE_RECIPIENTS = {
   items: [
@@ -212,20 +282,15 @@ const MESSAGES_IDS = [
   'page-body',
   'messages-loading',
   'messages-status',
-  'messages-count',
-  'messages-unread',
-  'messages-inbox-tab',
-  'messages-inbox-count',
-  'messages-sent-tab',
-  'messages-sent-count',
+  'messages-heading',
   'messages-new',
   'messages-search-form',
   'messages-search',
   'messages-workspace',
   'messages-list-panel',
   'messages-region',
+  'messages-list-pagination',
   'messages-detail',
-  'messages-profile',
 ];
 
 const CLIN_ADMIN = {
@@ -251,6 +316,11 @@ const CLIN_ADMIN = {
     'appointment:write',
     'appointment:manage_availability',
     'appointment:export',
+    'followup:read',
+    'followup:write',
+    'labreview:read',
+    'labreview:triage',
+    'labreview:signoff',
   ],
   is_active: true,
 };
@@ -368,6 +438,9 @@ const NURSE = {
     'lab:read',
     'prescription:read',
     'appointment:read',
+    'appointment:write',
+    'followup:read',
+    'followup:write',
   ],
   is_active: true,
 };
@@ -696,7 +769,7 @@ const ANALYTICS_SUMMARY = {
   },
   appointments: {
     total: 12,
-    by_status: { scheduled: 4, confirmed: 2, completed: 4, cancelled: 1, no_show: 1 },
+    by_status: { scheduled: 3, confirmed: 2, arrived: 1, in_room: 1, completed: 3, cancelled: 1, no_show: 1 },
     by_visit_type: [
       { visit_type: 'Consultation', count: 5 },
       { visit_type: 'Follow-up', count: 3 },
@@ -914,19 +987,9 @@ const AI_PAGE_IDS = [
   'ai-new-chat-top',
   'ai-chat-scroll',
   'ai-voice-button',
-  {
-    id: 'ai-voice-language',
-    tag: 'select',
-    children: [
-      { tag: 'option', attrs: { value: 'auto' }, text: 'Auto' },
-      { tag: 'option', attrs: { value: 'en' }, text: 'English' },
-      { tag: 'option', attrs: { value: 'bg' }, text: 'Bulgarian' },
-    ],
-  },
   'ai-voice-surface-host',
   'ai-voice-preview',
   'ai-status',
-  'ai-context-label',
   'ai-history',
   'ai-history-list',
   'ai-history-clear',
@@ -955,6 +1018,26 @@ const ADMIN_IDS = [
   'staff-section',
   'staff-status',
   'staff-region',
+  {
+    id: 'permissions-dropdown',
+    tag: 'div',
+    children: [
+      {
+        id: 'permissions-toggle',
+        tag: 'button',
+        attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'permissions-panel' },
+      },
+      {
+        id: 'permissions-panel',
+        tag: 'div',
+        attrs: { hidden: '' },
+        children: ['permissions-status', 'permissions-region'],
+      },
+    ],
+  },
+  'sessions-section',
+  'sessions-status',
+  'sessions-region',
   'audit-section',
   'audit-status',
   'audit-region',
@@ -978,15 +1061,6 @@ const AI_IDS = [
   'ai-submit',
   'ai-stop',
   'ai-voice-button',
-  {
-    id: 'ai-voice-language',
-    tag: 'select',
-    children: [
-      { tag: 'option', attrs: { value: 'auto' }, text: 'Auto' },
-      { tag: 'option', attrs: { value: 'en' }, text: 'English' },
-      { tag: 'option', attrs: { value: 'bg' }, text: 'Bulgarian' },
-    ],
-  },
   'ai-voice-surface-host',
   'ai-voice-help',
   'ai-status',
@@ -1036,6 +1110,13 @@ const PATIENT_TAB_FIXTURE = [
         text: 'Summary',
       },
       {
+        id: 'tab-timeline',
+        tag: 'button',
+        class: 'tab',
+        attrs: { role: 'tab', 'aria-controls': 'panel-timeline', 'aria-selected': 'false', tabindex: '-1' },
+        text: 'Timeline',
+      },
+      {
         id: 'tab-labs',
         tag: 'button',
         class: 'tab',
@@ -1064,6 +1145,13 @@ const PATIENT_TAB_FIXTURE = [
         text: 'Outcomes',
       },
       {
+        id: 'tab-followups',
+        tag: 'button',
+        class: 'tab',
+        attrs: { role: 'tab', 'aria-controls': 'panel-followups', 'aria-selected': 'false', tabindex: '-1' },
+        text: 'Follow-ups',
+      },
+      {
         id: 'tab-ai-patient',
         tag: 'button',
         class: 'tab',
@@ -1073,10 +1161,12 @@ const PATIENT_TAB_FIXTURE = [
     ],
   },
   { id: 'panel-summary', class: 'tab-panel', attrs: { role: 'tabpanel' } },
+  { id: 'panel-timeline', class: 'tab-panel', attrs: { role: 'tabpanel', hidden: '' } },
   { id: 'panel-labs', class: 'tab-panel', attrs: { role: 'tabpanel', hidden: '' } },
   { id: 'panel-prescriptions', class: 'tab-panel', attrs: { role: 'tabpanel', hidden: '' } },
   { id: 'panel-encounters', class: 'tab-panel', attrs: { role: 'tabpanel', hidden: '' } },
   { id: 'panel-outcomes', class: 'tab-panel', attrs: { role: 'tabpanel', hidden: '' } },
+  { id: 'panel-followups', class: 'tab-panel', attrs: { role: 'tabpanel', hidden: '' } },
   { id: 'panel-ai-patient', class: 'tab-panel', attrs: { role: 'tabpanel', hidden: '' } },
 ];
 
@@ -1154,13 +1244,15 @@ const EMPTY_MY_DAY = {
     items: [],
   },
   follow_ups: {
-    available: false,
-    reason: 'Structured, clinician-approved follow-up requirements are not recorded in MediCore yet. No follow-up count is shown rather than inferring one from past visits, abnormal labs or AI suggestions.',
+    available: true,
+    reason: null,
+    active_count: 0,
+    overdue_count: 0,
     items: [],
   },
 };
 
-function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIENT_DIAGNOSES, labs, trend = LAB_TRENDS, prescriptions, encounters = ENCOUNTERS, staff, audit, ai, conversations, threads, threadMessages = THREAD_MESSAGES, analytics, messages, messageRecipients, messageCounts, dashboard = EMPTY_MY_DAY, routes = [], calls = [] }) {
+function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIENT_DIAGNOSES, labs, trend = LAB_TRENDS, prescriptions, encounters = ENCOUNTERS, staff, audit, sessions = { items: [], total: 0, limit: 20, offset: 0 }, permissionPolicy = null, ai, conversations, threads, threadMessages = THREAD_MESSAGES, analytics, messages, messageRecipients, messageCounts, conversationMessages, conversationRead, dashboard = EMPTY_MY_DAY, routes = [], calls = [] }) {
   // A payload carrying a numeric `status` (and no `ok` flag) is an error
   // response: { status, code?, message?, retryAfter? }. A non-200 success
   // carries `ok: true` (e.g. { status: 204, ok: true }).
@@ -1219,6 +1311,15 @@ function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIEN
     }
     if (path.endsWith('/auth/login')) return json(200, me);
     if (path.endsWith('/auth/logout')) return json(204, null);
+    if (/\/patients\/[^/]+\/timeline$/.test(path)) {
+      if (routes && routes.some((route) => String(route.match).includes('timeline'))) {
+        // handled by route list above; this guard is only for clarity
+      }
+      throw new Error(`unstubbed timeline request: ${method} ${url}`);
+    }
+    if (/\/patients\/[^/]+\/notes\/[^/]+$/.test(path)) {
+      throw new Error(`unstubbed note request: ${method} ${url}`);
+    }
     if (/\/patients\/[^/]+\/labs\/trends$/.test(path)) return respond(trend);
     if (/\/patients\/[^/]+\/diagnoses$/.test(path)) return respond(diagnoses);
     if (/\/patients\/[^/]+\/labs$/.test(path)) return respond(labs);
@@ -1227,6 +1328,39 @@ function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIEN
     if (/\/patients\/[^/]+\/summary$/.test(path)) return respond(summary);
     if (/\/patients\/[^/]+$/.test(path)) return respond(patient);
     if (path.endsWith('/patients')) return respond(patients);
+    if (path.endsWith('/staff/sessions') && method === 'GET') {
+      return respond(sessions);
+    }
+    if (path.endsWith('/staff/permission-policy') && method === 'GET') {
+      return respond(permissionPolicy || {
+        items: [
+          {
+            role: 'nurse',
+            permission: 'appointment:write',
+            description: 'Create, reschedule and cancel appointments for any doctor, including voice scheduling.',
+            default_enabled: true,
+            enabled: true,
+            overridden: false,
+          },
+          {
+            role: 'nurse',
+            permission: 'followup:write',
+            description: 'Create follow-up requirements for patients and update their status.',
+            default_enabled: true,
+            enabled: true,
+            overridden: false,
+          },
+          {
+            role: 'nurse',
+            permission: 'labreview:triage',
+            description: 'Acknowledge abnormal lab results, assign them to a doctor and create linked follow-ups.',
+            default_enabled: true,
+            enabled: true,
+            overridden: false,
+          },
+        ],
+      });
+    }
     if (path.endsWith('/staff') && method === 'GET') {
       if (staff === undefined) throw new Error(`unstubbed request: ${method} ${url}`);
       return respond(staff);
@@ -1308,13 +1442,62 @@ function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses = PATIEN
     }
     if (path.endsWith('/messages/counts') && method === 'GET') {
       const counts = messageCounts || {
-        inbox_total: Number.isFinite(messages && messages.total) ? messages.total : 0,
-        unread_total: messages && Array.isArray(messages.items)
-          ? messages.items.filter((item) => !item.read_at).length
-          : 0,
+        inbox_total: 0,
+        unread_total: 0,
         sent_total: 0,
       };
       return respond(counts);
+    }
+    if (/\/messages\/conversations\/[^/]+\/read$/.test(path) && method === 'POST') {
+      const staffId = decodeURIComponent(path.match(/\/messages\/conversations\/([^/]+)\/read$/)[1]);
+      if (typeof conversationRead === 'function') return respond(conversationRead(staffId));
+      if (conversationRead !== undefined) return respond(conversationRead);
+      return json(200, { updated: 0 });
+    }
+    if (/\/messages\/conversations\/[^/]+$/.test(path) && method === 'GET') {
+      const staffId = decodeURIComponent(path.match(/\/messages\/conversations\/([^/]+)$/)[1]);
+      const page = conversationMessages && conversationMessages[staffId];
+      if (page === undefined) {
+        throw new Error(`unstubbed conversation messages request: ${method} ${url}`);
+      }
+      const params = new URLSearchParams(url.split('?')[1] || '');
+      const limit = Number(params.get('limit')) || 50;
+      const offset = Number(params.get('offset')) || 0;
+      const items = Array.isArray(page.items) ? page.items.slice() : [];
+      return respond({
+        ...page,
+        items: items.slice(offset, offset + limit),
+        total: Number.isFinite(Number(page.total)) ? Number(page.total) : items.length,
+        limit,
+        offset,
+      });
+    }
+    if (path.endsWith('/messages/conversations') && method === 'GET') {
+      if (messages === undefined) throw new Error(`unstubbed request: ${method} ${url}`);
+      const params = new URLSearchParams(url.split('?')[1] || '');
+      let items = Array.isArray(messages.items) ? messages.items.slice() : [];
+      const query = (params.get('q') || '').toLowerCase();
+      if (query) {
+        items = items.filter((item) => {
+          const name = String(item.display_name || '').toLowerCase();
+          const last = item.last_message || {};
+          const subject = String(last.subject || '').toLowerCase();
+          const body = String(last.body || '').toLowerCase();
+          return name.includes(query) || subject.includes(query) || body.includes(query);
+        });
+      }
+      const limit = Number(params.get('limit')) || 50;
+      const offset = Number(params.get('offset')) || 0;
+      const total = query
+        ? items.length
+        : (Number.isFinite(Number(messages.total)) ? Number(messages.total) : items.length);
+      return respond({
+        ...messages,
+        items: items.slice(offset, offset + limit),
+        total,
+        limit,
+        offset,
+      });
     }
     if (path.endsWith('/messages/recipients') && method === 'GET') {
       if (messageRecipients === undefined) throw new Error(`unstubbed request: ${method} ${url}`);
@@ -1507,7 +1690,8 @@ await check('patient detail renders demographics, summary, labs, prescriptions',
   await settle();
   const trendsHost = document.getElementById('lab-trends-region');
   const trends = textOf(trendsHost);
-  assertContains(trends, 'Lab Results Summary', 'lab summary heading missing');
+  assert(!trends.includes('Lab Results Summary'), 'removed lab summary heading must not render');
+  assert(!trends.includes('One chart per test'), 'removed lab summary subtitle must not render');
   assertContains(trends, 'Haemoglobin (HGB) trend values', 'lab trend hidden table missing');
   assertContains(trends, 'Fasting glucose (GLU) trend values', 'second lab trend hidden table missing');
   assertContains(trends, 'Target: 12\u201317 g/dL', 'reference target missing');
@@ -1640,6 +1824,44 @@ await check('patient English view localizes seeded Bulgarian clinical vocabulary
     await settle();
     assertContains(textOf(document.getElementById('prescriptions-region')), 'Амлодипин', 'Bulgarian medication not restored');
     assertContains(textOf(document.getElementById('labs-region')), 'Калий (K)', 'Bulgarian lab name not restored');
+  } finally {
+    i18n.setLanguage(previousLanguage);
+  }
+});
+
+await check('patient lab statuses and pagination summary localize in Bulgarian', async () => {
+  const previousLanguage = i18n.getLanguage();
+  try {
+    i18n.setLanguage('en');
+    const labs = {
+      items: [
+        { ...LABS.items[0], id: 'l1', status: 'final' },
+        { ...LABS.items[0], id: 'l2', status: 'preliminary' },
+      ],
+      total: 31,
+      limit: 20,
+      offset: 0,
+    };
+    globalThis.fetch = makeFetch({ patient: PATIENT, summary: SUMMARY, labs, prescriptions: PRESCRIPTIONS });
+    const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+    globalThis.location.search = '?id=p1';
+    await freshPage('patient.js');
+    await settle();
+
+    await document.getElementById('tab-labs').dispatch('click');
+    await settle();
+    const en = textOf(document.getElementById('labs-region'));
+    assertContains(en, 'Final', 'English final lab status missing');
+    assertContains(en, 'Preliminary', 'English preliminary lab status missing');
+    assertContains(en, 'Showing 1\u20132 of 31 lab results', 'English lab pagination summary missing');
+
+    i18n.setLanguage('bg');
+    i18n.applyLanguage(document.body);
+    await settle();
+    const bg = textOf(document.getElementById('labs-region'));
+    assertContains(bg, 'Окончателен', 'Bulgarian final lab status missing');
+    assertContains(bg, 'Предварителен', 'Bulgarian preliminary lab status missing');
+    assertContains(bg, 'Показани 1\u20132 от 31 лабораторни резултати', 'Bulgarian lab pagination summary missing');
   } finally {
     i18n.setLanguage(previousLanguage);
   }
@@ -2413,7 +2635,8 @@ await check('AI Assistant submits a background job and keeps the composer usable
     'working in the background',
     'background status missing',
   );
-  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send must return after 202');
+  assertEqualLocal(document.getElementById('ai-stop').hidden, false, 'stop button must show while the background job is pending');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, true, 'send button must yield to stop while the background job is pending');
   assertEqualLocal(document.getElementById('ai-question').disabled, false, 'composer input must remain usable');
 
   const job = jobs[0];
@@ -2455,6 +2678,217 @@ await check('AI Assistant submits a background job and keeps the composer usable
     'The latest potassium is 4.1 mmol/L.',
     'completed background answer did not render',
   );
+  assertEqualLocal(document.getElementById('ai-stop').hidden, true, 'stop button must hide after the answer');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send button must return after the answer');
+});
+
+await check('AI Assistant stop button cancels a pending background job', async () => {
+  const calls = [];
+  const jobs = [];
+  const messages = {};
+  const routes = [
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs',
+      response: ({ body }) => {
+        const job = {
+          id: 'job-stop-1',
+          kind: 'assistant',
+          status: 'queued',
+          patient_id: null,
+          thread_id: body.thread_id,
+          question: body.question,
+          source: body.source,
+          created_at: new Date().toISOString(),
+          started_at: null,
+          completed_at: null,
+          acknowledged: false,
+          answer_available: false,
+          error: null,
+        };
+        jobs.push(job);
+        return { status: 202, ok: true, body: job };
+      },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: jobs.slice(), total: jobs.length, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs/job-stop-1/cancel',
+      response: () => {
+        jobs[0].status = 'failed';
+        jobs[0].error = { code: 'cancelled', message: 'The AI request was cancelled.' };
+        return { status: 200, ok: true, body: jobs[0] };
+      },
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads: { items: [], total: 0, limit: 20, offset: 0 },
+    threadMessages: messages,
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  await clickButton(document.getElementById('ai-suggestions'), 'Which patients are on metformin?');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+  const region = document.getElementById('ai-response-region');
+  assertEqualLocal(document.getElementById('ai-stop').hidden, false, 'stop must show for a pending job');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, true, 'send must hide while pending');
+  const job = jobs[0];
+  await document.getElementById('ai-stop').dispatch('click');
+  await settle();
+
+  const cancelCall = calls.find(
+    (call) => call.url.endsWith(`/ai/jobs/${job.id}/cancel`)
+      && (call.init.method || 'GET') === 'POST',
+  );
+  assert(cancelCall, 'stop must call the job cancel endpoint');
+  const text = textOf(region);
+  assertContains(text, 'Which patients are on metformin?', 'stopped question must stay visible');
+  assertContains(text, 'Request stopped.', 'stopped note missing');
+  assert(!text.includes('working in the background'), 'pending panel must clear after stop');
+  assertEqualLocal(document.getElementById('ai-stop').hidden, true, 'stop must hide after cancellation');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send must return after cancellation');
+
+  dispatchWindowEvent('medicore:ai-job-finished', { detail: { job: jobs[0] } });
+  await settle();
+  assert(!textOf(region).includes('AI Assistant request failed'),
+    'cancelled jobs must not render a failure panel');
+});
+
+await check('AI Assistant keeps a pending job when its session is selected and renamed', async () => {
+  const calls = [];
+  const jobs = [];
+  const messages = {};
+  const threads = { items: [], total: 0, limit: 20, offset: 0 };
+  const routes = [
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs',
+      response: ({ body }) => {
+        const job = {
+          id: 'job-rename-1',
+          kind: 'assistant',
+          status: 'queued',
+          patient_id: null,
+          thread_id: body.thread_id,
+          question: body.question,
+          source: body.source,
+          created_at: new Date().toISOString(),
+          started_at: null,
+          completed_at: null,
+          acknowledged: false,
+          answer_available: false,
+          error: null,
+        };
+        jobs.push(job);
+        return { status: 202, ok: true, body: job };
+      },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: jobs.slice(), total: jobs.length, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    threads,
+    threadMessages: messages,
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  await clickButton(document.getElementById('ai-suggestions'), 'Which patients are on metformin?');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+  const region = document.getElementById('ai-response-region');
+  assertContains(textOf(region), 'working in the background', 'pending background state missing');
+  const job = jobs[0];
+  assert(job && job.thread_id, 'background job thread missing');
+  const messageFetches = () => calls.filter(
+    (call) => call.url.includes(`/ai/threads/${job.thread_id}/messages`),
+  ).length;
+  assertEqualLocal(messageFetches(), 0, 'new thread must not fetch messages before selection');
+
+  const list = document.getElementById('ai-history-list');
+  const selectButton = list.querySelector('.ai-thread__select');
+  assert(selectButton, 'new session row missing from the rail');
+  await selectButton.dispatch('click');
+  await settle();
+  assert(!textOf(region).includes('Loading conversation'), 'selecting the active pending session must not reload it');
+  assertContains(textOf(region), 'working in the background', 'pending state lost after selecting its session');
+  assertEqualLocal(messageFetches(), 0, 'selecting the active pending session must not abort or reload the job');
+
+  const renameButton = list.querySelector('.ai-thread__rename');
+  assert(renameButton, 'rename control missing while pending');
+  await renameButton.dispatch('click');
+  await settle();
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'rename dialog must open during a pending job');
+  const titleInput = document.getElementById('ai-thread-title-input');
+  titleInput.value = 'Renamed while pending';
+  await clickButton(dialog, 'Save');
+  await settle();
+  assertContains(textOf(list), 'Renamed while pending', 'renamed title missing from the rail');
+  assertContains(textOf(region), 'working in the background', 'renaming must keep the pending job visible');
+
+  job.status = 'completed';
+  job.answer = 'The patient on metformin is Ann Test.';
+  job.completed_at = new Date().toISOString();
+  job.answer_available = true;
+  messages[job.thread_id] = {
+    items: [
+      {
+        id: 'msg-pending-user',
+        role: 'user',
+        content: job.question,
+        source: 'typed',
+        used_tools: [],
+        citations: [],
+        model: null,
+        created_at: job.created_at,
+      },
+      {
+        id: 'msg-pending-assistant',
+        role: 'assistant',
+        content: job.answer,
+        source: 'typed',
+        used_tools: [],
+        citations: [],
+        model: 'stub-model',
+        created_at: job.completed_at,
+      },
+    ],
+    total: 2,
+    limit: 100,
+    offset: 0,
+  };
+  dispatchWindowEvent('medicore:ai-job-finished', { detail: { job } });
+  await settle();
+  assertContains(textOf(region), 'The patient on metformin is Ann Test.', 'answer missing after renaming during generation');
+  assert(!textOf(region).includes('working in the background'), 'pending state must clear after the completed answer');
 });
 
 await check('AI notification manager shows one actionable completion toast', async () => {
@@ -2893,6 +3327,16 @@ await check('AI Patient submits a background job and renders the completed answe
   await freshPage('patient.js');
   await settle();
 
+  assertEqualLocal(
+    document.getElementById('ai-quick-suggestions').hidden,
+    true,
+    'suggestions must start collapsed',
+  );
+  assert(
+    buttonByText(document.getElementById('ai-quick-actions'), 'View suggestions'),
+    'View suggestions control missing',
+  );
+
   await document.getElementById('tab-ai-patient').dispatch('click');
   await settle();
   const input = document.getElementById('ai-question');
@@ -2912,6 +3356,10 @@ await check('AI Patient submits a background job and renders the completed answe
     'AI Patient is working in the background',
     'AI Patient background status missing',
   );
+  assertEqualLocal(document.getElementById('ai-stop').hidden, false,
+    'AI Patient stop button must show while the background job is pending');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, true,
+    'AI Patient send button must yield to stop while the background job is pending');
 
   jobs[0].status = 'completed';
   jobs[0].answer = 'The latest haemoglobin is 13.5 g/dL.';
@@ -2925,9 +3373,105 @@ await check('AI Patient submits a background job and renders the completed answe
   assertEqualLocal(
     document.getElementById('ai-quick-suggestions').hidden,
     true,
-    'completed first answer must collapse the quick suggestions',
+    'completed first answer must keep the quick suggestions collapsed',
   );
   assertEqualLocal(input.value, '', 'the composer must stay empty after the completed answer');
+  assertEqualLocal(document.getElementById('ai-stop').hidden, true, 'AI Patient stop button must hide after the answer');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'AI Patient send button must return after the answer');
+});
+
+await check('AI Patient stop button cancels a pending background job', async () => {
+  const calls = [];
+  const jobs = [];
+  const routes = [
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs',
+      response: ({ body }) => {
+        const job = {
+          id: 'job-patient-stop-1',
+          kind: 'patient',
+          status: 'queued',
+          patient_id: body.patient_id,
+          thread_id: null,
+          question: body.question,
+          source: body.source,
+          created_at: new Date().toISOString(),
+          started_at: null,
+          completed_at: null,
+          acknowledged: false,
+          answer_available: false,
+          error: null,
+        };
+        jobs.push(job);
+        return { status: 202, ok: true, body: job };
+      },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/ai/jobs',
+      response: () => ({ items: jobs.slice(), total: jobs.length, limit: 20, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/ai/jobs/job-patient-stop-1/cancel',
+      response: () => {
+        jobs[0].status = 'failed';
+        jobs[0].error = { code: 'cancelled', message: 'The AI request was cancelled.' };
+        return { status: 200, ok: true, body: jobs[0] };
+      },
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/ai\/jobs\/[^/]+\/ack$/,
+      response: { status: 204, ok: true },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: DOCTOR,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    conversations: EMPTY_CONVERSATIONS,
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...PATIENT_IDS, ...PATIENT_TAB_FIXTURE]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+  await document.getElementById('tab-ai-patient').dispatch('click');
+  await settle();
+
+  const input = document.getElementById('ai-question');
+  input.value = 'What is the latest haemoglobin?';
+  await input.dispatch('input');
+  await document.getElementById('ai-question-form').dispatch('submit');
+  await settle();
+  const region = document.getElementById('ai-response-region');
+  assertEqualLocal(document.getElementById('ai-stop').hidden, false, 'stop must show for the pending patient job');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, true, 'send must hide while the patient job is pending');
+  const job = jobs[0];
+  await document.getElementById('ai-stop').dispatch('click');
+  await settle();
+
+  const cancelCall = calls.find(
+    (call) => call.url.endsWith(`/ai/jobs/${job.id}/cancel`)
+      && (call.init.method || 'GET') === 'POST',
+  );
+  assert(cancelCall, 'stop must call the patient job cancel endpoint');
+  const text = textOf(region);
+  assertContains(text, 'What is the latest haemoglobin?', 'stopped patient question must stay visible');
+  assertContains(text, 'Request stopped.', 'stopped note missing');
+  assert(!text.includes('working in the background'), 'patient pending panel must clear after stop');
+  assertEqualLocal(document.getElementById('ai-stop').hidden, true, 'stop must hide after patient cancellation');
+  assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send must return after patient cancellation');
+
+  dispatchWindowEvent('medicore:ai-job-finished', { detail: { job: jobs[0] } });
+  await settle();
+  assert(!textOf(region).includes('AI Patient request failed'),
+    'cancelled patient jobs must not render a failure panel');
 });
 
 await check('AI page fills suggestion chips in the active language', async () => {
@@ -3069,10 +3613,8 @@ await check('AI Assistant records into the integrated composer and waits for exp
     const box = document.getElementById('ai-composer-box');
     const actions = document.getElementById('ai-composer-actions');
     const input = document.getElementById('ai-question');
-    const languageSelect = document.getElementById('ai-voice-language');
     assert(orb && surface && previewHost && box && actions, 'integrated voice composer hosts missing');
-    assert(languageSelect, 'spoken-language selector missing');
-    assertEqualLocal(languageSelect.value, 'en', 'AI voice must default to the selected EN interface language');
+    assertEqualLocal(document.getElementById('ai-voice-language'), null, 'spoken-language selector must be removed');
     assertEqualLocal(document.getElementById('ai-voice-button').hidden, false, 'microphone must be visible for appointment:write');
     assertEqualLocal(previewHost.hidden, true, 'preview must start hidden');
     assertEqualLocal(box.classList.contains('is-voice-active'), false, 'composer must start in text mode');
@@ -3179,7 +3721,7 @@ await check('AI Assistant records into the integrated composer and waits for exp
   }
 });
 
-await check('AI voice language selector overrides the interface default', async () => {
+await check('AI voice language follows the interface language automatically', async () => {
   const calls = [];
   const voiceCalls = [];
   const routes = voiceJobRoutes({
@@ -3199,35 +3741,30 @@ await check('AI voice language selector overrides the interface default', async 
   });
   globalThis.fetch = makeFetch({ me: AI_VOICE_DOCTOR, calls, routes, ai: AI_GENERAL_ANSWER });
   const media = installAiVoiceMedia();
+  const previousLanguage = i18n.getLanguage();
+  i18n.setLanguage('bg');
   try {
     const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
     await freshPage('ai-assistant.js');
     await settle();
-
-    const select = document.getElementById('ai-voice-language');
-    assert(select, 'spoken-language selector missing');
-    assertEqualLocal(select.value, 'en', 'selector must default to the EN interface language');
-    assert(
-      select.querySelectorAll('option').some((option) => option.getAttribute('value') === 'auto'),
-      'Auto option must remain available',
-    );
-
-    select.value = 'bg';
-    await select.dispatch('change');
+    assertEqualLocal(document.getElementById('ai-voice-language'), null,
+      'spoken-language selector must be removed from the composer');
     const orb = document.getElementById('ai-voice-orb');
     const surface = document.getElementById('ai-voice-surface');
     const previewHost = document.getElementById('ai-voice-preview');
     await orb.dispatch('click');
     await settle(30);
-    await buttonByText(surface, 'Stop recording').dispatch('click');
+    await buttonByText(surface, 'Спри записа').dispatch('click');
     await waitFor(() => !previewHost.hidden);
     await settle(30);
 
     assertEqualLocal(voiceCalls.length, 1, 'one transcription request expected');
-    assertEqualLocal(voiceCalls[0].get('language'), 'bg', 'selector override must reach the transcription job');
-    assertContains(textOf(previewHost), 'Language', 'detected language label missing');
-    assertContains(textOf(previewHost), 'Bulgarian', 'detected language value missing');
+    assertEqualLocal(voiceCalls[0].get('language'), 'bg',
+      'voice transcription must follow the active BG interface language');
+    assertContains(textOf(previewHost), 'Език', 'detected language label missing');
+    assertContains(textOf(previewHost), 'Български', 'detected language value missing');
   } finally {
+    i18n.setLanguage(previousLanguage);
     media.restore();
   }
 });
@@ -4397,9 +4934,8 @@ await check('AI Patient voice fills the question box and waits for explicit Send
     await document.getElementById('tab-ai-patient').dispatch('click');
     await settle();
 
-    const select = document.getElementById('ai-voice-language');
-    assert(select, 'AI Patient spoken-language selector missing');
-    assertEqualLocal(select.value, 'en', 'AI Patient voice must default to the EN interface language');
+    assertEqualLocal(document.getElementById('ai-voice-language'), null,
+      'AI Patient spoken-language selector must be removed');
     const input = document.getElementById('ai-question');
     input.value = 'Existing draft.';
     await input.dispatch('input');
@@ -4576,6 +5112,12 @@ await check('AI panel quick action "Summarize this patient" sends without fillin
   assertContains(textOf(quick), 'What changed since the last visit?', 'change suggestion chip missing');
   assertContains(textOf(quick), 'What recent encounters are recorded?', 'encounter suggestion chip missing');
   assert(quick.querySelector('.ai-quick__suggestions'), 'compact suggestions group missing');
+  assertEqualLocal(quick.querySelector('.ai-quick__suggestions').hidden, true,
+    'suggestions must start collapsed');
+  const initialToggle = buttonByText(quick, 'View suggestions');
+  assert(initialToggle, 'View suggestions control missing before any answer');
+  assertEqualLocal(initialToggle.getAttribute('aria-expanded'), 'false',
+    'suggestions control must start collapsed');
 
   await clickButton(quick, 'Summarize this patient');
   await settle();
@@ -4592,22 +5134,29 @@ await check('AI panel quick action "Summarize this patient" sends without fillin
   );
   assertContains(textOf(document.getElementById('ai-response-region')), '13.5 g/dL', 'quick action answer missing');
 
-  // After the first answer the suggestion chips collapse behind one control.
+  // The suggestion chips stay collapsed behind the disclosure after the first answer.
   assertEqualLocal(quick.querySelector('.ai-quick__suggestions').hidden, true,
-    'suggestions must collapse after the first answer');
-  const suggestionsToggle = buttonByText(quick, 'Suggestions');
-  assert(suggestionsToggle, 'Suggestions expander missing after the first answer');
+    'suggestions must stay collapsed after the first answer');
+  const suggestionsToggle = buttonByText(quick, 'View suggestions');
+  assert(suggestionsToggle, 'View suggestions control missing after the first answer');
   await suggestionsToggle.dispatch('click');
   assertEqualLocal(quick.querySelector('.ai-quick__suggestions').hidden, false,
-    'Suggestions must expand on demand');
+    'View suggestions must expand on demand');
+  assertEqualLocal(suggestionsToggle.getAttribute('aria-expanded'), 'true',
+    'expanded control must report aria-expanded=true');
+  assertContains(textOf(suggestionsToggle), 'Hide suggestions',
+    'expanded control must offer Hide suggestions');
 
-  // Suggestion chips fill the composer without sending (review before send).
+  // Suggestion chips fill the composer without sending (review before send)
+  // and fold the list away again to return space to the conversation.
   await clickButton(quick, 'What are the latest abnormal results?');
   assertEqualLocal(
     document.getElementById('ai-question').value,
     'What are the latest abnormal results?',
     'suggestion chip must fill the composer',
   );
+  assertEqualLocal(quick.querySelector('.ai-quick__suggestions').hidden, true,
+    'picking a suggestion must collapse the suggestions again');
 });
 
 /* ------------------------------------- Markdown answer rendering (renderer) */
@@ -5019,7 +5568,7 @@ await check('admin staff table renders the Page shape with roles, status, and pa
         staffUser({ id: 'u-1', display_name: 'Ann Doctor', email: 'ann@example.com', roles: ['doctor'] }),
         staffUser({
           id: 'u-2b',
-          display_name: 'Администратор Системен',
+          display_name: 'Системен Администратор',
           email: 'admin@example.com',
           roles: ['clinical_admin'],
           is_active: false,
@@ -5407,7 +5956,8 @@ await check('dashboard renders My Day KPIs, schedule empty states, and quick act
   assertContains(body, "Today's Schedule", 'schedule section missing');
   assertContains(body, 'Your schedule is clear for today.', 'empty schedule state missing');
   assertContains(body, 'Upcoming Patient Visits', 'upcoming visits section missing');
-  assertContains(body, 'Structured follow-ups are not available yet', 'honest follow-up state missing');
+  assertContains(body, 'No follow-ups due', 'empty follow-up state missing');
+  assertEqualLocal(textOf(document.getElementById('my-day-kpi-followups').querySelector('.kpi-tile__value')), '0', 'follow-up KPI count missing');
   assertContains(body, 'AI Assistant Activity', 'AI activity section missing');
   assertContains(body, 'Recently Completed', 'completed section missing');
   assertContains(body, 'Quick actions', 'quick actions heading missing');
@@ -5662,6 +6212,30 @@ await check('login maps 401 to the uniform message and preserves input', async (
   assertContains(textOf(document.getElementById('login-status')), 'Invalid email or password.', 'uniform 401 copy missing');
   assertEqualLocal(email.value, 'doctor@example.com', 'email input was not preserved');
   assertEqualLocal(password.value, 'wrong-password', 'password input was not preserved');
+});
+
+await check('login session-check failure shows no connectivity banner and keeps sign-in usable', async () => {
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(url);
+    if (url.endsWith('/auth/me')) throw new TypeError('Failed to fetch');
+    if (url.endsWith('/auth/login')) return json(200, DOCTOR);
+    return json(401, { error: { code: 'unauthenticated', message: '' } });
+  };
+  const document = bootDom([
+    'global-status', 'login-form', 'email', 'password', 'login-submit',
+    'login-status', 'email-error', 'password-error', 'login-card', 'signed-in-card',
+  ]);
+  document.getElementById('email').value = 'doctor@example.com';
+  document.getElementById('password').value = 'correct-password';
+  globalThis.location.redirectedTo = null;
+  await freshPage('login.js');
+  await settle();
+  assertEqualLocal(textOf(document.getElementById('global-status')), '', 'session-check failure must not show a banner');
+  assertEqualLocal(document.getElementById('login-card').hidden, false, 'sign-in form must remain available');
+  await document.getElementById('login-form').dispatch('submit');
+  await settle();
+  assertEqualLocal(globalThis.location.redirectedTo, 'dashboard.html', 'sign-in must still work after a failed session check');
 });
 
 await check('landing header receives the three-mode theme switcher', async () => {
@@ -5973,7 +6547,7 @@ await check('system logs render history, stats, filters, clear, and deny non-adm
 
 /* ------------------------------------------------------------- messages */
 
-await check('messages page renders own inbox, marks read, and uses inline composer + attachments', async () => {
+await check('messages page renders two-column chat, marks read, and sends inline with attachments', async () => {
   const calls = [];
   const readCalls = [];
   const sentMessages = [];
@@ -5981,10 +6555,10 @@ await check('messages page renders own inbox, marks read, and uses inline compos
   const routes = [
     {
       method: 'POST',
-      match: '/api/v1/messages/m1/read',
+      match: '/api/v1/messages/conversations/u9/read',
       response: () => {
-        readCalls.push('m1');
-        return { status: 204, ok: true };
+        readCalls.push('u9');
+        return { status: 200, ok: true, body: { updated: 1 } };
       },
     },
     {
@@ -5996,11 +6570,18 @@ await check('messages page renders own inbox, marks read, and uses inline compos
           status: 201,
           ok: true,
           body: {
-            ...MESSAGE_INBOX,
-            id: 'm3',
-            subject: formData.get('subject'),
-            body: formData.get('body'),
-            attachment: { ...MESSAGE_ATTACHMENT, filename: formData.get('file').name },
+            ...MESSAGE_FROM_ME,
+            id: 'm-attachment',
+            subject: null,
+            body: String(formData.get('body') || ''),
+            attachment: {
+              ...MESSAGE_ATTACHMENT,
+              filename: formData.get('file').name,
+              content_type: 'text/plain',
+              size_bytes: 15,
+            },
+            created_at: '2026-12-24T10:15:00Z',
+            updated_at: '2026-12-24T10:15:00Z',
           },
         };
       },
@@ -6013,7 +6594,19 @@ await check('messages page renders own inbox, marks read, and uses inline compos
         return {
           status: 201,
           ok: true,
-          body: { ...MESSAGE_INBOX, id: 'm2', attachment: null, ...body },
+          body: {
+            ...MESSAGE_FROM_ME,
+            id: 'm-sent',
+            sender_id: 'u2',
+            sender_display_name: 'Cal Admin',
+            recipient_id: body.recipient_id,
+            recipient_display_name: 'Doc Sender',
+            subject: body.subject ?? null,
+            body: body.body,
+            attachment: null,
+            created_at: '2026-12-24T10:12:00Z',
+            updated_at: '2026-12-24T10:12:00Z',
+          },
         };
       },
     },
@@ -6022,111 +6615,313 @@ await check('messages page renders own inbox, marks read, and uses inline compos
     me: CLIN_ADMIN,
     calls,
     routes,
-    messages: { items: [MESSAGE_INBOX], total: 1, limit: 50, offset: 0 },
+    messages: {
+      items: [MESSAGE_CONVERSATION, MESSAGE_CONVERSATION_ATTACHMENT],
+      total: 3,
+      limit: 50,
+      offset: 0,
+    },
+    conversationMessages: {
+      u9: {
+        items: [MESSAGE_FROM_ME, MESSAGE_FROM_DOC],
+        total: 2,
+        limit: 50,
+        offset: 0,
+      },
+    },
+    messageRecipients: MESSAGE_RECIPIENTS,
+  });
+  const document = bootDom([...CHROME_IDS, ...MESSAGES_IDS]);
+  await freshPage('messages.js');
+  await settle(30);
+
+  const nav = textOf(document.getElementById('site-nav'));
+  assertContains(nav, 'Messages', 'admin nav item missing');
+  assert(nav.indexOf('Messages') < nav.indexOf('Staff Management'), 'Messages must sit before Staff Management');
+
+  // Removed legacy inbox/sent/count header/profile surfaces.
+  assert(!document.getElementById('messages-count'), 'message count header must be removed');
+  assert(!document.getElementById('messages-unread'), 'unread header text must be removed');
+  assert(!document.getElementById('messages-inbox-tab'), 'Inbox tab must be removed');
+  assert(!document.getElementById('messages-sent-tab'), 'Sent tab must be removed');
+  assert(!document.getElementById('messages-profile'), 'permanent profile column must be removed');
+  assert(document.getElementById('messages-heading'), 'Chats heading missing');
+  assertContains(textOf(document.getElementById('messages-detail')), 'Select a chat', 'empty detail state missing');
+
+  const region = document.getElementById('messages-region');
+  const rows = region.querySelectorAll('.conversation-row');
+  assertEqualLocal(rows.length, 2, 'one row per conversation missing');
+  assertContains(textOf(rows[0]), 'Doc Sender', 'conversation name missing');
+  assertContains(textOf(rows[0]), 'Please review the rota for next week.', 'latest incoming preview missing');
+  assertContains(textOf(rows[0]), '1', 'unread count indicator missing');
+  const listAvatar = rows[0].querySelector('.avatar');
+  assert(listAvatar && listAvatar.classList.contains('avatar--photo'), 'conversation list must render staff portraits');
+  assertContains(textOf(rows[1]), 'You:', 'outgoing preview must use You prefix');
+  assertContains(textOf(rows[1]), 'Attachment', 'attachment-only preview label missing');
+  assertContains(textOf(rows[1]), 'notes.txt', 'attachment-only preview filename missing');
+  assert(document.getElementById('messages-load-more'), 'conversation pagination control missing');
+  await document.getElementById('messages-load-more').dispatch('click');
+  await settle();
+  assert(
+    calls.some((call) => call.url.includes('/messages/conversations') && call.url.includes('offset=2')),
+    'conversation pagination request missing',
+  );
+
+  await region.querySelector('.conversation-row').dispatch('click');
+  await settle(30);
+  assertEqualLocal(readCalls.length, 1, 'opening a conversation must clear incoming unread messages');
+  const detail = document.getElementById('messages-detail');
+  assertContains(textOf(detail), 'Doc Sender', 'conversation header name missing');
+  assertContains(textOf(detail), 'Doctor', 'conversation header role missing');
+  assert(document.getElementById('message-contact-info'), 'contact info button missing');
+  assertContains(textOf(detail), 'Rota review', 'old subject must stay inside its bubble');
+  assertContains(textOf(detail), 'Please review the rota for next week.', 'incoming body missing');
+  assertContains(textOf(detail), 'Thanks for the update.', 'outgoing body missing');
+  assert(!document.getElementById('message-subject'), 'subject field must be removed');
+  assert(!textOf(detail).includes('Reply'), 'duplicate Reply button must be removed');
+  assert(!textOf(detail).includes('New message'), 'duplicate New message button must be removed');
+
+  const bubbleRows = detail.querySelectorAll('.message-bubble-row');
+  assertEqualLocal(bubbleRows.length, 2, 'bubble count mismatch');
+  assert(bubbleRows[0].classList.contains('is-incoming'), 'older incoming bubble must render left/first');
+  assert(bubbleRows[1].classList.contains('is-outgoing'), 'newer outgoing bubble must render right/last');
+  assert(detail.querySelectorAll('.message-day').length >= 1, 'date separator missing');
+  const download = detail.querySelector('.message-attachment__download');
+  assert(download, 'attachment download action missing');
+  assertContains(download.getAttribute('href'), '/messages/m1/attachment', 'attachment download URL missing');
+  assert(!bubbleRows[0].innerHTML.includes('<img'), 'user content must never be rendered as HTML');
+
+  // Contact details open from the i button, not a composer modal.
+  await document.getElementById('message-contact-info').dispatch('click');
+  await settle();
+  const contactDialog = document.getElementById('app-dialog');
+  assert(contactDialog && contactDialog.open, 'contact details dialog missing');
+  assertContains(textOf(contactDialog), 'Contact details', 'contact details title missing');
+  assertContains(textOf(contactDialog), 'Doc Sender', 'contact details name missing');
+  assertContains(textOf(contactDialog), 'Doctor', 'contact details role missing');
+  assertContains(textOf(contactDialog), 'Active', 'contact details status missing');
+  assertContains(textOf(contactDialog), 'Available for messages', 'contact details messaging state missing');
+  const closeButton = document.getElementById('app-dialog-actions').querySelector('button');
+  assert(closeButton, 'contact details close action missing');
+  await closeButton.dispatch('click');
+  await settle();
+  assert(!contactDialog.open, 'contact details dialog must close');
+
+  // Composer: Enter sends, Shift+Enter and IME confirmation stay in the field.
+  const composer = document.getElementById('message-composer');
+  assert(composer, 'inline composer missing');
+  const bodyInput = document.getElementById('message-body');
+  bodyInput.value = 'Thanks for the update.';
+  await bodyInput.dispatch('input');
+  await bodyInput.dispatch('keydown', { key: 'Enter', shiftKey: true });
+  await settle();
+  await bodyInput.dispatch('keydown', { key: 'Enter', isComposing: true });
+  await settle();
+  assertEqualLocal(sentMessages.length, 0, 'Shift+Enter/IME must not send');
+  await bodyInput.dispatch('keydown', { key: 'Enter' });
+  await settle(30);
+  assertEqualLocal(sentMessages.length, 1, 'Enter must send the message');
+  assertEqualLocal(sentMessages[0].recipient_id, 'u9', 'conversation recipient missing');
+  assertEqualLocal(sentMessages[0].subject, null, 'new messages must send an empty subject');
+  assertEqualLocal(sentMessages[0].body, 'Thanks for the update.', 'message body missing');
+  assertContains(textOf(document.getElementById('messages-detail')), 'Thanks for the update.', 'sent bubble missing');
+
+  // Attachments stay multipart, bounded and subject-free.
+  const fileInput = document.getElementById('message-file');
+  assert(fileInput, 'attachment file input missing after re-render');
+  const file = new File(['hello attachment'], 'notes.txt', { type: 'text/plain' });
+  fileInput.files = [file];
+  await fileInput.dispatch('change');
+  assertContains(textOf(document.getElementById('message-attachment-preview')), 'notes.txt', 'selected attachment chip missing');
+  document.getElementById('message-body').value = 'Attached notes.';
+  await document.getElementById('message-body').dispatch('input');
+  await document.getElementById('message-composer').dispatch('submit');
+  await settle(30);
+  assertEqualLocal(sentAttachments.length, 1, 'attachment send request missing');
+  assertEqualLocal(sentAttachments[0].get('recipient_id'), 'u9', 'attachment recipient missing');
+  assertEqualLocal(sentAttachments[0].get('subject'), null, 'attachment must not send a subject');
+  assertEqualLocal(sentAttachments[0].get('file').name, 'notes.txt', 'attachment file missing');
+  assertEqualLocal(sentAttachments[0].get('body'), 'Attached notes.', 'attachment body missing');
+
+  // Bounded conversation search uses the conversations endpoint, no count header.
+  document.getElementById('messages-search').value = 'rota';
+  await document.getElementById('messages-search-form').dispatch('submit');
+  await settle(30);
+  assert(
+    calls.some((call) => call.url.includes('/messages/conversations') && call.url.includes('q=rota')),
+    'conversation search request missing',
+  );
+  assert(!textOf(document.getElementById('messages-workspace')).includes('message found'), 'legacy count text must stay removed');
+  assert(!textOf(document.getElementById('messages-workspace')).includes('0 unread'), 'legacy unread text must stay removed');
+});
+
+await check('messages conversation paginates older bubbles and disables sending for inactive history', async () => {
+  const calls = [];
+  const pageCalls = [];
+  const olderItems = [];
+  for (let index = 0; index < 50; index += 1) {
+    olderItems.push({
+      ...MESSAGE_FROM_ME,
+      id: `filler-${index}`,
+      body: `Filler message ${index}`,
+      created_at: `2026-12-24T09:${String(index % 60).padStart(2, '0')}:00Z`,
+      updated_at: `2026-12-24T09:${String(index % 60).padStart(2, '0')}:00Z`,
+    });
+  }
+  const oldest = {
+    ...MESSAGE_FROM_DOC,
+    id: 'm-oldest',
+    body: 'Oldest history message.',
+    read_at: '2026-12-20T09:00:00Z',
+    subject: 'Older subject',
+    attachment: null,
+    created_at: '2026-12-20T09:00:00Z',
+    updated_at: '2026-12-20T09:00:00Z',
+  };
+  const newestFirst = [...olderItems, oldest];
+  globalThis.fetch = makeFetch({
+    me: CLIN_ADMIN,
+    calls,
+    messages: {
+      items: [MESSAGE_CONVERSATION, MESSAGE_CONVERSATION_INACTIVE],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    },
+    conversationMessages: {
+      u9: {
+        items: newestFirst,
+        total: 51,
+        limit: 50,
+        offset: 0,
+      },
+      u12: {
+        items: [MESSAGE_CONVERSATION_INACTIVE.last_message],
+        total: 1,
+        limit: 50,
+        offset: 0,
+      },
+    },
+    messageRecipients: MESSAGE_RECIPIENTS,
+  });
+  const document = bootDom([...CHROME_IDS, ...MESSAGES_IDS]);
+  const baseFetch = makeFetch({
+    me: CLIN_ADMIN,
+    calls,
+    messages: {
+      items: [MESSAGE_CONVERSATION, MESSAGE_CONVERSATION_INACTIVE],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    },
+    conversationMessages: {
+      u9: {
+        items: newestFirst,
+        total: 51,
+        limit: 50,
+        offset: 0,
+      },
+      u12: {
+        items: [MESSAGE_CONVERSATION_INACTIVE.last_message],
+        total: 1,
+        limit: 50,
+        offset: 0,
+      },
+    },
+    messageRecipients: MESSAGE_RECIPIENTS,
+  });
+  globalThis.fetch = (url, init) => {
+    if (String(url).includes('/messages/conversations/u9')) pageCalls.push(String(url));
+    return baseFetch(url, init);
+  };
+  await freshPage('messages.js');
+  await settle(30);
+  const region = document.getElementById('messages-region');
+  await region.querySelectorAll('.conversation-row')[0].dispatch('click');
+  await settle(30);
+  const olderButton = document.getElementById('message-load-older');
+  assert(olderButton, 'older-message pagination button missing');
+  assert(pageCalls.some((url) => url.includes('offset=0')), 'newest page was not requested');
+  await olderButton.dispatch('click');
+  await settle(30);
+  assert(pageCalls.some((url) => url.includes('offset=50')), 'older page request missing');
+  const detailText = textOf(document.getElementById('messages-detail'));
+  assertContains(detailText, 'Oldest history message.', 'older page content missing');
+  assert(detailText.indexOf('Oldest history message.') < detailText.indexOf('Filler message 0'), 'older messages must prepend in chronological order');
+
+  // Inactive colleague: history readable, composer disabled.
+  await document.querySelector('.messages-workspace')?.classList.remove('is-reading');
+  await document.getElementById('messages-region').querySelectorAll('.conversation-row')[1].dispatch('click');
+  await settle(30);
+  const inactiveDetail = document.getElementById('messages-detail');
+  assertContains(textOf(inactiveDetail), 'Old subject', 'inactive history subject missing');
+  assertContains(textOf(inactiveDetail), 'History stays readable.', 'inactive history body missing');
+  assert(!document.getElementById('message-send'), 'inactive conversation must not expose a send button');
+  assertContains(textOf(inactiveDetail), 'sending is disabled', 'inactive history notice missing');
+});
+
+await check('messages new chat sends to a chosen recipient and all staff roles can use chats', async () => {
+  const calls = [];
+  const sentMessages = [];
+  const routes = [
+    {
+      method: 'POST',
+      match: '/api/v1/messages',
+      response: ({ body }) => {
+        sentMessages.push(body);
+        return {
+          status: 201,
+          ok: true,
+          body: {
+            ...MESSAGE_FROM_ME,
+            id: 'm-new-chat',
+            sender_id: 'u2',
+            sender_display_name: 'Cal Admin',
+            recipient_id: body.recipient_id,
+            recipient_display_name: 'Admin Person',
+            subject: body.subject ?? null,
+            body: body.body,
+            attachment: null,
+          },
+        };
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: CLIN_ADMIN,
+    calls,
+    routes,
+    messages: { items: [], total: 0, limit: 50, offset: 0 },
+    conversationMessages: { u11: { items: [], total: 0, limit: 50, offset: 0 } },
     messageRecipients: MESSAGE_RECIPIENTS,
   });
   const document = bootDom([...CHROME_IDS, ...MESSAGES_IDS]);
   await freshPage('messages.js');
   await settle();
-
-  const nav = textOf(document.getElementById('site-nav'));
-  assertContains(nav, 'Messages', 'admin nav item missing');
-  assert(nav.indexOf('Messages') < nav.indexOf('Staff Management'), 'Messages must sit before Staff Management');
-  const region = document.getElementById('messages-region');
-  assertContains(textOf(region), 'Doc Sender', 'inbox sender missing');
-  assertContains(textOf(region), 'Rota review', 'inbox subject missing');
-  assertContains(textOf(region), 'rota.pdf', 'inbox attachment preview missing');
-  assertContains(textOf(region), 'Unread', 'unread marker missing');
-  const listAvatarHost = region.querySelector('.message-row__avatar');
-  const listAvatar = listAvatarHost && listAvatarHost.querySelector('.avatar');
-  assert(
-    listAvatar && listAvatar.classList.contains('avatar--photo'),
-    'conversation list must render a staff profile image',
-  );
-  assertContains(textOf(document.getElementById('messages-count')), '1 message in your inbox', 'inbox count missing');
-  assertContains(textOf(document.getElementById('messages-unread')), '1 unread', 'unread count missing');
-  assertContains(textOf(document.getElementById('messages-inbox-count')), '1', 'inbox tab count missing');
-
-  document.getElementById('messages-search').value = 'rota';
-  await document.getElementById('messages-search-form').dispatch('submit');
-  await settle();
-  assert(
-    calls.some((call) => call.url.includes('/messages') && call.url.includes('q=rota')),
-    'server-side message search missing',
-  );
-
-  await document.getElementById('messages-sent-tab').dispatch('click');
-  await settle();
-  assert(
-    calls.some((call) => call.url.includes('/messages') && call.url.includes('box=sent')),
-    'sent folder request missing',
-  );
-  await document.getElementById('messages-inbox-tab').dispatch('click');
-  await settle();
-
-  const row = region.querySelector('.message-row');
-  await row.dispatch('click');
-  await settle();
-  assertEqualLocal(readCalls.length, 1, 'mark-read request missing');
-  assertContains(textOf(document.getElementById('messages-detail')), 'Please review the rota', 'detail body missing');
-  assertContains(textOf(document.getElementById('messages-detail')), 'Read', 'detail read state missing');
-  assertContains(textOf(document.getElementById('messages-detail')), 'Doc Sender', 'detail sender missing');
-  assertContains(textOf(document.getElementById('messages-detail')), 'Cal Admin', 'detail recipient missing');
-  assertContains(textOf(document.getElementById('messages-detail')), 'rota.pdf', 'detail attachment missing');
-  const download = document.getElementById('messages-detail').querySelector('.message-attachment__download');
-  assert(download, 'attachment download action missing');
-  assertContains(download.getAttribute('href'), '/messages/m1/attachment', 'attachment download URL missing');
-  assertEqualLocal(document.getElementById('message-composer') !== null, true, 'inline composer missing');
-  assert(!document.getElementById('app-dialog'), 'messages must not open a modal composer');
-
-  const profile = document.getElementById('messages-profile');
-  assertContains(textOf(profile), 'Doc Sender', 'profile contact name missing');
-  assertContains(textOf(profile), 'Doctor', 'profile role missing');
-  assertContains(textOf(profile), 'Rota review', 'profile subject missing');
-  assertContains(textOf(profile), 'rota.pdf', 'profile attachment missing');
-  assert(!textOf(profile).includes('Only you and'), 'legacy privacy notice must be removed');
-  const profileAvatarHost = profile.querySelector('.messages-profile__avatar');
-  const profileAvatar = profileAvatarHost && profileAvatarHost.querySelector('.avatar');
-  assert(
-    profileAvatar && profileAvatar.classList.contains('avatar--photo'),
-    'profile pane must render the contact image',
-  );
-  assert(document.getElementById('messages-workspace').classList.contains('is-reading'), 'selected message must open the reading view on mobile');
-
+  assertContains(textOf(document.getElementById('messages-region')), 'No conversations yet.', 'empty chat list missing');
   await document.getElementById('messages-new').dispatch('click');
   await settle();
-  assert(document.getElementById('message-recipient'), 'inline new-message recipient field missing');
-  assert(!document.getElementById('app-dialog'), 'New message must not open a dialog');
-  document.getElementById('message-recipient').value = 'u9';
-  document.getElementById('message-subject').value = 'Reply';
-  document.getElementById('message-body').value = 'Thanks for the update.';
+  assertContains(textOf(document.getElementById('messages-detail')), 'New chat', 'new chat header missing');
+  const recipientSelect = document.getElementById('message-recipient');
+  assert(recipientSelect, 'new chat recipient selector missing');
+  const labels = recipientSelect.querySelectorAll('option').map((option) => option.textContent);
+  assert(labels.some((label) => label.includes('Admin Person')), 'recipient options missing');
+  recipientSelect.value = 'u11';
+  await recipientSelect.dispatch('change');
+  document.getElementById('message-body').value = 'Hello Admin.';
+  await document.getElementById('message-body').dispatch('input');
   await document.getElementById('message-composer').dispatch('submit');
-  await settle();
-  assertEqualLocal(sentMessages.length, 1, 'message send request missing');
-  assertEqualLocal(sentMessages[0].recipient_id, 'u9', 'recipient missing from message');
-  assertEqualLocal(sentMessages[0].subject, 'Reply', 'subject missing from message');
-  assertEqualLocal(sentMessages[0].body, 'Thanks for the update.', 'body missing from message');
+  await settle(40);
+  assertEqualLocal(sentMessages.length, 1, 'new chat send request missing');
+  assertEqualLocal(sentMessages[0].recipient_id, 'u11', 'new chat recipient missing');
+  assertEqualLocal(sentMessages[0].subject, null, 'new chat must not send a subject');
+  assertEqualLocal(sentMessages[0].body, 'Hello Admin.', 'new chat body missing');
+  assert(
+    calls.some((call) => call.url.includes('/messages/recipients')),
+    'new chat must load the recipient directory',
+  );
 
-  // Attachments are sent as multipart from the inline composer.
-  await document.getElementById('messages-inbox-tab').dispatch('click');
-  await settle();
-  await region.querySelector('.message-row').dispatch('click');
-  await settle();
-  const fileInput = document.getElementById('message-file');
-  const file = new File(['hello attachment'], 'note.txt', { type: 'text/plain' });
-  fileInput.files = [file];
-  await fileInput.dispatch('change');
-  assertContains(textOf(document.getElementById('message-attachment-preview')), 'note.txt', 'selected attachment chip missing');
-  document.getElementById('message-body').value = 'Attached notes.';
-  await document.getElementById('message-composer').dispatch('submit');
-  await settle();
-  assertEqualLocal(sentAttachments.length, 1, 'attachment send request missing');
-  assertEqualLocal(sentAttachments[0].get('recipient_id'), 'u9', 'attachment recipient missing');
-  assertEqualLocal(sentAttachments[0].get('file').name, 'note.txt', 'attachment file missing');
-  assertEqualLocal(sentAttachments[0].get('body'), 'Attached notes.', 'attachment body missing');
-  assertContains(String(sentAttachments[0].get('subject')), 'Re: Rota review', 'attachment reply subject missing');
-
-  // Doctors get Messages too, but not the Staff Management nav item.
+  // Doctors share the same chat surface but no Staff Management nav.
   globalThis.fetch = makeFetch({
     me: MESSAGING_DOCTOR,
     messages: { items: [], total: 0, limit: 50, offset: 0 },
@@ -6138,9 +6933,9 @@ await check('messages page renders own inbox, marks read, and uses inline compos
   const doctorNav = textOf(doctorDocument.getElementById('site-nav'));
   assertContains(doctorNav, 'Messages', 'doctor nav item missing');
   assert(!doctorNav.includes('Staff Management'), 'doctor must not see Staff Management nav');
-  assertContains(textOf(doctorDocument.getElementById('messages-region')), 'Your inbox is empty', 'empty inbox state missing');
+  assertContains(textOf(doctorDocument.getElementById('messages-region')), 'No conversations yet.', 'doctor empty chats missing');
 
-  // Nurses now share the same Messages surface and recipient directory.
+  // Nurses share the chats surface and recipient directory.
   const nurseCalls = [];
   globalThis.fetch = makeFetch({
     me: NURSE,
@@ -6154,21 +6949,14 @@ await check('messages page renders own inbox, marks read, and uses inline compos
   const nurseNav = textOf(nurseDocument.getElementById('site-nav'));
   assertContains(nurseNav, 'Messages', 'nurse nav item missing');
   assert(!nurseNav.includes('Staff Management'), 'nurse must not see Staff Management nav');
-  assertContains(textOf(nurseDocument.getElementById('messages-region')), 'Your inbox is empty', 'nurse empty inbox state missing');
-  assert(nurseCalls.some((call) => call.url.includes('/messages')), 'nurse must fetch messages');
-
+  assertContains(textOf(nurseDocument.getElementById('messages-region')), 'No conversations yet.', 'nurse empty chats missing');
   await nurseDocument.getElementById('messages-new').dispatch('click');
   await settle();
-  const recipientSelect = nurseDocument.getElementById('message-recipient');
-  const recipientLabels = recipientSelect.querySelectorAll('option').map((option) => option.textContent);
-  assert(recipientLabels.includes('Doc Sender · Doctor'), 'nurse must be able to select a Doctor');
-  assert(recipientLabels.includes('Nurse Person · Nurse'), 'nurse must be able to select a Nurse');
-  assert(recipientLabels.includes('Admin Person · Admin'), 'nurse must be able to select an Admin');
-  const nurseCancel = buttonByText(nurseDocument.getElementById('messages-detail'), 'Cancel');
-  assert(nurseCancel, 'nurse inline composer cancel missing');
-  await nurseCancel.dispatch('click');
-  await settle();
-  assert(!nurseDocument.getElementById('message-composer'), 'cancel must close the inline composer');
+  const nurseSelect = nurseDocument.getElementById('message-recipient');
+  const recipientLabels = nurseSelect.querySelectorAll('option').map((option) => option.textContent);
+  assert(recipientLabels.includes('Doc Sender · Doctor'), 'nurse must be able to choose a Doctor');
+  assert(recipientLabels.includes('Nurse Person · Nurse'), 'nurse must be able to choose a Nurse');
+  assert(recipientLabels.includes('Admin Person · Admin'), 'nurse must be able to choose an Admin');
 });
 
 /* -------------------------------------------------------- command menu (⌘K) */
@@ -6946,7 +7734,7 @@ await check('analytics page renders range-aware KPIs and every aggregate section
   assertContains(textOf(appointments), 'Analytics Probe', 'visit type bars missing');
   assertContains(textOf(appointments), 'Monday', 'weekday distribution missing');
   assertContains(textOf(appointments), '08:00', 'hour distribution missing');
-  assertEqualLocal(appointments.querySelectorAll('.analytics-status-legend__item').length, 5, 'five status categories expected');
+  assertEqualLocal(appointments.querySelectorAll('.analytics-status-legend__item').length, 7, 'seven status categories expected');
   const statusDonut = appointments.querySelector('.analytics-status-donut');
   assert(statusDonut, 'appointment status donut missing');
   assertEqualLocal(statusDonut.getAttribute('role'), 'img', 'status donut must be exposed as an image');
@@ -7010,6 +7798,83 @@ await check('analytics page renders range-aware KPIs and every aggregate section
       region.querySelectorAll('.visually-hidden').length >= 1,
       `${regionId} must carry a visually-hidden data table`,
     );
+  }
+});
+
+await check('analytics localizes and merges known visit types in both English and Bulgarian', async () => {
+  const previousLanguage = i18n.getLanguage();
+  const localizedSummary = {
+    ...ANALYTICS_SUMMARY,
+    appointments: {
+      ...ANALYTICS_SUMMARY.appointments,
+      by_visit_type: [
+        { visit_type: 'Urgent Consultation', count: 2 },
+        { visit_type: 'Контролна визита', count: 3 },
+        { visit_type: 'Follow-up Visit', count: 1 },
+        { visit_type: 'Consultation', count: 4 },
+        { visit_type: 'Routine Check-up', count: 2 },
+        { visit_type: 'Analytics Probe', count: 1 },
+      ],
+    },
+  };
+  await i18n.setLanguage('en');
+  try {
+    globalThis.fetch = makeFetch({ me: CLIN_ADMIN, calls: [], analytics: localizedSummary });
+    const document = bootDom([...CHROME_IDS, ...ANALYTICS_IDS]);
+    await freshPage('analytics.js');
+    await settle();
+
+    const region = () => document.getElementById('appointments-region');
+    const typePanel = () => region()
+      .querySelectorAll('.analytics-panel')
+      .find((panel) => textOf(panel).includes('Analytics Probe'));
+    const followRows = () => typePanel()
+      .querySelectorAll('.bar-row')
+      .filter((row) => textOf(row).includes('Follow-up Visit'));
+
+    let panelText = textOf(typePanel());
+    assertContains(panelText, 'Follow-up Visit', 'English canonical follow-up label missing');
+    assertContains(panelText, 'Analytics Probe', 'custom appointment type must remain unchanged');
+    assert(!panelText.includes('Контролна визита'), 'Bulgarian appointment type leaked into English analytics');
+    assertEqualLocal(followRows().length, 1, 'mixed-language follow-up rows must merge');
+    assertContains(textOf(followRows()[0]), '4', 'merged follow-up count missing');
+    await followRows()[0].dispatch('click');
+    await settle();
+    assertContains(
+      textOf(typePanel().querySelector('.chart-readout')),
+      'Follow-up Visit: 4',
+      'English readout missing canonical follow-up label',
+    );
+
+    i18n.setLanguage('bg');
+    await settle();
+    panelText = textOf(typePanel());
+    assertContains(panelText, 'Контролно посещение', 'Bulgarian follow-up label missing');
+    assertContains(panelText, 'Спешна консултация', 'Bulgarian urgent-consultation label missing');
+    assertContains(panelText, 'Консултация', 'Bulgarian consultation label missing');
+    assertContains(panelText, 'Профилактичен преглед', 'Bulgarian routine check-up label missing');
+    assertContains(panelText, 'Analytics Probe', 'custom appointment type must remain unchanged in Bulgarian');
+    assert(
+      !panelText.includes('Urgent Consultation')
+        && !panelText.includes('Контролна визита')
+        && !panelText.includes('Routine Check-up'),
+      'English/Bulgarian mixed visit-type labels leaked into Bulgarian analytics',
+    );
+    const bgFollowRows = typePanel()
+      .querySelectorAll('.bar-row')
+      .filter((row) => textOf(row).includes('Контролно посещение'));
+    assertEqualLocal(bgFollowRows.length, 1, 'merged Bulgarian follow-up row missing');
+    assertContains(textOf(bgFollowRows[0]), '4', 'merged Bulgarian follow-up count missing');
+    await bgFollowRows[0].dispatch('click');
+    await settle();
+    assertContains(
+      textOf(typePanel().querySelector('.chart-readout')),
+      'Контролно посещение: 4',
+      'Bulgarian readout missing localized follow-up label',
+    );
+  } finally {
+    i18n.setLanguage(previousLanguage);
+    await settle();
   }
 });
 
@@ -7608,7 +8473,7 @@ const APPT_DOCTOR = {
 };
 const APPT_PATIENT_WRITER = {
   ...APPT_DOCTOR,
-  permissions: [...APPT_DOCTOR.permissions, 'patient:write'],
+  permissions: [...APPT_DOCTOR.permissions, 'patient:write', 'followup:read', 'followup:write'],
 };
 const APPT_ADMIN = {
   ...CLIN_ADMIN,
@@ -7619,9 +8484,9 @@ const APPT_ADMIN = {
     'appointment:manage_availability',
   ],
 };
-const APPT_NURSE = {
+const APPT_NURSE_READ_ONLY = {
   ...NURSE,
-  permissions: [...NURSE.permissions, 'appointment:read'],
+  permissions: NURSE.permissions.filter((permission) => permission !== 'appointment:write'),
 };
 const APPT_IDS = [
   'appointments-context',
@@ -7629,6 +8494,7 @@ const APPT_IDS = [
     id: 'appointments-mode-switcher',
     children: [
       { tag: 'button', attrs: { 'data-mode': 'calendar' }, text: 'Calendar' },
+      { tag: 'button', attrs: { 'data-mode': 'waiting' }, text: 'Waiting room' },
       { tag: 'button', attrs: { 'data-mode': 'history' }, text: 'History' },
     ],
   },
@@ -7814,6 +8680,7 @@ function appointmentRoutes(calls, { createdAt = null, interpretBodies = null } =
         max_duration_minutes: 480,
         max_range_days: 62,
         history_max_range_days: 366,
+        doctors: [{ id: 'u1', display_name: 'Dr Ada Example' }],
       },
     },
     {
@@ -8357,8 +9224,8 @@ await check('appointment history detail shows lifecycle and doctor status action
   assertEqualLocal(patches.length, 1, 'completed PATCH missing');
   assertEqualLocal(patches[0].status, 'completed', 'completed status missing');
 
-  // Nurses remain strictly read-only.
-  globalThis.fetch = makeFetch({ me: APPT_NURSE, routes: appointmentRoutes([]) });
+  // Nurses without appointment:write (clinic policy disabled) stay strictly read-only.
+  globalThis.fetch = makeFetch({ me: APPT_NURSE_READ_ONLY, routes: appointmentRoutes([]) });
   const nurseDocument = bootDom([...CHROME_IDS, ...APPT_IDS]);
   await freshPage('appointments.js');
   await settle();
@@ -8524,10 +9391,10 @@ await check('appointment picker creates and selects a new patient when none matc
   assertEqualLocal(createdAppointments[0].patient_id, 'p-new', 'new patient not used for appointment');
 });
 
-await check('appointments page is a read-only clinic view for a nurse', async () => {
+await check('appointments page is a read-only clinic view when nurse scheduling is disabled', async () => {
   const calls = [];
   globalThis.fetch = makeFetch({
-    me: APPT_NURSE,
+    me: APPT_NURSE_READ_ONLY,
     calls,
     routes: appointmentRoutes(calls),
   });
@@ -9386,6 +10253,1127 @@ await check('EN/BG switcher translates the shell and restores English', async ()
   await settle();
   assertEqualLocal(document.documentElement.getAttribute('lang'), 'en', 'EN must restore the document language');
   assertContains(textOf(document.getElementById('site-nav')), 'Dashboard', 'English navigation was not restored');
+});
+
+
+await check('patient labs show previous deltas and apply abnormal/date filters', async () => {
+  const calls = [];
+  const labs = {
+    items: [
+      {
+        id: 'lab-k1',
+        patient_id: 'p1',
+        test_code: 'K',
+        test_name: 'Potassium',
+        value_num: '5.800',
+        unit: 'mmol/L',
+        ref_low: '3.500',
+        ref_high: '5.100',
+        status: 'final',
+        collected_at: '2026-10-10T08:00:00Z',
+        flag: 'high',
+        previous_value_num: '4.200',
+        previous_collected_at: '2026-09-01T08:00:00Z',
+        change_abs: '1.600',
+        change_pct: '38.10',
+      },
+      {
+        id: 'lab-k2',
+        patient_id: 'p1',
+        test_code: 'K',
+        test_name: 'Potassium',
+        value_num: '4.200',
+        unit: 'mmol/L',
+        ref_low: '3.500',
+        ref_high: '5.100',
+        status: 'final',
+        collected_at: '2026-09-01T08:00:00Z',
+        flag: 'normal',
+        previous_value_num: null,
+        previous_collected_at: null,
+        change_abs: null,
+        change_pct: null,
+      },
+    ],
+    total: 2,
+    limit: 20,
+    offset: 0,
+  };
+  globalThis.fetch = makeFetch({ calls, patient: PATIENT, summary: SUMMARY, labs, prescriptions: PRESCRIPTIONS });
+  const document = bootDom([
+    ...CHROME_IDS,
+    ...PATIENT_IDS,
+    ...PATIENT_TAB_FIXTURE,
+    { id: 'labs-abnormal-only', tag: 'input' },
+    { id: 'labs-from-date', tag: 'input' },
+    { id: 'labs-to-date', tag: 'input' },
+    { id: 'labs-filters-clear', tag: 'button' },
+  ]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+  await document.getElementById('tab-labs').dispatch('click');
+  await settle();
+
+  const region = document.getElementById('labs-region');
+  const text = textOf(region);
+  assertContains(text, 'Change', 'change column missing');
+  assertContains(text, 'Prev 4.2', 'previous value missing from delta cell');
+  assertContains(text, '+1.6 (+38.1%) ↑', 'absolute/percent delta and direction missing');
+  assertContains(text, 'No previous result', 'missing previous-result fallback missing');
+
+  const latestLabsUrl = () => calls.filter((call) => call.url.includes('/patients/p1/labs?')).pop()?.url || '';
+  const abnormal = document.getElementById('labs-abnormal-only');
+  abnormal.checked = true;
+  await abnormal.dispatch('change');
+  await settle();
+  assertContains(latestLabsUrl(), 'abnormal_only=true', 'abnormal-only toggle must be sent to the API');
+  assertContains(latestLabsUrl(), 'offset=0', 'filter change must reset to the first page');
+
+  const fromDate = document.getElementById('labs-from-date');
+  const toDate = document.getElementById('labs-to-date');
+  fromDate.value = '2026-10-01';
+  toDate.value = '2026-10-02';
+  await fromDate.dispatch('change');
+  await settle();
+  assertContains(latestLabsUrl(), 'from_date=2026-10-01', 'from date filter missing from request');
+  assertContains(latestLabsUrl(), 'to_date=2026-10-02', 'to date filter missing from request');
+
+  await document.getElementById('labs-filters-clear').dispatch('click');
+  await settle();
+  assertEqualLocal(abnormal.checked, false, 'clear must uncheck abnormal-only');
+  assertEqualLocal(fromDate.value, '', 'clear must reset from date');
+  assertEqualLocal(toDate.value, '', 'clear must reset to date');
+  const clearedUrl = latestLabsUrl();
+  assert(!clearedUrl.includes('abnormal_only'), 'cleared filters must omit abnormal_only');
+  assert(!clearedUrl.includes('from_date'), 'cleared filters must omit from_date');
+  assert(!clearedUrl.includes('to_date'), 'cleared filters must omit to_date');
+});
+
+await check('patient Follow-ups tab lists records, updates status and creates a new follow-up', async () => {
+  const calls = [];
+  let items = [
+    {
+      id: 'fu-1',
+      patient_id: 'p1',
+      encounter_id: null,
+      reason: 'Review potassium in two weeks',
+      due_date: '2026-10-20',
+      status: 'due',
+      overdue: false,
+      created_by: 'u1',
+      completed_at: null,
+      created_at: '2026-10-01T08:00:00Z',
+      updated_at: '2026-10-01T08:00:00Z',
+    },
+  ];
+  let nextId = 1;
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/patients/p1/follow-ups',
+      response: () => ({ items: items.slice(), total: items.length, limit: 100, offset: 0 }),
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/patients/p1/follow-ups',
+      response: ({ body }) => {
+        const row = {
+          id: `fu-new-${nextId += 1}`,
+          patient_id: 'p1',
+          encounter_id: null,
+          reason: body.reason,
+          due_date: body.due_date,
+          status: 'due',
+          overdue: false,
+          created_by: 'u1',
+          completed_at: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        items = [row, ...items];
+        return { status: 201, ok: true, body: row };
+      },
+    },
+    {
+      method: 'PATCH',
+      match: /\/api\/v1\/patients\/p1\/follow-ups\/[^/]+$/,
+      response: ({ body, path }) => {
+        const id = path.split('/').pop();
+        items = items.map((item) => (
+          item.id === id
+            ? {
+                ...item,
+                status: body.status,
+                completed_at: body.status === 'completed' ? new Date().toISOString() : null,
+              }
+            : item
+        ));
+        return { status: 200, ok: true, body: items.find((item) => item.id === id) };
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: PATIENT_WRITER,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    routes,
+  });
+  const document = bootDom([
+    ...CHROME_IDS,
+    ...PATIENT_IDS,
+    ...PATIENT_TAB_FIXTURE,
+    { id: 'followup-form', tag: 'form' },
+    { id: 'followup-reason', tag: 'input' },
+    { id: 'followup-due-date', tag: 'input' },
+    { id: 'followup-submit', tag: 'button' },
+    { id: 'followup-error', tag: 'p', attrs: { hidden: '' } },
+    { id: 'followups-status', tag: 'p' },
+    { id: 'followups-region', tag: 'div' },
+  ]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+
+  const form = document.getElementById('followup-form');
+  assertEqualLocal(form.hidden, false, 'followup:write must see the follow-up form');
+  await document.getElementById('tab-followups').dispatch('click');
+  await settle();
+  const region = document.getElementById('followups-region');
+  assertContains(textOf(region), 'Review potassium in two weeks', 'recorded follow-up missing');
+  assertContains(textOf(region), 'Mark completed', 'follow-up action missing');
+
+  await clickButton(region, 'Mark completed');
+  await settle();
+  const patch = calls.find((call) => (call.init.method || 'GET') === 'PATCH' && call.url.endsWith('/follow-ups/fu-1'));
+  assert(patch, 'follow-up status update missing');
+  assertEqualLocal(JSON.parse(patch.init.body).status, 'completed', 'follow-up patch status wrong');
+  assertContains(textOf(region), 'Completed', 'completed status not rendered');
+  assertContains(textOf(region), 'Reopen', 'terminal follow-up must offer reopen');
+
+  const reasonInput = document.getElementById('followup-reason');
+  const dueInput = document.getElementById('followup-due-date');
+  reasonInput.value = 'Repeat thyroid panel';
+  dueInput.value = '2026-11-15';
+  await form.dispatch('submit');
+  await settle();
+  const post = calls.find((call) => call.url.endsWith('/patients/p1/follow-ups') && (call.init.method || 'GET') === 'POST');
+  assert(post, 'follow-up creation request missing');
+  assertEqualLocal(JSON.parse(post.init.body).due_date, '2026-11-15', 'follow-up due date missing');
+  assertContains(textOf(region), 'Repeat thyroid panel', 'new follow-up not rendered');
+  assertEqualLocal(reasonInput.value, '', 'follow-up reason must clear after save');
+});
+
+await check('My Day shows recorded follow-ups and links to the patient follow-up tab', async () => {
+  const dashboard = {
+    ...EMPTY_MY_DAY,
+    follow_ups: {
+      available: true,
+      reason: null,
+      active_count: 2,
+      overdue_count: 1,
+      items: [
+        {
+          id: 'fu-overdue',
+          patient_id: 'p1',
+          patient_display_name: 'Ann Test',
+          patient_mrn: 'MRN-0001',
+          reason: 'Overdue potassium check',
+          due_date: '2026-12-01',
+          status: 'due',
+          overdue: true,
+        },
+        {
+          id: 'fu-booked',
+          patient_id: 'p1',
+          patient_display_name: 'Ann Test',
+          patient_mrn: 'MRN-0001',
+          reason: 'Booked review',
+          due_date: '2026-12-20',
+          status: 'booked',
+          overdue: false,
+        },
+      ],
+    },
+  };
+  globalThis.fetch = makeFetch({ me: DOCTOR, dashboard });
+  const document = bootDom([
+    ...CHROME_IDS,
+    'page-body',
+    'welcome-heading',
+    'my-day-date',
+    'my-day-title',
+    'my-day-subtitle',
+    'my-day-clock',
+    'my-day-refreshed',
+    'my-day-refresh',
+    'my-day-status',
+  ]);
+  await freshPage('dashboard.js');
+  await settle();
+
+  const body = textOf(document.getElementById('page-body'));
+  assertContains(body, 'Overdue potassium check', 'follow-up reason missing from My Day');
+  assertContains(body, 'Booked', 'follow-up status missing from My Day');
+  assertContains(textOf(document.getElementById('my-day-kpi-followups')), '2', 'active follow-up count missing');
+  assertContains(textOf(document.getElementById('my-day-kpi-followups')), '1 overdue', 'overdue note missing');
+  const hrefs = document.getElementById('page-body').querySelectorAll('a').map((a) => a.getAttribute('href'));
+  assert(hrefs.includes('patient.html?id=p1#tab-followups'), 'follow-up link to patient tab missing');
+});
+
+await check('Admin active sessions render and can revoke one or all sessions', async () => {
+  const calls = [];
+  const current = {
+    id: 's-current',
+    user_id: 'u2',
+    user_email: 'admin@example.com',
+    user_display_name: 'Cal Admin',
+    is_current: true,
+    created_at: '2026-12-24T08:00:00Z',
+    last_seen_at: '2026-12-24T09:00:00Z',
+    expires_at: '2026-12-24T16:00:00Z',
+    ip: '127.0.0.1',
+    user_agent: 'Test Browser',
+  };
+  const target = {
+    id: 's-target',
+    user_id: 'u-1',
+    user_email: 'target@example.com',
+    user_display_name: 'Dr Target',
+    is_current: false,
+    created_at: '2026-12-24T07:00:00Z',
+    last_seen_at: '2026-12-24T08:30:00Z',
+    expires_at: '2026-12-24T15:00:00Z',
+    ip: '10.0.0.5',
+    user_agent: 'Other Browser',
+  };
+  let sessionPage = { items: [current, target], total: 2, limit: 20, offset: 0 };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/staff/sessions',
+      response: () => sessionPage,
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/staff/sessions/s-target/revoke',
+      response: () => {
+        sessionPage = { ...sessionPage, items: [current], total: 1 };
+        return { status: 204, ok: true };
+      },
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/staff/u-1/sessions/revoke',
+      response: { status: 200, ok: true, body: { revoked: 2 } },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    calls,
+    me: CLIN_ADMIN,
+    staff: {
+      items: [staffUser({ id: 'u-1', display_name: 'Dr Target', email: 'target@example.com', roles: ['doctor'] })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
+    audit: { items: [], total: 0, limit: 10, offset: 0 },
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...ADMIN_IDS]);
+  await freshPage('admin.js');
+  await settle();
+
+  const sessionsRegion = document.getElementById('sessions-region');
+  const sessionText = textOf(sessionsRegion);
+  assertContains(sessionText, 'Dr Target', 'target session account missing');
+  assertContains(sessionText, 'This session', 'current-session badge missing');
+  assertContains(sessionText, 'Revoke', 'session revoke action missing');
+  const revokeButtons = sessionsRegion.querySelectorAll('button').filter((button) => button.textContent.trim() === 'Revoke');
+  assertEqualLocal(revokeButtons.length, 2, 'expected one revoke button per visible session');
+  assertEqualLocal(revokeButtons[0].disabled, true, 'current session revoke must be disabled');
+
+  await revokeButtons[1].dispatch('click');
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'revoke session confirmation missing');
+  assertContains(textOf(dialog), 'Revoke session', 'revoke confirmation title missing');
+  await clickButton(dialog, 'Revoke session');
+  await settle();
+  assert(
+    calls.some((call) => call.url.endsWith('/staff/sessions/s-target/revoke')
+      && (call.init.method || 'GET') === 'POST'),
+    'session revoke endpoint not called',
+  );
+  assert(!textOf(sessionsRegion).includes('Dr Target'), 'revoked session must leave the list');
+  assertContains(textOf(document.getElementById('sessions-status')), 'revoked', 'session revoke outcome missing');
+
+  await clickButton(document.getElementById('staff-region'), 'Sign out sessions');
+  const userDialog = document.getElementById('app-dialog');
+  assert(userDialog && userDialog.open, 'sign-out-all confirmation missing');
+  assertContains(textOf(userDialog), 'Sign out all sessions', 'sign-out-all title missing');
+  await clickButton(userDialog, 'Sign out sessions');
+  await settle();
+  assert(
+    calls.some((call) => call.url.endsWith('/staff/u-1/sessions/revoke')
+      && (call.init.method || 'GET') === 'POST'),
+    'revoke-all user sessions endpoint not called',
+  );
+  assertContains(textOf(document.getElementById('staff-status')), 'Signed out 2 sessions', 'revoke-all outcome missing');
+});
+
+
+await check('appointments page lists follow-ups and books one into a prefilled appointment', async () => {
+  const calls = [];
+  const created = [];
+  const patched = [];
+  const dashboard = {
+    ...EMPTY_MY_DAY,
+    follow_ups: {
+      available: true,
+      reason: null,
+      active_count: 1,
+      overdue_count: 0,
+      items: [
+        {
+          id: 'fu-book-1',
+          patient_id: 'p1',
+          patient_display_name: 'Ann Test',
+          patient_mrn: 'MRN-0001',
+          reason: 'Review potassium in two weeks',
+          due_date: CLINIC_TODAY,
+          status: 'due',
+          overdue: false,
+        },
+      ],
+    },
+  };
+  const routes = [
+    ...appointmentRoutes(calls, { createdAt: created }),
+    {
+      method: 'PATCH',
+      match: '/api/v1/patients/p1/follow-ups/fu-book-1',
+      response: ({ body }) => {
+        patched.push(body);
+        return {
+          status: 200,
+          ok: true,
+          body: {
+            id: 'fu-book-1',
+            patient_id: 'p1',
+            reason: 'Review potassium in two weeks',
+            due_date: CLINIC_TODAY,
+            status: body.status,
+            overdue: false,
+          },
+        };
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: APPT_PATIENT_WRITER,
+    calls,
+    dashboard,
+    routes,
+  });
+  const document = bootDom([
+    ...CHROME_IDS,
+    ...APPT_IDS,
+    'appointments-followups',
+    'appointments-followups-status',
+    'appointments-followups-region',
+  ]);
+  await freshPage('appointments.js');
+  await settle();
+
+  const region = document.getElementById('appointments-followups-region');
+  const text = textOf(region);
+  assertContains(text, 'Ann Test', 'follow-up patient missing from appointments page');
+  assertContains(text, 'Review potassium in two weeks', 'follow-up reason missing from appointments page');
+  assertContains(text, 'Book appointment', 'follow-up booking action missing');
+  assertContains(text, 'View follow-ups', 'follow-up link missing');
+
+  await clickButton(region, 'Book appointment');
+  await settle();
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'follow-up booking dialog must open');
+  const typeSelect = document.getElementById('appointment-type');
+  assertEqualLocal(typeSelect.value, 'follow_up', 'follow-up booking must preselect Follow-up Visit');
+  const notes = document.getElementById('appointment-notes');
+  assertContains(notes.value, 'Follow-up: Review potassium in two weeks', 'follow-up context missing from notes');
+  const dateInput = document.getElementById('appointment-date');
+  assertEqualLocal(dateInput.value, CLINIC_TODAY, 'follow-up due date must prefill the appointment date');
+  const slot = document.getElementById('app-dialog-body').querySelector('.slot-button');
+  assert(slot, 'slot choices missing for follow-up booking');
+  await slot.dispatch('click');
+  await clickButton(document.getElementById('app-dialog-actions'), 'Create appointment');
+  await settle(30);
+
+  assertEqualLocal(created.length, 1, 'appointment must be created from the follow-up');
+  assertEqualLocal(created[0].patient_id, 'p1', 'follow-up booking must keep the patient');
+  assertEqualLocal(created[0].appointment_type, 'Follow-up Visit', 'booked appointment type wrong');
+  assert(
+    patched.some((body) => body.status === 'booked'),
+    'creating the appointment must mark the follow-up as booked',
+  );
+  assert(
+    calls.filter((call) => call.url.endsWith('/dashboard/my-day')).length >= 2,
+    'appointments follow-ups must refresh after booking',
+  );
+});
+
+await check('appointments page lets a nurse select a doctor, schedule and book a follow-up', async () => {
+  const calls = [];
+  const created = [];
+  const patched = [];
+  const dashboard = {
+    ...EMPTY_MY_DAY,
+    follow_ups: {
+      available: true,
+      reason: null,
+      active_count: 1,
+      overdue_count: 0,
+      items: [
+        {
+          id: 'fu-nurse-1',
+          patient_id: 'p1',
+          patient_display_name: 'Ann Test',
+          patient_mrn: 'MRN-0001',
+          reason: 'Review potassium in two weeks',
+          due_date: CLINIC_TODAY,
+          status: 'due',
+          overdue: false,
+        },
+      ],
+    },
+  };
+  const routes = [
+    ...appointmentRoutes(calls, { createdAt: created }),
+    {
+      method: 'PATCH',
+      match: '/api/v1/patients/p1/follow-ups/fu-nurse-1',
+      response: ({ body }) => {
+        patched.push(body);
+        return {
+          status: 200,
+          ok: true,
+          body: {
+            id: 'fu-nurse-1',
+            patient_id: 'p1',
+            reason: 'Review potassium in two weeks',
+            due_date: CLINIC_TODAY,
+            status: body.status,
+            overdue: false,
+          },
+        };
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: NURSE,
+    calls,
+    dashboard,
+    routes,
+  });
+  const document = bootDom([
+    ...CHROME_IDS,
+    ...APPT_IDS,
+    'appointments-followups',
+    'appointments-followups-status',
+    'appointments-followups-region',
+  ]);
+  await freshPage('appointments.js');
+  await settle();
+
+  assert(!document.getElementById('appointment-new').hidden, 'nurse with appointment:write must see New appointment');
+  assert(!document.getElementById('voice-open').hidden, 'nurse with appointment:write must see voice scheduling');
+  assert(document.getElementById('availability-open').hidden, 'nurse must not see availability management');
+  assert(!document.getElementById('doctor-picker').hidden, 'nurse scheduler must see the doctor picker');
+  assertEqualLocal(document.getElementById('doctor-select').value, 'u1', 'nurse doctor selection not applied');
+  assertContains(textOf(document.getElementById('appointments-context')), 'Dr Ada Example', 'nurse context must show selected doctor');
+  assert(
+    calls.some((call) => call.url.includes('/appointments?') && call.url.includes('doctor_id=u1')),
+    'nurse appointment reads must be scoped to the selected doctor',
+  );
+
+  const region = document.getElementById('appointments-followups-region');
+  assertContains(textOf(region), 'Book appointment', 'nurse with followup:write must get Book appointment');
+  await clickButton(region, 'Book appointment');
+  await settle();
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'nurse follow-up booking dialog must open');
+  const slot = document.getElementById('app-dialog-body').querySelector('.slot-button');
+  assert(slot, 'nurse booking slot missing');
+  assert(
+    calls.some((call) => call.url.includes('/appointments/slots') && call.url.includes('doctor_id=u1')),
+    'nurse slot lookup must include the selected doctor',
+  );
+  await slot.dispatch('click');
+  await clickButton(document.getElementById('app-dialog-actions'), 'Create appointment');
+  await settle(30);
+  assertEqualLocal(created.length, 1, 'nurse appointment create missing');
+  assertEqualLocal(created[0].doctor_id, 'u1', 'nurse appointment must carry the selected doctor');
+  assertEqualLocal(created[0].patient_id, 'p1', 'nurse appointment patient wrong');
+  assert(patched.some((body) => body.status === 'booked'), 'nurse booking must mark the follow-up booked');
+});
+
+await check('patient follow-ups stay read-only without followup:write even when patient:write exists', async () => {
+  let item = {
+    id: 'fu-ro-1',
+    patient_id: 'p1',
+    encounter_id: null,
+    reason: 'Read-only follow-up requirement',
+    due_date: '2026-10-20',
+    status: 'due',
+    overdue: false,
+    created_by: 'u1',
+    completed_at: null,
+    created_at: '2026-10-01T08:00:00Z',
+    updated_at: '2026-10-01T08:00:00Z',
+  };
+  const routes = [{
+    method: 'GET',
+    match: '/api/v1/patients/p1/follow-ups',
+    response: () => ({ items: [item], total: 1, limit: 100, offset: 0 }),
+  }];
+  const readOnlyFollowups = {
+    ...PATIENT_WRITER,
+    permissions: PATIENT_WRITER.permissions.filter((permission) => permission !== 'followup:write'),
+  };
+  globalThis.fetch = makeFetch({
+    me: readOnlyFollowups,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    routes,
+  });
+  const document = bootDom([
+    ...CHROME_IDS,
+    ...PATIENT_IDS,
+    ...PATIENT_TAB_FIXTURE,
+    { id: 'followup-form', tag: 'form' },
+    { id: 'followup-reason', tag: 'input' },
+    { id: 'followup-due-date', tag: 'input' },
+    { id: 'followup-submit', tag: 'button' },
+    { id: 'followup-error', tag: 'p', attrs: { hidden: '' } },
+    { id: 'followups-status', tag: 'p' },
+    { id: 'followups-region', tag: 'div' },
+  ]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+  assertEqualLocal(document.getElementById('followup-form').hidden, true, 'followup:write must gate the follow-up form');
+  await document.getElementById('tab-followups').dispatch('click');
+  await settle();
+  const region = textOf(document.getElementById('followups-region'));
+  assertContains(region, 'Read-only follow-up requirement', 'follow-ups must still be readable');
+  assert(!region.includes('Mark completed'), 'read-only follow-ups must not show status actions');
+});
+
+await check('Admin permission policy renders and toggles nurse permissions with confirmation', async () => {
+  const calls = [];
+  const updates = [];
+  let policyItems = [
+    {
+      role: 'nurse',
+      permission: 'appointment:write',
+      description: 'Create, reschedule and cancel appointments for any doctor, including voice scheduling.',
+      default_enabled: true,
+      enabled: true,
+      overridden: false,
+    },
+    {
+      role: 'nurse',
+      permission: 'followup:write',
+      description: 'Create follow-up requirements for patients and update their status.',
+      default_enabled: true,
+      enabled: true,
+      overridden: false,
+    },
+    {
+      role: 'nurse',
+      permission: 'labreview:triage',
+      description: 'Acknowledge abnormal lab results, assign them to a doctor and create linked follow-ups.',
+      default_enabled: true,
+      enabled: true,
+      overridden: false,
+    },
+  ];
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/staff/permission-policy',
+      response: () => ({ items: policyItems.map((item) => ({ ...item })) }),
+    },
+    {
+      method: 'PUT',
+      match: /\/api\/v1\/staff\/permission-policy\/nurse\/[^/]+$/,
+      response: ({ path, body }) => {
+        const permission = decodeURIComponent(path.split('/').pop());
+        updates.push({ permission, body });
+        policyItems = policyItems.map((item) => (
+          item.permission === permission
+            ? { ...item, enabled: body.enabled, overridden: true }
+            : item
+        ));
+        return { status: 200, ok: true, body: policyItems.find((item) => item.permission === permission) };
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: CLIN_ADMIN,
+    calls,
+    staff: {
+      items: [staffUser({ id: 'u-1', display_name: 'Nina Nurse', email: 'nurse@example.com', roles: ['nurse'] })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
+    audit: { items: [], total: 0, limit: 10, offset: 0 },
+    routes,
+  });
+  const document = bootDom([...CHROME_IDS, ...ADMIN_IDS]);
+  await freshPage('admin.js');
+  await settle();
+
+  const toggle = document.getElementById('permissions-toggle');
+  const panel = document.getElementById('permissions-panel');
+  assert(!toggle.hidden, 'Role permissions trigger must show for Admin');
+  assertEqualLocal(panel.hidden, true, 'Role permissions must start collapsed as a dropdown');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'collapsed trigger must report aria-expanded=false');
+  assertEqualLocal(
+    calls.filter((call) => call.url.includes('/staff/permission-policy')).length,
+    0,
+    'permission policy must load lazily when the dropdown opens',
+  );
+
+  await toggle.dispatch('click');
+  await settle();
+  assertEqualLocal(panel.hidden, false, 'Role permissions dropdown must open');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'open trigger must report aria-expanded=true');
+  assert(
+    calls.some((call) => call.url.endsWith('/staff/permission-policy')),
+    'opening the dropdown must fetch the permission policy',
+  );
+  const region = document.getElementById('permissions-region');
+  const initial = textOf(region);
+  assertContains(initial, 'Nurses can book and manage appointments', 'appointment policy label missing');
+  assertContains(initial, 'Nurses can record and update follow-ups', 'follow-up policy label missing');
+  assertContains(initial, 'Nurses can triage abnormal lab results', 'lab review policy label missing');
+  assertContains(initial, 'Enabled', 'enabled badge missing');
+
+  await clickButton(region, 'Disable');
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'permission toggle confirmation missing');
+  assertContains(textOf(dialog), 'Disable role permission', 'permission confirm title missing');
+  assertContains(textOf(dialog), 'Disable appointment scheduling for nurses?', 'permission consequence missing');
+  await clickButton(document.getElementById('app-dialog-actions'), 'Disable permission');
+  await settle();
+
+  assertEqualLocal(updates.length, 1, 'permission update not sent');
+  assertEqualLocal(updates[0].permission, 'appointment:write', 'wrong permission updated');
+  assertEqualLocal(updates[0].body.enabled, false, 'permission body must disable');
+  assertContains(textOf(document.getElementById('permissions-region')), 'Disabled', 'disabled state not rendered');
+  assertContains(textOf(document.getElementById('permissions-status')), 'Nurses can no longer book or manage appointments.', 'disable announcement missing');
+  assertEqualLocal(document.activeElement && document.activeElement.id, 'permissions-status', 'status must receive focus');
+
+  await clickButton(document.getElementById('permissions-region'), 'Enable');
+  assertContains(textOf(document.getElementById('app-dialog-body')), 'Allow nurses to book and manage appointments?', 'enable confirmation missing');
+  await clickButton(document.getElementById('app-dialog-actions'), 'Enable permission');
+  await settle();
+  assertEqualLocal(updates.length, 2, 'permission re-enable not sent');
+  assertEqualLocal(updates[1].body.enabled, true, 'permission body must enable');
+  assertContains(textOf(document.getElementById('permissions-status')), 'Nurses can now book and manage appointments.', 'enable announcement missing');
+  assertEqualLocal(panel.hidden, false, 'policy dropdown must remain open while reviewing changes');
+
+  await document.dispatch('keydown', { key: 'Escape', preventDefault() {} });
+  await settle();
+  assertEqualLocal(panel.hidden, true, 'Escape must close the permission dropdown');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'closed trigger must report aria-expanded=false');
+  assertEqualLocal(document.activeElement && document.activeElement.id, 'permissions-toggle', 'Escape must restore focus to the trigger');
+
+  await toggle.dispatch('click');
+  await settle();
+  assertEqualLocal(panel.hidden, false, 'trigger must reopen the dropdown');
+  const loadedCalls = calls.filter((call) => call.url.endsWith('/staff/permission-policy')).length;
+  await toggle.dispatch('click');
+  await settle();
+  assertEqualLocal(panel.hidden, true, 'second trigger click must close the dropdown');
+  await toggle.dispatch('click');
+  await settle();
+  assertEqualLocal(panel.hidden, false, 'trigger must reopen again');
+  assertEqualLocal(
+    calls.filter((call) => call.url.endsWith('/staff/permission-policy')).length,
+    loadedCalls,
+    'reopening must reuse the loaded policy without refetching',
+  );
+  await document.dispatch('click', { target: document.getElementById('staff-section') });
+  await settle();
+  assertEqualLocal(panel.hidden, true, 'clicking outside must close the permission dropdown');
+});
+
+
+await check('lab review inbox lists abnormal results and completes the linked follow-up flow', async () => {
+  const calls = [];
+  let item = {
+    lab_result_id: 'lab-1',
+    patient_id: 'p1',
+    patient_display_name: 'Ann Test',
+    patient_mrn: 'MRN-0001',
+    test_code: 'K',
+    test_name: 'Potassium',
+    value_num: '5.800',
+    value_text: null,
+    unit: 'mmol/L',
+    ref_low: '3.500',
+    ref_high: '5.100',
+    collected_at: '2026-10-10T08:00:00Z',
+    flag: 'high',
+    previous_value_num: '4.200',
+    previous_collected_at: '2026-09-01T08:00:00Z',
+    change_abs: '1.600',
+    change_pct: '38.10',
+    review_status: 'open',
+    assigned_to: null,
+    assigned_to_display_name: null,
+    acknowledged_at: null,
+    follow_up_id: null,
+    follow_up_status: null,
+    follow_up_due_date: null,
+    follow_up_reason: null,
+    reviewed_at: null,
+    reviewed_by: null,
+    reviewed_by_display_name: null,
+  };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/lab-reviews/doctors',
+      response: { items: [{ id: 'u1', display_name: 'Dr Ada Example' }] },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/lab-reviews',
+      response: () => ({
+        items: [{ ...item }],
+        total: 1,
+        limit: 20,
+        offset: 0,
+        counts: {
+          open: item.review_status === 'open' ? 1 : 0,
+          acknowledged: item.review_status === 'acknowledged' ? 1 : 0,
+          followed_up: item.review_status === 'followed_up' ? 1 : 0,
+          reviewed: item.review_status === 'reviewed' ? 1 : 0,
+        },
+      }),
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/lab-reviews/lab-1/acknowledge',
+      response: () => {
+        item = { ...item, review_status: 'acknowledged', acknowledged_at: '2026-10-11T08:00:00Z' };
+        return item;
+      },
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/lab-reviews/lab-1/follow-up',
+      response: () => {
+        item = {
+          ...item,
+          review_status: 'followed_up',
+          follow_up_id: 'fu-1',
+          follow_up_status: 'due',
+          follow_up_due_date: '2026-10-20',
+        };
+        return item;
+      },
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/lab-reviews/lab-1/review',
+      response: () => {
+        item = { ...item, review_status: 'reviewed', reviewed_at: '2026-10-11T09:00:00Z' };
+        return item;
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({ me: CLIN_ADMIN, calls, routes });
+  const document = bootDom([
+    ...CHROME_IDS,
+    'page-body',
+    'lab-reviews-loading',
+    'lab-reviews-status',
+    'lab-review-filter-form',
+    'lab-review-status',
+    'lab-review-assigned',
+    'lab-review-flag',
+    'lab-review-test',
+    'lab-review-from',
+    'lab-review-to',
+    'lab-review-q',
+    'lab-review-clear',
+    'lab-review-apply',
+    'lab-review-counts',
+    'lab-reviews-region',
+    'lab-reviews-pagination',
+  ]);
+  await freshPage('lab-reviews.js');
+  await settle();
+  const region = document.getElementById('lab-reviews-region');
+  let text = textOf(region);
+  assertContains(text, 'Ann Test', 'patient missing from lab inbox');
+  assertContains(text, 'Potassium (K)', 'lab test missing from lab inbox');
+  assertContains(text, '5.800', 'lab value missing');
+  assertContains(text, 'High', 'flag mark missing');
+  assertContains(text, 'Open', 'workflow status missing');
+  assertContains(textOf(document.getElementById('lab-review-counts')), 'Open: 1', 'counts missing');
+
+  await clickButton(region, 'Acknowledge');
+  await settle();
+  assert(
+    calls.some((call) => call.url.endsWith('/lab-reviews/lab-1/acknowledge') && call.init.method === 'POST'),
+    'acknowledge POST missing',
+  );
+  text = textOf(region);
+  assertContains(text, 'Acknowledged', 'acknowledged mark missing');
+
+  await clickButton(region, 'Create linked follow-up');
+  assert(document.getElementById('app-dialog').open, 'linked follow-up dialog did not open');
+  assertContains(document.getElementById('lab-review-followup-reason').value, 'Potassium', 'follow-up reason not prefilled');
+  document.getElementById('lab-review-followup-due').value = '2026-10-20';
+  await document.getElementById('lab-review-followup-create').dispatch('click');
+  await settle();
+  const followUpCall = calls.find((call) => call.url.endsWith('/lab-reviews/lab-1/follow-up') && call.init.method === 'POST');
+  assert(followUpCall, 'linked follow-up POST missing');
+  assertEqualLocal(JSON.parse(followUpCall.init.body).due_date, '2026-10-20', 'follow-up due date wrong');
+  assertContains(textOf(region), 'Follow-up linked', 'follow-up linked mark missing');
+  const reviewButton = buttonByText(region, 'Mark reviewed');
+  assert(reviewButton && !reviewButton.disabled, 'Mark reviewed must enable once follow-up is linked');
+
+  await reviewButton.dispatch('click');
+  await settle();
+  assert(
+    calls.some((call) => call.url.endsWith('/lab-reviews/lab-1/review') && call.init.method === 'POST'),
+    'review POST missing',
+  );
+  assertContains(textOf(region), 'Reviewed', 'reviewed mark missing');
+
+  const filtered = document.getElementById('lab-review-status');
+  filtered.value = 'reviewed';
+  await document.getElementById('lab-review-filter-form').dispatch('submit');
+  await settle();
+  const lastList = calls.filter((call) => call.url.startsWith('/api/v1/lab-reviews?') || call.url === '/api/v1/lab-reviews').at(-1);
+  assertContains(lastList.url, 'status=reviewed', 'status filter not sent');
+});
+
+await check('patient Timeline tab loads merged events, filters and read-only note dialog', async () => {
+  const calls = [];
+  const timelinePage = {
+    items: [
+      {
+        kind: 'lab',
+        id: 'lab-1',
+        patient_id: 'p1',
+        occurred_at: '2026-10-10T08:00:00Z',
+        date_precision: 'datetime',
+        title: 'Potassium',
+        subtitle: 'K',
+        status: 'high',
+        lab_test_code: 'K',
+        lab_test_name: 'Potassium',
+        lab_value_num: '5.800',
+        lab_unit: 'mmol/L',
+        lab_ref_low: '3.500',
+        lab_ref_high: '5.100',
+        lab_flag: 'high',
+      },
+      {
+        kind: 'note',
+        id: 'note-1',
+        patient_id: 'p1',
+        occurred_at: '2026-10-09T09:00:00Z',
+        date_precision: 'datetime',
+        title: 'progress_note',
+        subtitle: 'Dr Ada Example',
+        note_type: 'progress_note',
+        author_display_name: 'Dr Ada Example',
+      },
+    ],
+    total: 2,
+    limit: 20,
+    offset: 0,
+    available_types: ['encounter', 'lab', 'prescription', 'followup', 'appointment', 'note'],
+  };
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/patients/p1/timeline',
+      response: () => timelinePage,
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/patients/p1/notes/note-1',
+      response: {
+        id: 'note-1',
+        patient_id: 'p1',
+        encounter_id: null,
+        note_type: 'progress_note',
+        symptoms: 'Synthetic symptom text',
+        assessment: 'Synthetic assessment',
+        proposed_plan: 'Synthetic plan',
+        body: 'Synthetic note body',
+        author_display_name: 'Dr Ada Example',
+        created_at: '2026-10-09T09:00:00Z',
+        updated_at: '2026-10-09T09:00:00Z',
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: DOCTOR,
+    calls,
+    patient: PATIENT,
+    summary: SUMMARY,
+    labs: LABS,
+    prescriptions: PRESCRIPTIONS,
+    routes,
+  });
+  const document = bootDom([
+    ...CHROME_IDS,
+    ...PATIENT_IDS,
+    ...PATIENT_TAB_FIXTURE,
+    { id: 'timeline-filters', tag: 'form' },
+    { id: 'timeline-type', tag: 'select' },
+    { id: 'timeline-from', tag: 'input' },
+    { id: 'timeline-to', tag: 'input' },
+    { id: 'timeline-clear', tag: 'button' },
+    { id: 'timeline-apply', tag: 'button' },
+    { id: 'timeline-status', tag: 'div' },
+    { id: 'timeline-region', tag: 'div' },
+    { id: 'timeline-pagination', tag: 'div' },
+  ]);
+  globalThis.location.search = '?id=p1';
+  await freshPage('patient.js');
+  await settle();
+  assert(!calls.some((call) => call.url.includes('/timeline')), 'timeline must load lazily on tab open');
+  await document.getElementById('tab-timeline').dispatch('click');
+  await settle();
+  const region = document.getElementById('timeline-region');
+  const text = textOf(region);
+  assertContains(text, 'Potassium', 'timeline lab event missing');
+  assertContains(text, 'Clinical note', 'timeline note event missing');
+  assertContains(text, 'Progress note', 'note type label missing');
+
+  document.getElementById('timeline-type').value = 'lab';
+  await document.getElementById('timeline-filters').dispatch('submit');
+  await settle();
+  const timelineCall = calls.filter((call) => call.url.includes('/patients/p1/timeline')).at(-1);
+  assertContains(timelineCall.url, 'types=lab', 'timeline type filter not sent');
+
+  await clickButton(region, 'Open note');
+  await settle();
+  assertContains(textOf(document.getElementById('app-dialog-body')), 'Synthetic symptom text', 'note detail missing');
+  assert(calls.some((call) => call.url.endsWith('/patients/p1/notes/note-1')), 'note detail endpoint not called');
+  await clickButton(document.getElementById('app-dialog-actions'), 'Close');
+});
+
+await check('appointments waiting room is clinic-wide and supports check-in and room transitions', async () => {
+  const calls = [];
+  let items = [
+    {
+      ...APPOINTMENT,
+      id: 'a1',
+      status: 'scheduled',
+      doctor_display_name: 'Dr Ada Example',
+      arrived_at: null,
+      roomed_at: null,
+    },
+    {
+      ...APPOINTMENT,
+      id: 'a2',
+      patient_display_name: 'Bob Test',
+      patient_mrn: 'MRN-0002',
+      status: 'arrived',
+      arrived_at: new Date(Date.now() - 5 * 60000).toISOString(),
+      doctor_display_name: 'Dr Other',
+    },
+  ];
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/appointments/waiting-room',
+      response: () => ({
+        date: '2026-10-01',
+        timezone: 'Europe/Sofia',
+        counts: {
+          scheduled: items.filter((x) => x.status === 'scheduled').length,
+          confirmed: 0,
+          arrived: items.filter((x) => x.status === 'arrived').length,
+          in_room: items.filter((x) => x.status === 'in_room').length,
+          completed: 0,
+          cancelled: 0,
+          no_show: 0,
+        },
+        items: items.map((x) => ({ ...x })),
+      }),
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/appointments/a1/check-in',
+      response: () => {
+        items = items.map((x) => (x.id === 'a1' ? { ...x, status: 'arrived', arrived_at: new Date().toISOString() } : x));
+        return items.find((x) => x.id === 'a1');
+      },
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/appointments/a1/room',
+      response: () => {
+        items = items.map((x) => (x.id === 'a1' ? { ...x, status: 'in_room', roomed_at: new Date().toISOString() } : x));
+        return items.find((x) => x.id === 'a1');
+      },
+    },
+    ...appointmentRoutes(calls),
+  ];
+  globalThis.fetch = makeFetch({ me: NURSE, calls, routes });
+  const document = bootDom([
+    ...CHROME_IDS,
+    ...APPT_IDS,
+    'appointments-waiting',
+    'appointments-waiting-status',
+    'appointments-waiting-counts',
+    'appointments-waiting-region',
+    'waiting-doctor-picker',
+    'waiting-doctor-filter',
+  ]);
+  await freshPage('appointments.js');
+  await settle();
+  await clickButton(document.getElementById('appointments-mode-switcher'), 'Waiting room');
+  await settle();
+  assertEqualLocal(document.getElementById('appointments-waiting').hidden, false, 'waiting room section must show');
+  const waitingCall = calls.find((call) => call.url.includes('/appointments/waiting-room'));
+  assert(waitingCall, 'waiting-room endpoint not called');
+  assert(!waitingCall.url.includes('doctor_id='), 'nurse waiting room must default to clinic-wide all doctors');
+  const region = document.getElementById('appointments-waiting-region');
+  let text = textOf(region);
+  assertContains(text, 'To check in', 'check-in group missing');
+  assertContains(text, 'Ann Test', 'scheduled waiting-room patient missing');
+  assertContains(text, 'Bob Test', 'clinic-wide other-doctor patient missing');
+  assertContains(text, 'Dr Other', 'doctor name missing in waiting room');
+  assert(!document.getElementById('waiting-doctor-picker').hidden, 'clinic-wide nurse needs doctor filter');
+
+  await clickButton(region, 'Check in');
+  await settle();
+  assert(calls.some((call) => call.url.endsWith('/appointments/a1/check-in') && call.init.method === 'POST'), 'check-in POST missing');
+  text = textOf(region);
+  assertContains(text, 'Waiting', 'arrived group missing after check-in');
+  await clickButton(region, 'Move to room');
+  await settle();
+  assert(calls.some((call) => call.url.endsWith('/appointments/a1/room') && call.init.method === 'POST'), 'room POST missing');
+  assertContains(textOf(region), 'In room', 'in-room group missing after move');
 });
 
 /* ------------------------------------------------------------------ report */

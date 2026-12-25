@@ -221,7 +221,7 @@ A. Browser recording (explicit user action only)
 3. Shared job path used by both browser voice surfaces:
    POST /api/v1/voice/transcriptions/jobs (multipart file + language auto|en|bg)
    - synchronous POST /api/v1/voice/transcriptions remains for API compatibility
-   - authn session -> authz appointment:write (Doctor/Admin; nurse 403)
+   - authn session -> authz appointment:write (Doctor/Admin; Nurse by default, Admin-configurable)
    - CSRF + per-user voice rate limit + process-wide inference semaphore
    - BodySizeLimitMiddleware: exact-route 4 MiB allowance (hard clamp 8 MiB);
      all other routes stay at 1 MiB
@@ -290,7 +290,7 @@ GET /api/v1/appointments
 GET /api/v1/appointments/history
   - includes past unmarked, completed, no-show, cancelled and terminal rows
   - optional date range <=366 days, doctor/patient/status/visit-type/search and
-    bounded pagination; doctor own-history, Admin/Nurse clinic-wide read
+    bounded pagination; doctor own-history, Admin/Nurse clinic-wide read/write scope
 GET /api/v1/appointments/{id}/history
   - immutable lifecycle events with actor, request id, old/new status/times
 GET /api/v1/appointments/history/export.csv
@@ -397,33 +397,59 @@ another bounded broker. See `docs/SYSTEM_LOGS.md`.
 
 ### (g) Internal staff messaging
 
+The Messages UI is a two-column Messenger-style chat. Each conversation is a
+read model over the existing `admin.message` sender/recipient pair — no thread
+table or migration. The browser never groups paginated inbox/sent lists; the
+server returns complete conversation summaries and per-conversation pages.
+
 ```text
-1. GET /api/v1/messages?box=inbox|sent
+1. GET /api/v1/messages/conversations?limit&offset&q
    - authz: message:read (Doctor, Nurse, Admin)
    - caller id comes only from the verified session, never from the query
-   - SQL filters sender_id/recipient_id to the caller; optional bounded q search
-   - response is the standard page envelope; no message UUID lookup endpoint
-2. GET /api/v1/messages/recipients
+   - counterpart derived with CASE(sender_id=caller -> recipient_id else sender_id)
+   - row_number() picks each counterpart's newest message; separate grouped
+     count returns unread messages from that colleague addressed to the caller
+   - optional bounded q matches colleague name or any message subject/body
+     inside that caller-private pair; newest conversation first
+   - returns standard page items {staff_id, display_name, roles, is_active,
+     can_message, unread_count, last_message}; no cross-mailbox rows
+2. GET /api/v1/messages/conversations/{staff_id}?limit&offset&q
+   - authz: message:read
+   - WHERE (sender=caller AND recipient=staff_id) OR (sender=staff_id AND recipient=caller)
+   - unknown/self staff_id -> 404; deleted/deactivated colleague history stays
+     readable (recipient soft-deletion filters do not hide past messages)
+   - newest page first (created_at DESC, id DESC); optional q bounds subject/body
+   - standard page envelope of existing message shape + attachment metadata
+3. POST /api/v1/messages/conversations/{staff_id}/read
+   - authz: message:read (same as the legacy recipient-only mark-read), CSRF-protected
+   - UPDATE only WHERE sender=staff_id AND recipient=caller AND read_at IS NULL
+   - returns {updated}; each changed message writes audit_event message.read
+     (actor, message id, outcome, request id only; no subject/body/filename)
+4. GET /api/v1/messages?box=inbox|sent
+   - legacy own-mailbox list kept compatible; caller filters only
+   - optional bounded q search; standard page envelope
+5. GET /api/v1/messages/recipients
    - active, non-deleted staff with message:read; caller excluded
    - returns only id, display_name and roles (bounded)
-3. POST /api/v1/messages
+6. POST /api/v1/messages
    - authz: message:write; sender derived from the session
    - recipient must exist, be active, not soft-deleted, hold message:read,
      and not be the sender; validation bounds subject/body
+   - chat UI sends subject=null; legacy subject remains stored/displayed
    - audit_event: message.send (actor, message id, outcome, request id only)
-4. POST /api/v1/messages/attachments
+7. POST /api/v1/messages/attachments
    - exact-route multipart allowance (hard ceiling 8 MiB); file limit is
      MESSAGE_ATTACHMENT_MAX_BYTES (default 5 MiB)
    - one attachment per message; sanitized basename + allowlisted canonical
      content type + simple magic-signature check; bytes stored in admin.message_attachment
    - recipient validation is identical to text messages; attachment-only body is valid
    - audit_event: message.send (no filename or bytes)
-5. GET /api/v1/messages/{message_id}/attachment
+8. GET /api/v1/messages/{message_id}/attachment
    - sender or recipient only; Admin/other staff get concealment 404
    - Content-Disposition: attachment + no-store; never rendered inline
    - audit_event: message.attachment.download (metadata only)
-6. POST /api/v1/messages/{message_id}/read
-   - recipient-only WHERE id = message_id AND recipient_id = caller
+9. POST /api/v1/messages/{message_id}/read
+   - legacy recipient-only single-message mark-read
    - unknown/foreign ids are concealed as 404; sender cannot mark it read
    - audit_event: message.read (metadata only)
 ```
@@ -433,6 +459,8 @@ filenames and attachment bytes never enter audit or operational logs. Messaging
 does not add staff, audit, analytics, patient-write or appointment-write
 permissions to Nurse. Attachments are type/size checked but are not
 antivirus-scanned; they are always downloaded as files, never executed inline.
+History with deactivated colleagues stays readable while sending remains
+rejected by the existing recipient validation.
 
 ## 4. Schema overview
 

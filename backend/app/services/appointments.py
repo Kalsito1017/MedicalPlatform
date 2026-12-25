@@ -22,6 +22,8 @@ from app.models.patient import Patient
 from app.models.scheduling import (
     ACTIVE_APPOINTMENT_STATUSES,
     APPOINTMENT_STATUSES,
+    CHECKED_IN_APPOINTMENT_STATUSES,
+    UPCOMING_APPOINTMENT_STATUSES,
     Appointment,
     AppointmentEvent,
     DoctorSchedule,
@@ -94,8 +96,12 @@ def _search_pattern(term: str) -> str:
 def appointment_display_status(
     status: str, end_at: datetime, *, now: datetime | None = None
 ) -> str:
-    """Derived, non-persisted history label for an unmarked past visit."""
-    if status in ACTIVE_APPOINTMENT_STATUSES and end_at <= (now or utc_now()):
+    """Derived, non-persisted history label for an unmarked past visit.
+
+    Checked-in statuses are active workflow states and never expire into the
+    derived ``past_unmarked`` label; only scheduled/confirmed rows do.
+    """
+    if status in UPCOMING_APPOINTMENT_STATUSES and end_at <= (now or utc_now()):
         return PAST_UNMARKED
     return status
 
@@ -116,6 +122,25 @@ async def ensure_doctor(db: AsyncSession, doctor_id: uuid.UUID) -> StaffUser:
     if user is None:
         raise NotFound()
     return user
+
+
+async def list_active_doctors(db: AsyncSession) -> list[dict[str, Any]]:
+    """Active, non-deleted staff holding the doctor role (bounded scheduler picker)."""
+    rows = (
+        await db.execute(
+            select(StaffUser.id, StaffUser.display_name)
+            .join(UserRole, UserRole.user_id == StaffUser.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                Role.key == "doctor",
+                StaffUser.is_active.is_(True),
+                StaffUser.not_deleted(),
+            )
+            .distinct()
+            .order_by(StaffUser.display_name, StaffUser.id)
+        )
+    ).all()
+    return [{"id": row[0], "display_name": row[1]} for row in rows]
 
 
 async def doctor_display_name(db: AsyncSession, doctor_id: uuid.UUID) -> str:
@@ -390,6 +415,9 @@ async def update_appointment(
 ) -> Appointment:
     if row.status in ("cancelled", "completed", "no_show"):
         raise Conflict("This appointment is closed and cannot be modified.")
+    checked_in = row.status in CHECKED_IN_APPOINTMENT_STATUSES
+    if checked_in and (start_at is not None or duration_minutes is not None):
+        raise Conflict("Checked-in appointments cannot be rescheduled.")
     old_start = row.start_at
     old_end = row.end_at
     new_start = _as_utc(start_at) if start_at is not None else _as_utc(row.start_at)
@@ -406,12 +434,17 @@ async def update_appointment(
             raise ValidationFailed("Use the cancel endpoint to cancel an appointment.")
         if row.status in ("cancelled", "completed", "no_show"):
             raise Conflict("This appointment is already closed.")
-        if row.status == "scheduled" and status == "scheduled":
-            pass
-        elif row.status == "scheduled" and status not in ("confirmed", "completed", "no_show"):
-            raise ValidationFailed("Invalid appointment status transition.")
-        elif row.status == "confirmed" and status not in ("completed", "no_show"):
-            raise ValidationFailed("Invalid appointment status transition.")
+        if checked_in:
+            if status != "completed":
+                raise ValidationFailed(
+                    "Only completion is allowed from a checked-in appointment."
+                )
+        elif row.status == "scheduled":
+            if status not in ("scheduled", "confirmed", "completed", "no_show"):
+                raise ValidationFailed("Invalid appointment status transition.")
+        elif row.status == "confirmed":
+            if status not in ("completed", "no_show"):
+                raise ValidationFailed("Invalid appointment status transition.")
 
     rescheduled = new_start != old_start or new_end != old_end
     if rescheduled:
@@ -434,6 +467,51 @@ async def update_appointment(
         row.status = status
     await db.flush()
     return row
+
+
+async def check_in_appointment(
+    db: AsyncSession, row: Appointment
+) -> bool:
+    """Transition scheduled/confirmed -> arrived. Idempotent if already arrived."""
+    if row.status == "arrived":
+        return False
+    if row.status not in UPCOMING_APPOINTMENT_STATUSES:
+        raise Conflict("Only scheduled or confirmed appointments can be checked in.")
+    row.status = "arrived"
+    row.arrived_at = utc_now()
+    row.roomed_at = None
+    await db.flush()
+    return True
+
+
+async def room_appointment(db: AsyncSession, row: Appointment) -> bool:
+    """Transition arrived -> in_room. Idempotent if already in_room."""
+    if row.status == "in_room":
+        return False
+    if row.status != "arrived":
+        raise Conflict("Check the patient in before moving them to a room.")
+    row.status = "in_room"
+    row.roomed_at = utc_now()
+    await db.flush()
+    return True
+
+
+async def get_waiting_room(
+    db: AsyncSession, *, date_key: date, doctor_id: uuid.UUID | None
+) -> tuple[list[tuple[Appointment, str, str, str]], dict[str, int], str]:
+    zone = clinic_zone()
+    start = datetime.combine(date_key, time.min, tzinfo=zone).astimezone(timezone.utc)
+    end = datetime.combine(
+        date_key + timedelta(days=1), time.min, tzinfo=zone
+    ).astimezone(timezone.utc)
+    rows = await list_day_appointments(
+        db, start=start, end=end, doctor_id=doctor_id, limit=500
+    )
+    counts = {status: 0 for status in APPOINTMENT_STATUSES}
+    for row in rows:
+        if row[0].status in counts:
+            counts[row[0].status] += 1
+    return rows, counts, str(zone)
 
 
 async def cancel_appointment(db: AsyncSession, row: Appointment) -> bool:
@@ -541,9 +619,10 @@ async def list_appointments(
         Appointment.calendar_removed_at.is_(None),
         or_(
             and_(
-                Appointment.status.in_(ACTIVE_APPOINTMENT_STATUSES),
+                Appointment.status.in_(UPCOMING_APPOINTMENT_STATUSES),
                 Appointment.end_at > now,
             ),
+            Appointment.status.in_(CHECKED_IN_APPOINTMENT_STATUSES),
             and_(
                 Appointment.status == "cancelled",
                 Appointment.updated_at >= cancelled_cutoff,
@@ -675,8 +754,11 @@ async def list_appointment_history(
     filters = [
         Appointment.patient_id.in_(select(Patient.id).where(Patient.not_deleted())),
         or_(
-            Appointment.end_at <= now,
             Appointment.status.in_(("completed", "no_show", "cancelled")),
+            and_(
+                Appointment.status.in_(UPCOMING_APPOINTMENT_STATUSES),
+                Appointment.end_at <= now,
+            ),
         ),
     ]
     if start is not None and end is not None:
@@ -687,7 +769,7 @@ async def list_appointment_history(
     if patient_id is not None:
         filters.append(Appointment.patient_id == patient_id)
     if status == PAST_UNMARKED:
-        filters.append(Appointment.status.in_(ACTIVE_APPOINTMENT_STATUSES))
+        filters.append(Appointment.status.in_(UPCOMING_APPOINTMENT_STATUSES))
         filters.append(Appointment.end_at <= now)
     elif status is not None:
         filters.append(Appointment.status == status)

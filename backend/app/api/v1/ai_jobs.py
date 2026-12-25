@@ -295,6 +295,32 @@ async def get_ai_job(
     return _job_detail(job)
 
 
+@router.post("/ai/jobs/{job_id}/cancel", response_model=AiJobOut)
+async def cancel_ai_job(
+    job_id: uuid.UUID,
+    request: Request,
+    db: DbSession,
+    principal: Principal = Depends(require_permission("patient:read")),
+) -> AiJobOut:
+    """Stop an owned queued/running AI job; terminal jobs return unchanged."""
+    user_id = _owner(principal)
+    job = await ai_jobs.get_job(db, user_id=user_id, job_id=job_id)
+    if job is None:
+        raise NotFound()
+    if job.patient_id is not None:
+        allowed = await check_patient_access(principal, job.patient_id, db=db)
+        if not allowed:
+            raise NotFound()
+    job = await ai_jobs.cancel_job(db, user_id=user_id, job_id=job_id)
+    if job is None:
+        raise NotFound()
+    cancelled = job.status == "failed" and job.error_code == "cancelled"
+    await db.commit()
+    if cancelled:
+        await request.app.state.ai_jobs.cancel(job_id)
+    return _job_out(job)
+
+
 @router.post("/ai/jobs/{job_id}/ack", status_code=204)
 async def acknowledge_ai_job(
     job_id: uuid.UUID,

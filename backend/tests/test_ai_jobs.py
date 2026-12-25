@@ -5,6 +5,7 @@ app's manager to drain, and then inspect the persisted job/thread/history rows.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
@@ -61,6 +62,72 @@ async def test_job_is_accepted_then_saved_and_acknowledged(
     assert ack.status_code == 204
     listed = await client.get(JOBS_PATH)
     assert all(item["id"] != job_id for item in listed.json()["items"])
+
+
+@pytest.mark.postgres
+async def test_cancel_running_job_stops_worker_and_preserves_no_answer(
+    app, auth_client, make_user, monkeypatch
+) -> None:
+    from app.services import ai_jobs
+
+    started = asyncio.Event()
+
+    async def slow(*args, **kwargs):
+        started.set()
+        await asyncio.sleep(30)
+        raise AssertionError("cancelled worker must not complete")
+
+    monkeypatch.setattr(ai_jobs, "run_assistant", slow)
+    account = await make_user(roles=("doctor",))
+    client = await auth_client(account)
+    response = await submit(client, {"question": "Stop this long request"})
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    job_id = payload["id"]
+    thread_id = payload["thread_id"]
+    await asyncio.wait_for(started.wait(), timeout=5.0)
+
+    cancelled = await client.post(
+        f"{JOBS_PATH}/{job_id}/cancel", headers=csrf_headers(client)
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    body = cancelled.json()
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "cancelled"
+    assert body["answer_available"] is False
+
+    await wait_for_jobs(app)
+    detail = await client.get(f"{JOBS_PATH}/{job_id}")
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "failed"
+    assert detail.json()["error"]["code"] == "cancelled"
+    assert detail.json()["answer_available"] is False
+    messages = await client.get(f"{THREADS_PATH}/{thread_id}/messages")
+    assert messages.status_code == 200
+    assert messages.json()["items"] == []
+
+
+@pytest.mark.postgres
+async def test_cancelling_completed_job_keeps_completed_result(
+    app, auth_client, make_user
+) -> None:
+    account = await make_user(roles=("doctor",))
+    client = await auth_client(account)
+    response = await submit(client, {"question": "Complete normally"})
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+    await wait_for_jobs(app)
+
+    cancel = await client.post(
+        f"{JOBS_PATH}/{job_id}/cancel", headers=csrf_headers(client)
+    )
+    assert cancel.status_code == 200, cancel.text
+    body = cancel.json()
+    assert body["status"] == "completed"
+    assert body["answer_available"] is True
+    detail = await client.get(f"{JOBS_PATH}/{job_id}")
+    assert detail.json()["status"] == "completed"
+    assert detail.json()["answer"] == STUB_ANSWER
 
 
 @pytest.mark.postgres
@@ -134,6 +201,10 @@ async def test_job_is_owner_scoped_and_foreign_ack_is_concealed(
         f"{JOBS_PATH}/{job_id}/ack", headers=csrf_headers(second_client)
     )
     assert foreign_ack.status_code == 404
+    foreign_cancel = await second_client.post(
+        f"{JOBS_PATH}/{job_id}/cancel", headers=csrf_headers(second_client)
+    )
+    assert foreign_cancel.status_code == 404
     listed = await second_client.get(JOBS_PATH)
     assert all(item["id"] != job_id for item in listed.json()["items"])
 

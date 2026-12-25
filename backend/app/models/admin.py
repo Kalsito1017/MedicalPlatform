@@ -311,6 +311,28 @@ class IdempotencyRecord(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class PermissionPolicy(TimestampMixin, Base):
+    """Admin-configurable role permission override (defaults defined in policy)."""
+
+    __tablename__ = "permission_policy"
+    __table_args__ = (
+        CheckConstraint(
+            "role_key IN ('doctor', 'nurse', 'clinical_admin')",
+            name="ck_permission_policy_role_valid",
+        ),
+        {"schema": SCHEMA},
+    )
+
+    role_key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    permission_key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{SCHEMA}.staff_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+
 class Permission(TimestampMixin, Base):
     """Permission catalog row (reference data — never soft-deleted).
 

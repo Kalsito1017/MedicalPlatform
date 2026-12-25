@@ -28,7 +28,7 @@ SOAP-style clinical notes per encounter (symptoms / assessment / proposed plan
 text), and care-team assignments. Lab visits get a lab_order plus a specimen;
 prescriptions get line items and an audit trail (lifecycle events in
 prescription_history, field-level diffs in prescription_change). The 17-entry
-lab test catalog, its reference ranges, and the 8 permission keys are seeded as
+lab test catalog, its reference ranges, and the 22 permission keys are seeded as
 reference data.
 
 Every encounter is attributed to a seeded clinician (encounter.practitioner_id):
@@ -181,7 +181,7 @@ class StaffSpec:
 # Display names are realistic Bulgarian names with professional titles where
 # natural; emails stay ASCII (they are machine identifiers + login handles).
 STAFF_SPECS: tuple[StaffSpec, ...] = (
-    StaffSpec("clinical_admin", "Администратор Системен", "admin@example.com",
+    StaffSpec("clinical_admin", "Системен Администратор", "admin@example.com",
               "demo_admin_email", "demo_admin_password", "DEMO_ADMIN_PASSWORD"),
     StaffSpec("doctor", "Д-р Георги Иванов", "doctor@example.com",
               "demo_doctor_email", "demo_doctor_password", "DEMO_DOCTOR_PASSWORD"),
@@ -557,6 +557,11 @@ PERMISSION_SPECS: tuple[tuple[str, str], ...] = (
     ("appointment:write", "Create, reschedule and cancel appointments."),
     ("appointment:manage_availability", "Manage doctor working hours and time off."),
     ("appointment:export", "Export authorized appointment history."),
+    ("followup:read", "View explicitly recorded clinician follow-up requirements."),
+    ("followup:write", "Create follow-up requirements and update their status."),
+    ("labreview:read", "View the abnormal lab review inbox."),
+    ("labreview:triage", "Acknowledge, assign and create linked follow-ups for abnormal lab results."),
+    ("labreview:signoff", "Give final clinical review sign-off on abnormal lab results."),
 )
 
 # Test catalog categories for the 17 LAB_TESTS codes (human-facing Bulgarian

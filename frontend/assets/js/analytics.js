@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import * as api from './api.js';
+import { appointmentTypeLabel, canonicalAppointmentType } from './appointment-types.js';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
@@ -155,14 +156,18 @@ function comparisonNote(metric, data) {
 /* ------------------------------------------------------------- a11y table */
 
 function hiddenTable(caption, headers, rows) {
-  return ui.el('table', { class: 'visually-hidden' },
-    ui.el('caption', { text: caption }),
-    ui.el('thead', {},
-      ui.el('tr', {}, headers.map((header) => ui.el('th', { scope: 'col', text: header }))),
+  // Wrap in a clipped block: a table element ignores width:1px and its
+  // minimum intrinsic width would otherwise widen the page at phone sizes.
+  return ui.el('div', { class: 'visually-hidden' },
+    ui.el('table', {},
+      ui.el('caption', { text: caption }),
+      ui.el('thead', {},
+        ui.el('tr', {}, headers.map((header) => ui.el('th', { scope: 'col', text: header }))),
+      ),
+      ui.el('tbody', {}, rows.map((cells) =>
+        ui.el('tr', {}, cells.map((cell) => ui.el('td', { text: String(cell) })))
+      )),
     ),
-    ui.el('tbody', {}, rows.map((cells) =>
-      ui.el('tr', {}, cells.map((cell) => ui.el('td', { text: String(cell) })))
-    )),
   );
 }
 
@@ -317,6 +322,8 @@ function svgEl(tag, props = {}, ...children) {
 const APPOINTMENT_SEGMENTS = [
   { key: 'scheduled', label: 'Scheduled' },
   { key: 'confirmed', label: 'Confirmed' },
+  { key: 'arrived', label: 'Arrived' },
+  { key: 'in_room', label: 'In room' },
   { key: 'completed', label: 'Completed' },
   { key: 'cancelled', label: 'Cancelled' },
   { key: 'no_show', label: 'No-show' },
@@ -473,11 +480,29 @@ function renderAppointments(container, data) {
       headingTag: 'h4',
     });
   } else {
+    // Known scheduling labels (English catalogue/legacy labels and their
+    // Bulgarian equivalents) merge under one canonical, localized row. Unknown
+    // custom labels stay distinct and unchanged.
+    const visitTypeRows = [];
+    const byCanonical = new Map();
+    for (const entry of visitTypes) {
+      const raw = entry && entry.visit_type != null ? String(entry.visit_type).trim() : '';
+      const canonical = raw ? canonicalAppointmentType(raw) : '';
+      const key = canonical ? canonical.toLowerCase() : '__unspecified__';
+      const existingRow = byCanonical.get(key);
+      if (existingRow) {
+        existingRow.value += count(entry.count);
+      } else {
+        const row = {
+          label: appointmentTypeLabel(raw, i18n.t('Unspecified')),
+          value: count(entry.count),
+        };
+        byCanonical.set(key, row);
+        visitTypeRows.push(row);
+      }
+    }
     graphify.renderHorizontalBars(chartHost(typesPanel), {
-      rows: visitTypes.map((entry) => ({
-        label: String(entry.visit_type || 'Unspecified'),
-        value: count(entry.count),
-      })),
+      rows: visitTypeRows,
       ariaLabel: 'Appointments by visit type.',
       tableCaption: 'Appointments by visit type',
       valueFormatter: formatCount,
@@ -1562,6 +1587,11 @@ ui.onReady(async () => {
     state.range = { ...initial, days: inclusiveDays(initial.start, initial.end) };
     wireFilter();
     updatePeriodText(state.range);
+    document.addEventListener('medicore:languagechange', () => {
+      if (!state.summary) return;
+      renderAll(state.summary);
+      updatePeriodText(state.range);
+    });
     loadSummary();
   } catch (error) {
     ui.renderErrorState(document.getElementById('page-body'), error, {

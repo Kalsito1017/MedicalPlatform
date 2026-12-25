@@ -1,7 +1,7 @@
 {
   "name": "MediCore Clinical Platform",
   "short_name": "MediCore",
-  "description": "A role-aware clinical workspace for authorized care teams.",
+  "description": "The role-aware clinical AI platform for modern care teams. Search patients, lab results, and prescriptions — faster, smarter, with the right answers in the right context.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

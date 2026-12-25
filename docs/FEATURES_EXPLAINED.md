@@ -123,9 +123,14 @@ MediCore has exactly **three roles**:
 | `lab:read` | ✅ | ✅ | ✅ |
 | `prescription:read` | ✅ | ✅ | ✅ |
 | `appointment:read` | ✅ | ✅ | ✅ |
-| `appointment:write` | ✅ | — | ✅ |
+| `appointment:write` | ✅ | ✅* | ✅ |
 | `appointment:manage_availability` | ✅ | — | ✅ |
 | `appointment:export` | ✅ | — | ✅ |
+| `followup:read` | ✅ | ✅ | ✅ |
+| `followup:write` | ✅ | ✅* | ✅ |
+| `labreview:read` | ✅ | ✅ | ✅ |
+| `labreview:triage` | ✅ | ✅* | ✅ |
+| `labreview:signoff` | ✅ | — | ✅ |
 | `staff:read` | — | — | ✅ |
 | `staff:manage` | — | — | ✅ |
 | `role:assign` | — | — | ✅ |
@@ -169,8 +174,12 @@ Important details:
   request still gets `401` or `403` from the server.
 - A patient record the caller may not see returns **404**, not 403, so the API never
   confirms that a guessed UUID exists.
-- Role changes take effect on the next permission check because permissions are
-  recomputed from the database; there is no stale permission cache in the cookie.
+- Role changes and clinic policy overrides take effect on the next permission
+  check because effective permissions are recomputed from the database; there is
+  no stale permission cache in the cookie. The two starred Nurse defaults
+  (`appointment:write`, `followup:write`) are on by default and can be disabled
+  by an Admin in **Staff management → Role permissions**; only those curated
+  delegated keys are configurable, and every change is audited.
 - Nobody can grant a role to themselves (self-escalation is refused).
 
 ---
@@ -687,9 +696,9 @@ sequenceDiagram
   transcription endpoint. Voice mode replaces the textarea inside the existing
   composer with a live timer, 32-bar real-RMS waveform,
   Cancel/Stop controls and the **Transcribing voice message…** state with an
-  elapsed processing timer. The AI composer's spoken-language selector defaults
-  to the selected interface language (EN or BG), which skips Whisper's slower
-  auto-detection; **Auto** and explicit English/Bulgarian remain available.
+  elapsed processing timer. The AI composer has no spoken-language selector:
+  voice transcription follows the active interface language (EN or BG)
+  automatically, which skips Whisper's slower auto-detection.
   Short explicit-English clips use the optional private base-model service
   (measured 1–3 s); Bulgarian, Auto and longer clips stay on the large model.
   The scheduler and API can still select English/Bulgarian explicitly. The AI path uses the authenticated
@@ -734,28 +743,41 @@ sequenceDiagram
 ## 10. Messages
 
 Messages is internal staff-to-staff messaging. There is **no** external email and no
-cross-mailbox admin view.
+cross-mailbox Admin view. It is presented as a simple Messenger-style two-column chat:
+one conversation per colleague, derived from the existing sender/recipient pair with
+no separate thread table.
 
 Features:
 
-- **Inbox / Sent** boxes with total and unread counts.
-- **Search** within the current box (debounced).
-- **Recipients** — active, non-deleted staff with `message:read`; the caller is
-  excluded.
-- **Compose** — recipient, subject, body, and one optional attachment.
-- **Attachments** — PDF, PNG, JPEG, WebP, TXT, CSV, DOCX, or XLSX up to 5 MB. The
-  server sanitizes the filename, checks the content type and magic signature, stores
-  the bytes, and serves them as a download only.
-- **Read state** — only the recipient can mark a message read; the sender cannot.
-- **Contact profile** — sender/recipient details, direction, time, read state, and
-  attachment metadata.
+- **Chats list** — one row per colleague with avatar, name, last-message preview
+  (`You:` prefix for the caller's message, attachment label when there is no text),
+  time, and unread count; newest conversation first, server search and pagination.
+- **New chat** — compose button opens the conversation pane with a recipient picker
+  and the same inline composer; no subject field and no duplicate Reply/New message
+  buttons. Old subjects stay stored and display inside their bubbles.
+- **Conversation** — header with avatar, name, role, and an **i** button opening
+  read-only contact details. Bubbles are oldest to newest, mine on the right and
+  theirs on the left, with date separators; opening starts at the newest message and
+  **Load older messages** pages backwards.
+- **Composer** — attach, auto-growing text field, and Send. Enter sends, Shift+Enter
+  adds a line, IME composition is respected. Attachments remain one optional file:
+  PDF, PNG, JPEG, WebP, TXT, CSV, DOCX, or XLSX up to 5 MB; the server sanitizes the
+  filename, checks content/magic signatures, stores bytes, and serves downloads only.
+- **Read state** — opening a conversation clears only unread messages addressed to
+  the caller via the CSRF-protected bulk read route; unrelated users (including
+  Admin) cannot clear someone else's unread state.
+- **Deactivated colleagues** — history stays readable with sending disabled.
 - **Permission boundary** — all three staff roles can message; the backend enforces
   `message:read`/`message:write` and sender/recipient ownership on every request.
-- **Audit** — message send, read, and attachment download are audited with metadata
-  only; subject, body, filename, and bytes never enter audit or operational logs.
+- **Audit** — message send, read (single or bulk), and attachment download are audited
+  with metadata only; subject, body, filename, and bytes never enter audit or
+  operational logs.
+- **Mobile** — chat list first, then full-screen conversation with a Back button;
+  keyboard and touch targets are supported. All new labels have EN/BG strings.
 
 Attachments are type/size checked but **not antivirus-scanned**; they are always
-downloaded as files, never rendered inline.
+downloaded as files, never rendered inline. Legacy `/messages?box=...` and single
+message read endpoints remain available for compatibility.
 
 ---
 
@@ -775,6 +797,10 @@ The Admin page provides:
 - **Last-admin protection** — the final administrator cannot be removed.
 - **No self-escalation** — the server refuses a role change that would escalate the
   acting user’s own permissions.
+- **Role permissions dropdown** — in the page header, clinic-wide toggles for the two delegated Nurse writes
+  (`appointment:write` and `followup:write`). Changes confirm first, apply on the
+  account's next request and are audited; the server allows only the curated
+  allowlist so this screen cannot grant administrative or clinical-record rights.
 - **Audit log** — a read-only table of audit events (when, actor, action, resource,
   outcome, request ID). It never contains passwords, tokens, or clinical payloads.
 
@@ -947,7 +973,7 @@ flowchart LR
 - **Dynamic patterns** — counts, durations, relative times, status transitions, and
   Bulgarian pluralization for 0/1/2/5/11/21/25/101.
 - **Dates** — `bg-BG` or `en-GB` month/day names; clinic timezone remains Europe/Sofia.
-- **Clinical data is never translated** — only exact UI phrases and explicit patterns.
+- **Clinical data is never translated** — only exact UI phrases and explicit patterns. Known scheduling vocabulary (catalogue visit types and their known Bulgarian equivalents, including legacy labels such as `Контролна визита`) is an explicit exception: it is normalized to one canonical label and rendered in the active UI language, including chart readouts; custom doctor-authored appointment types stay as written.
 - **Rapid switching** — the translator skips unchanged writes and coalesces rapid
   switches into one DOM pass per animation frame; a regression test performs 500
   switches.
@@ -1054,6 +1080,19 @@ erDiagram
 | Patients | `GET /api/v1/patients/{id}/labs` | `lab:read` |
 | Patients | `GET /api/v1/patients/{id}/labs/trends` | `lab:read` |
 | Patients | `GET /api/v1/patients/{id}/prescriptions` | `prescription:read` |
+| Patients | `GET /api/v1/patients/{id}/follow-ups` | `followup:read` |
+| Patients | `POST /api/v1/patients/{id}/follow-ups` | `followup:write` |
+| Patients | `PATCH /api/v1/patients/{id}/follow-ups/{follow_up_id}` | `followup:write` |
+| Patients | `GET /api/v1/patients/{id}/timeline` | `patient:read` (+ domain reads) |
+| Patients | `GET /api/v1/patients/{id}/notes/{note_id}` | `patient:read` |
+| Lab reviews | `GET /api/v1/lab-reviews` | `labreview:read` |
+| Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/acknowledge` | `labreview:triage` |
+| Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/assign` | `labreview:triage` |
+| Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/follow-up` | `labreview:triage` |
+| Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/review` | `labreview:signoff` |
+| Appointments | `GET /api/v1/appointments/waiting-room` | `appointment:read` |
+| Appointments | `POST /api/v1/appointments/{id}/check-in` | `appointment:write` |
+| Appointments | `POST /api/v1/appointments/{id}/room` | `appointment:write` |
 | Appointments | `GET /api/v1/appointments` | `appointment:read` |
 | Appointments | `POST /api/v1/appointments` | `appointment:write` |
 | Appointments | `PATCH /api/v1/appointments/{id}` | `appointment:write` |
@@ -1074,16 +1113,21 @@ erDiagram
 | AI | `GET/PATCH/DELETE /api/v1/ai/threads/{id}` | `patient:read` |
 | AI | `GET /api/v1/ai/threads/{id}/messages` | `patient:read` |
 | AI | `GET/DELETE /api/v1/ai/conversations` | `patient:read` |
-| Messages | `GET /api/v1/messages` | `message:read` |
+| Messages | `GET /api/v1/messages/conversations` | `message:read` |
+| Messages | `GET /api/v1/messages/conversations/{staff_id}` | `message:read` |
+| Messages | `POST /api/v1/messages/conversations/{staff_id}/read` | `message:read` |
+| Messages | `GET /api/v1/messages` (legacy) | `message:read` |
 | Messages | `POST /api/v1/messages` | `message:write` |
 | Messages | `POST /api/v1/messages/attachments` | `message:write` |
 | Messages | `GET /api/v1/messages/{id}/attachment` | `message:read` |
-| Messages | `POST /api/v1/messages/{id}/read` | `message:write` |
+| Messages | `POST /api/v1/messages/{id}/read` | `message:read` |
 | Staff | `GET /api/v1/staff` | `staff:read` |
 | Staff | `POST /api/v1/staff` | `staff:manage` |
 | Staff | `PATCH /api/v1/staff/{id}` | `staff:manage` |
 | Staff | `POST /api/v1/staff/{id}/roles` | `role:assign` |
 | Staff | `DELETE /api/v1/staff/{id}/roles/{role}` | `role:assign` |
+| Staff | `GET /api/v1/staff/permission-policy` | `staff:read` |
+| Staff | `PUT /api/v1/staff/permission-policy/{role}/{permission}` | `staff:manage` |
 | Audit | `GET /api/v1/audit` | `audit:read` |
 | Analytics | `GET /api/v1/analytics/summary` | `analytics:read` |
 | System logs | `GET /api/v1/admin/logs` | `logs:read` |
@@ -1174,7 +1218,8 @@ Use synthetic demo accounts only.
    create”; confirm the appointment.
 9. **AI Assistant** — ask “Which patients have abnormal potassium results?”; show the
    table, citations, and “Records consulted.”
-10. **Messages** — compose a short internal message; show inbox/unread and attachment
+10. **Messages** — open a chat, check sent/received bubbles and unread clearing, search
+    chats, send a message with the Enter/Shift+Enter composer, and verify attachment
     download-only behavior.
 11. **Admin** (sign in as Admin) — create a staff account, grant/revoke a role, show the
     last-admin/self-escalation guards, and the audit table.
@@ -1257,3 +1302,11 @@ Use synthetic demo accounts only.
 
 **Final principle:** the interface is a workspace, the server is the authority, the AI
 is a read-only assistant, and the clinician makes the decision.
+
+
+## Lab review inbox, unified timeline and waiting room (2026-12-24)
+
+- **Lab review inbox (`lab-reviews.html`)** lists abnormal numeric lab results across patients with workflow marks (`Open`, `Acknowledged`, `Follow-up linked`, `Reviewed`), High/Low flags, previous-result delta, assignee and linked follow-up status. `labreview:triage` covers acknowledge, assign to an active doctor and create a linked follow-up; Nurse holds this permission by default and Admin can disable it in Role permissions. `labreview:signoff` (Doctor/Admin) marks the result reviewed only after a linked follow-up exists; a cancelled linked follow-up blocks sign-off until a new follow-up is linked. The follow-up is linked in both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) and appears on the patient's Follow-ups tab with a Linked lab badge. Audited as `labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review` and `followup.create`; never values or text in audit metadata.
+- **Patient timeline** is a lazy-loaded tab on `patient.html` that merges encounters, labs, prescriptions, follow-ups, appointments and read-only clinical notes in chronological order. Filters cover event type and clinic-local From/To dates (maximum 366 days), with pagination. Each source requires its domain read permission; notes open in a read-only dialog via `GET /patients/{id}/notes/{note_id}`. Audit actions are `patient.timeline.read` and `clinical_note.read`.
+- **Waiting room / check-in** adds `arrived` and `in_room` appointment statuses with `arrived_at` and `roomed_at`. `POST /appointments/{id}/check-in` moves scheduled/confirmed to arrived and `POST /appointments/{id}/room` moves arrived to in-room; completion/cancellation use existing status actions. `GET /appointments/waiting-room` gives Doctors their own day and Admin/Nurse a clinic-wide all-doctors view with an optional doctor filter. Checked-in appointments stay visible past `end_at` until closed, and all transitions are audited (`appointment.check_in`, `appointment.room`) with lifecycle events.
+- **Mobile and accessibility**: new worklists/cards use touch targets of at least 44px at mobile breakpoints, visible focus styles, unique screen-reader action names, live-region announcements, semantic headings/lists and stacking cards instead of cramped tables. Charts now include a **Show data table** disclosure that reveals the exact values in a labelled focusable responsive scroll region, while the existing visually hidden table remains available to screen readers when collapsed.

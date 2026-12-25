@@ -1,0 +1,238 @@
+"""Lab review inbox workflow, linked follow-up and permission tests."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+from app.models.patient import LabReview
+from conftest import audit_rows, csrf_headers
+
+LAB_REVIEWS = "/api/v1/lab-reviews"
+
+
+def _due(days: int = 7) -> str:
+    return (date.today() + timedelta(days=days)).isoformat()
+
+
+async def _clear_review(db_engine, lab_result_id) -> None:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as db:
+        row = await db.get(LabReview, lab_result_id)
+        if row is not None:
+            await db.delete(row)
+            await db.commit()
+
+
+@pytest.mark.postgres
+async def test_lab_review_workflow_linked_followup_and_audit(
+    auth_client, make_user, clinical_data, db_engine
+) -> None:
+    doctor = await make_user(roles=("doctor",), display_name="Lab Doctor")
+    nurse = await make_user(roles=("nurse",), display_name="Lab Nurse")
+    doctor_client = await auth_client(doctor)
+    nurse_client = await auth_client(nurse)
+    lab_id = str(clinical_data.lab_ids[1])  # abnormal high glucose
+    await _clear_review(db_engine, clinical_data.lab_ids[1])
+
+    listed = await doctor_client.get(
+        LAB_REVIEWS, params={"q": clinical_data.patient_mrn, "limit": 100}
+    )
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert body["total"] == 1
+    assert body["counts"]["open"] == 1
+    item = body["items"][0]
+    assert item["lab_result_id"] == lab_id
+    assert item["flag"] == "high"
+    assert item["review_status"] == "open"
+    assert item["patient_mrn"] == clinical_data.patient_mrn
+    assert item["previous_value_num"] == "5.500"
+
+    # Non-abnormal results are never part of the inbox / actions.
+    non_abnormal = await nurse_client.post(
+        f"{LAB_REVIEWS}/{clinical_data.lab_ids[0]}/acknowledge",
+        json={},
+        headers=csrf_headers(nurse_client),
+    )
+    assert non_abnormal.status_code == 400
+    missing = await nurse_client.post(
+        f"{LAB_REVIEWS}/{clinical_data.soft_deleted_lab_id}/acknowledge",
+        json={},
+        headers=csrf_headers(nurse_client),
+    )
+    assert missing.status_code == 404
+
+    acknowledged = await nurse_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/acknowledge", json={}, headers=csrf_headers(nurse_client)
+    )
+    assert acknowledged.status_code == 200, acknowledged.text
+    assert acknowledged.json()["review_status"] == "acknowledged"
+    assert acknowledged.json()["acknowledged_at"] is not None
+
+    assigned = await nurse_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/assign",
+        json={"doctor_id": str(doctor.id)},
+        headers=csrf_headers(nurse_client),
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["assigned_to"] == str(doctor.id)
+    assert assigned.json()["assigned_to_display_name"] == "Lab Doctor"
+
+    bad_doctor = await nurse_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/assign",
+        json={"doctor_id": "00000000-0000-0000-0000-000000000001"},
+        headers=csrf_headers(nurse_client),
+    )
+    assert bad_doctor.status_code == 400
+
+    # Final clinical sign-off is Doctor/Admin only and requires a linked follow-up.
+    nurse_signoff = await nurse_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/review", json={}, headers=csrf_headers(nurse_client)
+    )
+    assert nurse_signoff.status_code == 403
+    too_early = await doctor_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/review", json={}, headers=csrf_headers(doctor_client)
+    )
+    assert too_early.status_code == 409
+
+    linked = await nurse_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/follow-up",
+        json={"reason": "Review elevated fasting glucose", "due_date": _due()},
+        headers=csrf_headers(nurse_client),
+    )
+    assert linked.status_code == 200, linked.text
+    linked_body = linked.json()
+    assert linked_body["review_status"] == "followed_up"
+    follow_up_id = linked_body["follow_up_id"]
+    assert follow_up_id
+    assert linked_body["follow_up_status"] == "due"
+
+    followups = await nurse_client.get(
+        f"/api/v1/patients/{clinical_data.patient_id}/follow-ups"
+    )
+    assert followups.status_code == 200
+    followup_row = next(item for item in followups.json()["items"] if item["id"] == follow_up_id)
+    assert followup_row["lab_result_id"] == lab_id
+
+    duplicate = await nurse_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/follow-up",
+        json={"reason": "Second follow-up", "due_date": _due(10)},
+        headers=csrf_headers(nurse_client),
+    )
+    assert duplicate.status_code == 409
+
+    reviewed = await doctor_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/review", json={}, headers=csrf_headers(doctor_client)
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["review_status"] == "reviewed"
+    assert reviewed.json()["reviewed_at"] is not None
+    assert reviewed.json()["reviewed_by"] == str(doctor.id)
+
+    assert await audit_rows(action="labreview.acknowledge", resource_id=lab_id)
+    assert await audit_rows(action="labreview.assign", resource_id=lab_id)
+    assert await audit_rows(action="labreview.followup", resource_id=lab_id)
+    assert await audit_rows(action="labreview.review", resource_id=lab_id)
+
+    filtered = await doctor_client.get(
+        LAB_REVIEWS,
+        params={"q": clinical_data.patient_mrn, "status": "reviewed", "limit": 100},
+    )
+    assert filtered.status_code == 200
+    assert [row["lab_result_id"] for row in filtered.json()["items"]] == [lab_id]
+
+
+@pytest.mark.postgres
+async def test_lab_review_cancelled_followup_blocks_signoff_until_relinked(
+    auth_client, make_user, clinical_data, db_engine
+) -> None:
+    doctor = await make_user(roles=("doctor",))
+    nurse = await make_user(roles=("nurse",))
+    doctor_client = await auth_client(doctor)
+    nurse_client = await auth_client(nurse)
+    lab_id = str(clinical_data.lab_ids[1])
+    await _clear_review(db_engine, clinical_data.lab_ids[1])
+
+    linked = await doctor_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/follow-up",
+        json={"reason": "Check glucose", "due_date": _due()},
+        headers=csrf_headers(doctor_client),
+    )
+    assert linked.status_code == 200, linked.text
+    follow_up_id = linked.json()["follow_up_id"]
+    cancelled = await nurse_client.patch(
+        f"/api/v1/patients/{clinical_data.patient_id}/follow-ups/{follow_up_id}",
+        json={"status": "cancelled"},
+        headers=csrf_headers(nurse_client),
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+    blocked = await doctor_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/review", json={}, headers=csrf_headers(doctor_client)
+    )
+    assert blocked.status_code == 409
+    relinked = await doctor_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/follow-up",
+        json={"reason": "Recheck glucose", "due_date": _due(3)},
+        headers=csrf_headers(doctor_client),
+    )
+    assert relinked.status_code == 200, relinked.text
+    assert relinked.json()["follow_up_id"] != follow_up_id
+    reviewed = await doctor_client.post(
+        f"{LAB_REVIEWS}/{lab_id}/review", json={}, headers=csrf_headers(doctor_client)
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["review_status"] == "reviewed"
+
+
+@pytest.mark.postgres
+async def test_lab_review_list_permissions_and_doctors(
+    auth_client, make_user, clinical_data, db_engine
+) -> None:
+    admin = await make_user(roles=("clinical_admin",))
+    doctor = await make_user(roles=("doctor",), display_name="Assignable Doctor")
+    nurse = await make_user(roles=("nurse",))
+    admin_client = await auth_client(admin)
+    doctor_client = await auth_client(doctor)
+    nurse_client = await auth_client(nurse)
+    lab_id = str(clinical_data.lab_ids[1])
+    await _clear_review(db_engine, clinical_data.lab_ids[1])
+
+    doctors = await nurse_client.get(f"{LAB_REVIEWS}/doctors")
+    assert doctors.status_code == 200
+    assert any(item["id"] == str(doctor.id) for item in doctors.json()["items"])
+
+    # Clinic policy can disable nurse triage; read access remains.
+    disabled = await admin_client.put(
+        "/api/v1/staff/permission-policy/nurse/labreview:triage",
+        json={"enabled": False},
+        headers=csrf_headers(admin_client),
+    )
+    assert disabled.status_code == 200, disabled.text
+    try:
+        me = await nurse_client.get("/api/v1/auth/me")
+        assert "labreview:triage" not in me.json()["permissions"]
+        assert "labreview:read" in me.json()["permissions"]
+        denied = await nurse_client.post(
+            f"{LAB_REVIEWS}/{lab_id}/acknowledge", json={}, headers=csrf_headers(nurse_client)
+        )
+        assert denied.status_code == 403
+        assert (await nurse_client.get(f"{LAB_REVIEWS}?q={clinical_data.patient_mrn}")).status_code == 200
+    finally:
+        enabled = await admin_client.put(
+            "/api/v1/staff/permission-policy/nurse/labreview:triage",
+            json={"enabled": True},
+            headers=csrf_headers(admin_client),
+        )
+        assert enabled.status_code == 200
+
+    # Annotations validation on the list endpoint.
+    bad_status = await doctor_client.get(f"{LAB_REVIEWS}?status=unknown")
+    assert bad_status.status_code == 400
+    bad_flag = await doctor_client.get(f"{LAB_REVIEWS}?flag=normal")
+    assert bad_flag.status_code == 400
+    bad_dates = await doctor_client.get(f"{LAB_REVIEWS}?from_date=2026-10-05&to_date=2026-10-01")
+    assert bad_dates.status_code == 400
+    unknown = await doctor_client.get(f"{LAB_REVIEWS}?bogus=1")
+    assert unknown.status_code == 400

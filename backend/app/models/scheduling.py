@@ -29,7 +29,17 @@ from app.db.mixins import TimestampMixin
 
 SCHEMA = "scheduling"
 
-APPOINTMENT_STATUSES = ("scheduled", "confirmed", "completed", "cancelled", "no_show")
+APPOINTMENT_STATUSES = (
+    "scheduled",
+    "confirmed",
+    "arrived",
+    "in_room",
+    "completed",
+    "cancelled",
+    "no_show",
+)
+UPCOMING_APPOINTMENT_STATUSES = ("scheduled", "confirmed")
+CHECKED_IN_APPOINTMENT_STATUSES = ("arrived", "in_room")
 
 
 class DoctorSchedule(TimestampMixin, Base):
@@ -116,7 +126,8 @@ class Appointment(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("end_at > start_at", name="ck_appointment_order"),
         CheckConstraint(
-            "status IN ('scheduled', 'confirmed', 'completed', 'cancelled', 'no_show')",
+            "status IN ('scheduled', 'confirmed', 'arrived', 'in_room', "
+            "'completed', 'cancelled', 'no_show')",
             name="ck_appointment_status",
         ),
         Index("ix_appointment_doctor_start", "doctor_id", "start_at"),
@@ -148,6 +159,13 @@ class Appointment(TimestampMixin, Base):
     calendar_removed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, default=None
     )
+    # Waiting room / check-in workflow timestamps (nullable for older rows).
+    arrived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
+    )
+    roomed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("admin.staff_user.id", ondelete="SET NULL"),
@@ -172,12 +190,14 @@ class AppointmentEvent(Base):
         ),
         CheckConstraint(
             "old_status IS NULL OR old_status IN "
-            "('scheduled', 'confirmed', 'completed', 'cancelled', 'no_show')",
+            "('scheduled', 'confirmed', 'arrived', 'in_room', 'completed', "
+            "'cancelled', 'no_show')",
             name="ck_appointment_event_old_status",
         ),
         CheckConstraint(
             "new_status IS NULL OR new_status IN "
-            "('scheduled', 'confirmed', 'completed', 'cancelled', 'no_show')",
+            "('scheduled', 'confirmed', 'arrived', 'in_room', 'completed', "
+            "'cancelled', 'no_show')",
             name="ck_appointment_event_new_status",
         ),
         Index(
@@ -222,4 +242,4 @@ class AppointmentEvent(Base):
     )
 
 
-ACTIVE_APPOINTMENT_STATUSES = ("scheduled", "confirmed")
+ACTIVE_APPOINTMENT_STATUSES = ("scheduled", "confirmed", "arrived", "in_room")

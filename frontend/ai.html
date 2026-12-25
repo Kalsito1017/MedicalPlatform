@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <script src="assets/js/theme-init.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=20261210b">
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261224g">
   <link rel="stylesheet" href="assets/css/voice-input.css">
   <link rel="modulepreload" href="assets/js/ui.js">
   <link rel="modulepreload" href="assets/js/api.js">
@@ -60,6 +60,16 @@
           Search &amp; commands
           <kbd class="kbd" data-command-shortcut>Ctrl/&#8984; K</kbd>
         </button>
+        <div class="ai-topbar-controls" id="ai-topbar-controls">
+          <button class="btn btn-secondary btn-sm ai-history-toggle" type="button" id="ai-history-toggle" aria-expanded="false" aria-controls="ai-history" aria-label="Conversations" title="Conversations">
+            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+            <span class="visually-hidden">Conversations</span>
+          </button>
+          <button class="btn btn-secondary btn-sm ai-reading-toggle" type="button" id="ai-reading-toggle" aria-pressed="false" aria-controls="ai-workspace" aria-label="Expand view" title="Expand view">
+            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3H3v5"/><path d="m3 3 6 6"/><path d="M16 3h5v5"/><path d="m21 3-6 6"/><path d="M8 21H3v-5"/><path d="m3 21 6-6"/><path d="M16 21h5v-5"/><path d="m21 21-6-6"/></svg>
+            <span class="ai-reading-toggle__label visually-hidden">Expand view</span>
+          </button>
+        </div>
         <div class="user-area" id="user-area"></div>
       </header>
 
@@ -103,19 +113,7 @@
               <div id="ai-history-status" class="visually-hidden" role="status" aria-live="polite"></div>
             </aside>
 
-            <section class="card ai-card ai-page-card" aria-labelledby="ai-heading">
-              <div class="ai-card__header">
-                <img class="ai-avatar ai-avatar--lg" src="assets/images/favicon.svg" alt="" aria-hidden="true">
-                <div class="ai-card__heading">
-                  <h2 id="ai-heading">AI Assistant</h2>
-                  <p class="ai-card__context" id="ai-context-label">General lookup</p>
-                </div>
-                <button class="btn btn-secondary btn-sm ai-history-toggle" type="button" id="ai-history-toggle" aria-expanded="false" aria-controls="ai-history">Conversations</button>
-                <button class="btn btn-secondary btn-sm ai-reading-toggle" type="button" id="ai-reading-toggle" aria-pressed="false" aria-controls="ai-workspace" title="Expand view">
-                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
-                  <span class="ai-reading-toggle__label">Expand view</span>
-                </button>
-              </div>
+            <section class="card ai-card ai-page-card" aria-label="AI Assistant">
               <div class="ai-suggestions" id="ai-suggestions" aria-label="Suggested questions"></div>
 
               <div class="ai-chat ai-chat--page" id="ai-response-region" role="region" aria-label="Assistant conversation" tabindex="0"></div>
@@ -127,12 +125,6 @@
                     <textarea id="ai-question" rows="2" aria-describedby="ai-question-error" placeholder="Ask about patient records..."></textarea>
                     <div class="ai-composer__actions" id="ai-composer-actions">
                       <div class="voice-input__button-host" id="ai-voice-button"></div>
-                      <label class="visually-hidden" for="ai-voice-language">Spoken language</label>
-                      <select class="ai-voice-language" id="ai-voice-language" aria-label="Spoken language">
-                        <option value="auto">Auto</option>
-                        <option value="en">English</option>
-                        <option value="bg">Bulgarian</option>
-                      </select>
                       <button class="ai-send hit-slop" type="button" id="ai-submit" aria-label="Send question" title="Send question">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 3-9.5 9.5"/><path d="M21 3 14.5 21l-3-7.5-7.5-3z"/></svg>
                       </button>
@@ -155,6 +147,6 @@
     </div>
   </div>
 
-  <script type="module" src="assets/js/ai-assistant.js?v=20261210b"></script>
+  <script type="module" src="assets/js/ai-assistant.js?v=20261224h"></script>
 </body>
 </html>

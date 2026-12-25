@@ -26,11 +26,14 @@ from app.api.v1 import (
     audit,
     auth,
     dashboard,
+    follow_ups,
     icd10,
+    lab_reviews,
     messages,
     patients,
     staff,
     system_logs,
+    timeline,
     voice,
 )
 
@@ -38,6 +41,9 @@ api_v1 = APIRouter(prefix="/api/v1")
 
 api_v1.include_router(auth.router)
 api_v1.include_router(patients.router)
+api_v1.include_router(follow_ups.router)
+api_v1.include_router(timeline.router)
+api_v1.include_router(lab_reviews.router)
 api_v1.include_router(icd10.router)
 api_v1.include_router(appointments.router)
 api_v1.include_router(voice.router)
