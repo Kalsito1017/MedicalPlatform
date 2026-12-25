@@ -1458,20 +1458,100 @@ await check('admin.html: active sessions and role permission dropdown present', 
   assert(!source.includes('id="permissions-section"'), 'role permissions must not occupy a separate page section');
 });
 
-await check('lab-reviews.html: abnormal lab inbox and filters present', async () => {
+await check('lab-reviews.html: triage table, status tabs, filters and bulk bar present', async () => {
   const source = await readFile(path.join(frontendRoot, 'lab-reviews.html'), 'utf8');
   for (const marker of [
+    'id="lab-review-status-tabs"',
+    'id="lab-review-tab-active"',
+    'id="lab-review-tab-open"',
+    'id="lab-review-tab-acknowledged"',
+    'id="lab-review-tab-followed-up"',
+    'id="lab-review-tab-reviewed"',
+    'id="lab-review-tab-all"',
+    'id="lab-review-count-active"',
     'id="lab-review-filter-form"',
-    'id="lab-review-status"',
-    'id="lab-review-assigned"',
+    'id="lab-review-q"',
     'id="lab-review-flag"',
+    'id="lab-review-test"',
+    'id="lab-review-assigned"',
+    'id="lab-review-from"',
+    'id="lab-review-to"',
+    'id="lab-review-apply"',
+    'id="lab-review-clear"',
+    'id="lab-review-bulk"',
+    'id="lab-review-bulk-count"',
+    'id="lab-review-bulk-ack"',
+    'id="lab-review-bulk-doctor"',
+    'id="lab-review-bulk-assign"',
+    'id="lab-review-bulk-clear"',
+    'id="lab-reviews-loading"',
     'id="lab-reviews-region"',
     'id="lab-reviews-pagination"',
     'id="lab-reviews-status"',
+    'id="lab-review-results-heading"',
+    'role="tablist"',
+    'role="search"',
+    'Workflow triage only — results are never interpreted automatically.',
     'Abnormal lab worklist',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
+  assert(!source.includes('id="lab-review-status"'), 'status dropdown must be removed');
+  assert(!source.includes('id="lab-review-counts"'), 'standalone counts text must be removed');
+  assert(!source.includes('Review abnormal laboratory results, assign them to a doctor and create linked follow-ups.'),
+    'longer lab-review lede must be removed');
+  assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
+    'workflow-order explanation paragraph must be removed');
+  assert(source.includes('styles.css?v=20261225a'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('lab-reviews.js?v=20261225b'), 'lab-review JS cache token must be bumped');
+
+  const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
+  for (const marker of [
+    "addEventListener('change'",
+    "addEventListener('input'",
+    'lab-review-apply',
+    'lab-review-bulk',
+    'lab-review-select-all',
+    'lab-review-details-toggle',
+    'aria-expanded',
+    'aria-selected',
+    'ui.renderLoading',
+    'ui.renderEmptyState',
+    'ui.renderErrorState',
+    'renderPermissionDenied',
+    "ui.isoCalendarDate(new Date(), { addDays: 7 })",
+    'Acknowledge selected results?',
+    'Assign selected results?',
+    'Lab results to acknowledge: {results}. Patients affected: {patients}.',
+    'Bulk update finished: {succeeded} succeeded, {failed} failed.',
+    'No eligible results selected.',
+  ]) {
+    assert(js.includes(marker), `lab-reviews.js missing ${marker}`);
+  }
+  assert(!js.includes("getElementById('lab-review-status')"), 'lab-reviews.js must not read the removed status dropdown');
+  assert(!js.includes('toISOString().slice(0, 10)'), 'lab-reviews.js must not derive a default date from UTC ISO');
+  assert(!js.includes('lab-review-card'), 'lab-reviews.js must not render result cards');
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.lab-review-tabs',
+    '.lab-review-filter-bar',
+    '.lab-review-bulk',
+    '.lab-review-table',
+    '.lab-review-flag',
+    '.lab-review-status',
+    '.lab-review-details-row',
+    '.lab-review-details-toggle',
+    '.lab-review-action-reason',
+    '.lab-review-checkbox',
+    '.table-stack',
+    '--color-primary-soft-border',
+    '@media (max-width: 620px)',
+    'min-height: 44px',
+  ]) {
+    assert(css.includes(marker), `lab-review CSS missing ${marker}`);
+  }
+  assert(!css.includes('.lab-review-card'), 'legacy lab-review card CSS must be removed');
+  assert(!css.includes('.lab-review-list'), 'legacy lab-review list CSS must be removed');
 });
 
 await check('patient.html: print / save-as-PDF action and print container present', async () => {

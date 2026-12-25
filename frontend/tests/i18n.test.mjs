@@ -375,6 +375,33 @@ await check('AI answer badge and caution translate and restore', async () => {
   assertContainsText(textOf(head), 'AI answers may be incomplete or wrong.');
 });
 
+await check('lab review triage labels and bulk messages are localized', () => {
+  for (const [key, expected] of Object.entries({
+    'Active lab review status': 'Активни',
+    'Open lab review status': 'Отворени',
+    'Active': 'Активен',
+    'Follow-up linked': 'Свързан контролен преглед',
+    'Filter lab reviews': 'Филтриране на лабораторните прегледи',
+    'Bulk actions': 'Групови действия',
+    '{count} selected': 'Избрани: {count}',
+    'Clear selection': 'Изчисти избора',
+    'Select': 'Избери',
+    'Select all results on this page': 'Избери всички резултати на тази страница',
+    'Select result for {patient} {test}': 'Избери резултат за {patient} {test}',
+    'Details for {patient} {test}': 'Подробности за {patient} {test}',
+    'Hide details': 'Скрий подробностите',
+    'Hide details for {patient} {test}': 'Скрий подробностите за {patient} {test}',
+    'Acknowledge selected results?': 'Потвърждаване на избраните резултати?',
+    'Assign selected results?': 'Възлагане на избраните резултати?',
+    'Lab results to acknowledge: {results}. Patients affected: {patients}.': 'Лабораторни резултати за потвърждаване: {results}. Засегнати пациенти: {patients}.',
+    'Lab results to assign: {results}. Patients affected: {patients}.': 'Лабораторни резултати за възлагане: {results}. Засегнати пациенти: {patients}.',
+    'Bulk update finished: {succeeded} succeeded, {failed} failed.': 'Груповото обновяване завърши: {succeeded} успешни, {failed} неуспешни.',
+    'e.g. K, GLU': 'напр. K, GLU',
+  })) {
+    equal(BG[key], expected, `lab review translation: ${key}`);
+  }
+});
+
 await check('pagination summaries with item labels translate', async () => {
   installDom();
   const i18n = await import('../assets/js/i18n.js');
