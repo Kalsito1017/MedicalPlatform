@@ -1,5 +1,6 @@
 /* ---------------------------------------------------------------------------
- * frontend/tests/domshim.mjs — minimal DOM shim used by render-smoke.mjs.
+ * frontend/tests/domshim.mjs — minimal DOM shim used by the render-path suite
+ * (tests/render/*.test.mjs).
  * Enough surface for the frontend page modules to run in Node against a
  * stubbed fetch. Not a real browser: it verifies that render paths execute
  * without throwing and produce expected text, nothing more.

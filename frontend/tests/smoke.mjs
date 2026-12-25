@@ -4,8 +4,9 @@
  *
  * Run with:  node tests/smoke.mjs        (from the frontend/ directory)
  *            node frontend/tests/smoke.mjs  (from the repo root)
- * Companion check: node tests/render-smoke.mjs executes the page modules
- * against a DOM shim and a stubbed backend (see that file's header).
+ * Companion checks: node --test tests/render/*.test.mjs executes the page
+ * modules against a DOM shim and a stubbed backend (helpers live under
+ * tests/render/helpers/).
  *
  * What this covers without a browser or a backend:
  *   1. Static hygiene of the app assets (no console logging, no clinical/session

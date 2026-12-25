@@ -4,7 +4,8 @@
  * AudioContext and requestAnimationFrame. It verifies the component's own
  * state machine, integrated recording surface, 32-bar waveform levels, timer,
  * processing/cancel/error states, callbacks and resource cleanup. The AI
- * preview editor and AI submission are covered by render-smoke.mjs.
+ * preview editor and AI submission are covered by
+ * tests/render/ai-patient.test.mjs and tests/render/ai-voice.test.mjs.
  *
  * Run with: node frontend/tests/voice-input.test.mjs
  */

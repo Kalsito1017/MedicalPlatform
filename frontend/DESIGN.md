@@ -875,7 +875,7 @@ re-targetable mid-flight and can never lock state or block input:
 
 `prefers-reduced-motion` parity: the global `animation: none; transition: none`
 rule covers all of the above, plus the view-transition pseudo kill. State-
-coupled class toggling is exercised in `tests/render-smoke.mjs` ("rapid
+coupled class toggling is exercised in `tests/render/ui-patterns.test.mjs` ("rapid
 toggling" scenario) — including interrupted sheet drags settling exactly once
 and mid-entrance toast dismissal.
 
@@ -945,7 +945,7 @@ One system, three regimes: **phone** (≤620px, primary target 360–430px),
 **TV / large displays** (≥1600px, with a 4K step at ≥2560px), and **reduced**
 conditions (320px windows, 200% browser zoom ≈ half viewport width,
 `prefers-reduced-motion`). Enforced statically by `tests/smoke.mjs` and
-structurally by `tests/render-smoke.mjs` (the DOM shim has no layout — real
+structurally by `tests/render/responsive.test.mjs` (the DOM shim has no layout — real
 layout is on the browser checklist below).
 
 ### Phone (≤620px)
@@ -1010,7 +1010,8 @@ layout is on the browser checklist below).
   calls `scrollIntoView({ block: 'nearest', inline: 'nearest' })` on the **new**
   active option (`#command-menu-option-<index>`), so long filtered lists keep
   the highlight visible without scrolling when it is already in view (instant,
-  reduced-motion-safe). Covered by the render-smoke arrow-follow scenario
+  reduced-motion-safe). Covered by the arrow-follow scenario in
+  `tests/render/command-menu.test.mjs`
   (domshim records every `scrollIntoView` call).
 - Every horizontal/vertical scroll container is a labelled, focusable region
   (`role="region"`, `aria-label`, `tabindex="0"`): the app's `.table-scroll`

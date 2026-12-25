@@ -260,7 +260,7 @@ Useful tests:
 ```bash
 cd backend && uv run pytest -q tests/test_system_logs.py \
   tests/test_system_log_bus.py tests/test_system_logs_sse.py
-cd frontend && node tests/smoke.mjs && node tests/render-smoke.mjs
+cd frontend && node tests/smoke.mjs && node --test tests/render/*.test.mjs
 ```
 
 The SSE tests drive the real route generator because `httpx.ASGITransport`

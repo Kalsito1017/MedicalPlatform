@@ -1,0 +1,321 @@
+const ANALYTICS_DAYS = Array.from(
+  { length: 14 },
+  (_, index) => `2026-10-${String(index + 1).padStart(2, '0')}`,
+);
+
+const ANALYTICS_SECURITY_TREND = ANALYTICS_DAYS.map((day, index) => ({
+  day,
+  successful_signins: index % 5 === 0 ? 4 : 2,
+  failed_signins: index % 6 === 0 ? 1 : 0,
+  permission_denials: index % 7 === 0 ? 1 : 0,
+  patient_reads: 2 + (index % 3),
+  lab_reads: index % 2 === 0 ? 2 : 1,
+  prescription_reads: index % 3 === 0 ? 2 : 1,
+  ai_requests: index % 4 === 0 ? 2 : 1,
+}));
+
+const ANALYTICS_SECURITY_TOTALS = ANALYTICS_SECURITY_TREND.reduce(
+  (totals, day) => {
+    for (const key of Object.keys(totals)) totals[key] += day[key];
+    return totals;
+  },
+  {
+    successful_signins: 0,
+    failed_signins: 0,
+    permission_denials: 0,
+    patient_reads: 0,
+    lab_reads: 0,
+    prescription_reads: 0,
+    ai_requests: 0,
+  },
+);
+
+const ANALYTICS_APPOINTMENT_TREND = ANALYTICS_DAYS.map((day, index) => ({
+  day,
+  total: index < 12 ? 1 : 0,
+  completed: index < 4 ? 1 : 0,
+  cancelled: index === 4 ? 1 : 0,
+  no_show: index === 5 ? 1 : 0,
+}));
+
+const ANALYTICS_WEEKDAYS = [
+  ['Monday', 2],
+  ['Tuesday', 3],
+  ['Wednesday', 2],
+  ['Thursday', 2],
+  ['Friday', 2],
+  ['Saturday', 1],
+  ['Sunday', 0],
+].map(([label, count], weekday) => ({ weekday, label, count }));
+
+const ANALYTICS_HOURS = Array.from({ length: 24 }, (_, hour) => ({
+  hour,
+  count: hour >= 8 && hour <= 16 ? (hour % 3) + 1 : 0,
+}));
+
+const ANALYTICS_SUMMARY = {
+  generated_at: '2026-10-14T18:15:00Z',
+  range: {
+    start: '2026-10-01',
+    end: '2026-10-14',
+    days: 14,
+    previous_start: '2026-09-17',
+    previous_end: '2026-09-30',
+    timezone: 'UTC',
+    appointment_timezone: 'Europe/Sofia',
+  },
+  counts: {
+    patients: 45,
+    encounters: 167,
+    labs: 415,
+    prescriptions: 104,
+    active_prescriptions: 62,
+    diagnoses_active: 90,
+    staff_active: 3,
+    staff_inactive: 1,
+    ai_conversations: 12,
+  },
+  activity: {
+    new_patients: 8,
+    encounters: 24,
+    lab_results: 58,
+    prescriptions_written: 9,
+    appointments: 12,
+    ai_requests: 12,
+    successful_signins: ANALYTICS_SECURITY_TOTALS.successful_signins,
+    failed_signins: ANALYTICS_SECURITY_TOTALS.failed_signins,
+    permission_denials: ANALYTICS_SECURITY_TOTALS.permission_denials,
+  },
+  previous_activity: {
+    new_patients: 5,
+    encounters: 20,
+    lab_results: 50,
+    prescriptions_written: 11,
+    appointments: 10,
+    ai_requests: 9,
+    successful_signins: 26,
+    failed_signins: 2,
+    permission_denials: 2,
+  },
+  comparisons: {
+    new_patients: { current: 8, previous: 5, change_pct: 60.0 },
+    encounters: { current: 24, previous: 20, change_pct: 20.0 },
+    lab_results: { current: 58, previous: 50, change_pct: 16.0 },
+    prescriptions_written: { current: 9, previous: 11, change_pct: -18.2 },
+    appointments: { current: 12, previous: 10, change_pct: 20.0 },
+    ai_requests: { current: 12, previous: 9, change_pct: 33.3 },
+  },
+  patients: {
+    new_patients: 8,
+    returning_patients: 14,
+    active_patients: 22,
+    encounters: 24,
+    avg_encounters_per_day: 1.7,
+    by_encounter_type: [
+      { encounter_type: 'office_visit', count: 14 },
+      { encounter_type: 'follow_up', count: 6 },
+      { encounter_type: 'telehealth', count: 4 },
+    ],
+    trend: ANALYTICS_DAYS.map((day, index) => ({ day, encounters: index % 4 })),
+    timezone: 'UTC',
+  },
+  appointments: {
+    total: 12,
+    by_status: { scheduled: 3, confirmed: 2, arrived: 1, in_room: 1, completed: 3, cancelled: 1, no_show: 1 },
+    by_visit_type: [
+      { visit_type: 'Consultation', count: 5 },
+      { visit_type: 'Follow-up', count: 3 },
+      { visit_type: 'Analytics Probe', count: 2 },
+    ],
+    by_weekday: ANALYTICS_WEEKDAYS,
+    by_hour: ANALYTICS_HOURS,
+    trend: ANALYTICS_APPOINTMENT_TREND,
+    utilization: {
+      booked_minutes: 360,
+      available_minutes: 720,
+      utilization_pct: 50.0,
+      doctors_with_schedule: 2,
+    },
+    timezone: 'Europe/Sofia',
+  },
+  labs: {
+    total: 58,
+    status_mix: { final: 50, preliminary: 6, pending: 2 },
+    abnormal_rate: { abnormal: 17, total: 50, pct: 34.0 },
+    classification: {
+      normal: 33,
+      high: 11,
+      low: 6,
+      unclassified: 8,
+      missing_reference_ranges: 6,
+      reference_coverage_pct: 86.2,
+    },
+    top_abnormal_tests: [
+      { test_code: 'GLU', test_name: 'Glucose, fasting', abnormal_count: 5 },
+      { test_code: 'HBA1C', test_name: 'HbA1c', abnormal_count: 4 },
+      { test_code: 'K', test_name: 'Potassium', abnormal_count: 3 },
+      { test_code: 'HGB', test_name: 'Hemoglobin', abnormal_count: 2 },
+    ],
+    trend: ANALYTICS_DAYS.map((day, index) => ({
+      day,
+      total: 4 + (index % 3),
+      evaluable: 3 + (index % 3),
+      abnormal: index % 4,
+    })),
+    timezone: 'UTC',
+  },
+  prescriptions: {
+    total: 9,
+    by_status: { active: 5, completed: 2, stopped: 1, cancelled: 1 },
+    lifetime_by_status: { active: 62, completed: 22, stopped: 12, cancelled: 8 },
+    trend: ANALYTICS_DAYS.map((day, index) => ({ day, prescriptions: index % 3 })),
+    timezone: 'UTC',
+    date_basis: 'start_date',
+  },
+  security: {
+    totals: ANALYTICS_SECURITY_TOTALS,
+    trend: ANALYTICS_SECURITY_TREND,
+    timezone: 'UTC',
+  },
+  ai_usage: {
+    total_requests: 12,
+    successful: 10,
+    failed: 1,
+    denied: 1,
+    success_rate: 90.9,
+    top_tools: [
+      { tool: 'get_patient_summary', calls: 9, failures: 1 },
+      { tool: 'get_patient_lab_results', calls: 7, failures: 0 },
+      { tool: 'find_patients_by_medication', calls: 4, failures: 0 },
+    ],
+    latency: {
+      available: false,
+      average_ms: null,
+      reason: 'Per-request AI latency is not persisted.',
+    },
+    voice: {
+      available: false,
+      reason: 'Voice transcription requests are intentionally ephemeral.',
+    },
+    timezone: 'UTC',
+  },
+  data_quality: {
+    checks: [
+      {
+        key: 'lab_missing_reference_ranges',
+        label: 'Lab results missing reference ranges',
+        count: 6,
+        denominator: 58,
+        scope: 'period',
+        kind: 'classification',
+        note: 'A missing range cannot be classified.',
+      },
+      {
+        key: 'lab_unclassified',
+        label: 'Unclassified lab results',
+        count: 8,
+        denominator: 58,
+        scope: 'period',
+        kind: 'classification',
+        note: 'Text-only or missing usable bound.',
+      },
+      {
+        key: 'patient_missing_date_of_birth',
+        label: 'Patients without a recorded date of birth',
+        count: 2,
+        denominator: 45,
+        scope: 'current',
+        kind: 'optional_metadata',
+        note: 'Optional demographic field; not a data error.',
+      },
+      {
+        key: 'patient_missing_blood_type',
+        label: 'Patients without a recorded blood type',
+        count: 7,
+        denominator: 45,
+        scope: 'current',
+        kind: 'optional_metadata',
+        note: 'Optional clinical field.',
+      },
+      {
+        key: 'encounter_missing_practitioner',
+        label: 'Encounters without a practitioner',
+        count: 1,
+        denominator: 24,
+        scope: 'period',
+        kind: 'optional_metadata',
+        note: 'Practitioner attribution is nullable.',
+      },
+      {
+        key: 'appointment_missing_visit_type',
+        label: 'Appointments without a visit type',
+        count: 2,
+        denominator: 12,
+        scope: 'period',
+        kind: 'optional_metadata',
+        note: 'Visit type is optional scheduling metadata.',
+      },
+    ],
+  },
+  system_health: {
+    backend: 'operational',
+    database: 'connected',
+    api_error_rate: {
+      available: false,
+      rate_pct: null,
+      reason: 'API error rates are not persisted in the audit stream.',
+    },
+    llm: {
+      configured: true,
+      availability: 'not_monitored',
+      note: 'No persisted provider-health probe; AI ask outcomes are reported above.',
+    },
+    voice: {
+      configured: true,
+      availability: 'not_monitored',
+      note: 'Transcription requests are intentionally not audited or persisted.',
+    },
+  },
+  staff: {
+    active_total: 3,
+    inactive_total: 1,
+    by_role: [
+      { role: 'doctor', count: 2 },
+      { role: 'nurse', count: 2 },
+      { role: 'clinical_admin', count: 1 },
+    ],
+  },
+};
+
+const ANALYTICS_IDS = [
+  'page-body',
+  'analytics-loading',
+  'analytics-generated-at',
+  'analytics-period-label',
+  'analytics-refresh',
+  'analytics-status',
+  'analytics-error-region',
+  'analytics-filter-form',
+  'analytics-range-trigger',
+  'analytics-range-label',
+  'analytics-range-popover',
+  'analytics-range-presets',
+  'analytics-range-calendar',
+  'analytics-range-apply',
+  'analytics-range-cancel',
+  'analytics-range-clear',
+  'analytics-range-error',
+  'analytics-filter-summary',
+  'kpi-region',
+  'patients-region',
+  'appointments-region',
+  'labs-region',
+  'prescriptions-region',
+  'security-region',
+  'ai-region',
+  'quality-region',
+  'health-region',
+  'staff-region',
+];
+
+export { ANALYTICS_DAYS, ANALYTICS_SECURITY_TREND, ANALYTICS_SECURITY_TOTALS, ANALYTICS_APPOINTMENT_TREND, ANALYTICS_WEEKDAYS, ANALYTICS_HOURS, ANALYTICS_SUMMARY, ANALYTICS_IDS };

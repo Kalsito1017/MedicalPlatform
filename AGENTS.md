@@ -44,7 +44,7 @@ node frontend/tests/graphify.test.mjs
 node frontend/tests/print-record.test.mjs
 node frontend/tests/i18n.test.mjs
 node frontend/tests/markdown.test.mjs
-node frontend/tests/render-smoke.mjs
+node --test frontend/tests/render/*.test.mjs
 node frontend/tests/voice-input.test.mjs
 ```
 
