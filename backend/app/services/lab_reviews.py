@@ -27,6 +27,7 @@ ALLOWED_STATUS_FILTERS = (
     "reviewed",
 )
 ALLOWED_FLAGS = ("high", "low")
+ALLOWED_SORTS = ("newest", "oldest")
 COUNT_KEYS = ("open", "acknowledged", "followed_up", "reviewed")
 
 
@@ -166,6 +167,7 @@ async def list_lab_reviews(
     from_date: date | None = None,
     to_date: date | None = None,
     query: str | None = None,
+    sort: str = "newest",
     limit: int,
     offset: int,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
@@ -173,6 +175,8 @@ async def list_lab_reviews(
         raise ValidationFailed("Unknown lab review status filter.")
     if flag is not None and flag not in ALLOWED_FLAGS:
         raise ValidationFailed("flag must be high or low.")
+    if sort not in ALLOWED_SORTS:
+        raise ValidationFailed("sort must be newest or oldest.")
     if from_date is not None and to_date is not None and from_date > to_date:
         raise ValidationFailed("from_date must be on or before to_date.")
     if test_code is not None and len(test_code) > 32:
@@ -201,7 +205,12 @@ async def list_lab_reviews(
     )
 
     stmt, _, _ = _select_columns()
-    stmt = stmt.where(*conditions).order_by(LabResult.collected_at.desc(), LabResult.id)
+    order = (
+        (LabResult.collected_at.asc(), LabResult.id.asc())
+        if sort == "oldest"
+        else (LabResult.collected_at.desc(), LabResult.id.asc())
+    )
+    stmt = stmt.where(*conditions).order_by(*order)
     total = int(
         (
             await db.scalar(

@@ -80,15 +80,29 @@ const LAB_REVIEW_FIXTURE_IDS = [
       ],
     })),
   },
-  { id: 'lab-review-filter-form', tag: 'form' },
-  { id: 'lab-review-q', tag: 'input' },
-  { id: 'lab-review-flag', tag: 'select' },
-  { id: 'lab-review-test', tag: 'input' },
-  { id: 'lab-review-assigned', tag: 'select' },
-  { id: 'lab-review-from', tag: 'input' },
-  { id: 'lab-review-to', tag: 'input' },
-  { id: 'lab-review-apply', tag: 'button' },
-  { id: 'lab-review-clear', tag: 'button' },
+  {
+    id: 'lab-review-filter-form',
+    tag: 'form',
+    children: [
+      { id: 'lab-review-q', tag: 'input' },
+      { id: 'lab-review-flag', tag: 'select' },
+      { id: 'lab-review-test', tag: 'input' },
+      { id: 'lab-review-assigned', tag: 'select' },
+      { id: 'lab-review-from', tag: 'input' },
+      { id: 'lab-review-to', tag: 'input' },
+      { tag: 'label', text: 'Sort' },
+      {
+        id: 'lab-review-sort',
+        tag: 'select',
+        children: [
+          { tag: 'option', attrs: { value: 'newest' }, text: 'Newest first' },
+          { tag: 'option', attrs: { value: 'oldest' }, text: 'Oldest first' },
+        ],
+      },
+      { id: 'lab-review-apply', tag: 'button', text: 'Apply' },
+      { id: 'lab-review-clear', tag: 'button', text: 'Clear' },
+    ],
+  },
   { id: 'lab-review-bulk', tag: 'section' },
   { id: 'lab-review-bulk-count', tag: 'p' },
   { id: 'lab-review-bulk-ack', tag: 'button' },
@@ -206,6 +220,7 @@ await check('lab review inbox lists abnormal results and completes the linked fo
   assertEqualLocal(document.getElementById('lab-review-count-all').textContent, '1', 'All count wrong');
   assertEqualLocal(document.getElementById('lab-review-tab-active').getAttribute('aria-selected'), 'true',
     'Active tab must be selected');
+  assertContains(labReviewListCall(calls).url, 'sort=newest', 'default sort must be newest');
   assertEqualLocal(document.getElementById('lab-review-tab-open').getAttribute('aria-selected'), 'false',
     'unselected tab must report false');
 
@@ -330,6 +345,15 @@ await check('lab review inbox lists abnormal results and completes the linked fo
   assertEqualLocal(document.getElementById('lab-review-tab-active').getAttribute('aria-selected'), 'true',
     'Active tab must return selected');
 
+  // Sort control refreshes with the chosen server order and resets pagination.
+  const sortSelect = document.getElementById('lab-review-sort');
+  sortSelect.value = 'oldest';
+  await sortSelect.dispatch('change');
+  await settle(30);
+  lastList = labReviewListCall(calls);
+  assertContains(lastList.url, 'sort=oldest', 'sort control must send oldest');
+  assertContains(lastList.url, 'offset=0', 'changing sort must reset offset');
+
   checkbox = region.querySelectorAll('.lab-review-checkbox').find(
     (box) => box.getAttribute('data-lab-result-id') === 'lab-1',
   );
@@ -341,12 +365,13 @@ await check('lab review inbox lists abnormal results and completes the linked fo
   document.getElementById('lab-review-assigned').value = 'me';
   document.getElementById('lab-review-from').value = '2026-10-01';
   document.getElementById('lab-review-to').value = '2026-10-31';
+  sortSelect.value = 'oldest';
   await document.getElementById('lab-review-apply').dispatch('click');
   await settle(30);
   lastList = labReviewListCall(calls);
   for (const expected of [
     'status=active', 'q=Ann', 'flag=high', 'test_code=K', 'assigned_to=u2',
-    'from_date=2026-10-01', 'to_date=2026-10-31', 'offset=0',
+    'from_date=2026-10-01', 'to_date=2026-10-31', 'sort=oldest', 'offset=0',
   ]) {
     assertContains(lastList.url, expected, `Apply filters missing ${expected}`);
   }
@@ -356,9 +381,11 @@ await check('lab review inbox lists abnormal results and completes the linked fo
   await settle(30);
   lastList = labReviewListCall(calls);
   assertContains(lastList.url, 'status=active', 'Clear must restore Active tab');
+  assertContains(lastList.url, 'sort=newest', 'Clear must restore newest sort');
   assert(!lastList.url.includes('test_code=K'), 'Clear must drop test code');
   assertEqualLocal(document.getElementById('lab-review-test').value, '', 'Clear must reset test code field');
   assertEqualLocal(document.getElementById('lab-review-q').value, '', 'Clear must reset patient search');
+  assertEqualLocal(document.getElementById('lab-review-sort').value, 'newest', 'Clear must reset sort control');
   assertEqualLocal(document.getElementById('lab-review-tab-active').getAttribute('aria-selected'), 'true',
     'Clear must select Active tab');
 });
@@ -823,6 +850,10 @@ await check('lab review triage table renders Bulgarian labels and counts', async
     assertEqualLocal(document.getElementById('lab-review-tab-label-open').textContent, 'Отворени',
       'Open tab label must use the status translation');
     const region = textOf(document.getElementById('lab-reviews-region'));
+    const filterText = textOf(document.getElementById('lab-review-filter-form'));
+    for (const expected of ['Подредба', 'Първо най-новите', 'Първо най-старите']) {
+      assertContains(filterText, expected, `Bulgarian filter label missing ${expected}`);
+    }
     for (const expected of [
       'Пациент', 'Тест', 'Резултат', 'Референтен диапазон', 'Събрано', 'Възложено на', 'Статус', 'Подробности',
       'Над нормата',

@@ -152,6 +152,7 @@ function currentQuery() {
     from_date: document.getElementById('lab-review-from')?.value || '',
     to_date: document.getElementById('lab-review-to')?.value || '',
     q: document.getElementById('lab-review-q')?.value.trim() || '',
+    sort: document.getElementById('lab-review-sort')?.value || 'newest',
     limit: PAGE_SIZE,
     offset: state.offset,
   };
@@ -1024,9 +1025,11 @@ function clearFilterFields() {
     'lab-review-from',
     'lab-review-to',
     'lab-review-q',
+    'lab-review-sort',
   ]) {
     const node = document.getElementById(id);
-    if (node) node.value = '';
+    if (!node) continue;
+    node.value = id === 'lab-review-sort' ? 'newest' : '';
   }
 }
 
@@ -1076,6 +1079,7 @@ function wireFilters() {
     'lab-review-flag',
     'lab-review-from',
     'lab-review-to',
+    'lab-review-sort',
   ]) {
     document.getElementById(id)?.addEventListener('change', refreshForFilters);
   }

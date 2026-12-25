@@ -1,9 +1,15 @@
 """Lab review inbox workflow, linked follow-up and permission tests."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import LabResult
 from app.models.patient import LabReview
 from conftest import audit_rows, csrf_headers
 
@@ -236,3 +242,126 @@ async def test_lab_review_list_permissions_and_doctors(
     assert bad_dates.status_code == 400
     unknown = await doctor_client.get(f"{LAB_REVIEWS}?bogus=1")
     assert unknown.status_code == 400
+
+
+@pytest.mark.postgres
+async def test_lab_review_sort_newest_oldest_and_stable_pagination(
+    auth_client, make_user, clinical_data, db_engine
+) -> None:
+    doctor = await make_user(roles=("doctor",))
+    client = await auth_client(doctor)
+    extra_ids = [uuid.uuid4() for _ in range(3)]
+    shared_time = datetime(2026, 10, 5, 7, 30, tzinfo=timezone.utc)
+    early_time = datetime(2026, 10, 2, 7, 30, tzinfo=timezone.utc)
+    async with AsyncSession(db_engine, expire_on_commit=False) as db:
+        db.add_all(
+            [
+                LabResult(
+                    id=extra_ids[0],
+                    patient_id=clinical_data.patient_id,
+                    test_code="SORT",
+                    test_name="Synthetic sort marker",
+                    value_num=Decimal("7.000"),
+                    unit="mmol/L",
+                    ref_low=Decimal("1.000"),
+                    ref_high=Decimal("5.000"),
+                    status="final",
+                    collected_at=shared_time,
+                ),
+                LabResult(
+                    id=extra_ids[1],
+                    patient_id=clinical_data.patient_id,
+                    test_code="SORT",
+                    test_name="Synthetic sort marker",
+                    value_num=Decimal("6.500"),
+                    unit="mmol/L",
+                    ref_low=Decimal("1.000"),
+                    ref_high=Decimal("5.000"),
+                    status="final",
+                    collected_at=shared_time,
+                ),
+                LabResult(
+                    id=extra_ids[2],
+                    patient_id=clinical_data.patient_id,
+                    test_code="SORT",
+                    test_name="Synthetic sort marker",
+                    value_num=Decimal("8.000"),
+                    unit="mmol/L",
+                    ref_low=Decimal("1.000"),
+                    ref_high=Decimal("5.000"),
+                    status="final",
+                    collected_at=early_time,
+                ),
+            ]
+        )
+        await db.commit()
+
+    try:
+        existing_time = datetime(2026, 10, 3, 7, 30, tzinfo=timezone.utc)
+        records = [
+            (shared_time, extra_ids[0]),
+            (shared_time, extra_ids[1]),
+            (early_time, extra_ids[2]),
+            (existing_time, clinical_data.lab_ids[1]),
+        ]
+        expected_newest = [
+            str(record_id)
+            for _collected, record_id in sorted(
+                records, key=lambda pair: (-pair[0].timestamp(), str(pair[1]))
+            )
+        ]
+        expected_oldest = [
+            str(record_id)
+            for _collected, record_id in sorted(
+                records, key=lambda pair: (pair[0].timestamp(), str(pair[1]))
+            )
+        ]
+        base = {"q": clinical_data.patient_mrn, "limit": 100}
+
+        default = await client.get(LAB_REVIEWS, params=base)
+        assert default.status_code == 200, default.text
+        assert [item["lab_result_id"] for item in default.json()["items"]] == expected_newest
+
+        newest = await client.get(LAB_REVIEWS, params={**base, "sort": "newest"})
+        assert newest.status_code == 200, newest.text
+        assert [item["lab_result_id"] for item in newest.json()["items"]] == expected_newest
+
+        oldest = await client.get(LAB_REVIEWS, params={**base, "sort": "oldest"})
+        assert oldest.status_code == 200, oldest.text
+        assert [item["lab_result_id"] for item in oldest.json()["items"]] == expected_oldest
+
+        newest_page_1 = await client.get(
+            LAB_REVIEWS, params={**base, "sort": "newest", "limit": 2, "offset": 0}
+        )
+        newest_page_2 = await client.get(
+            LAB_REVIEWS, params={**base, "sort": "newest", "limit": 2, "offset": 2}
+        )
+        assert newest_page_1.status_code == 200 and newest_page_2.status_code == 200
+        combined_newest = [
+            item["lab_result_id"]
+            for response in (newest_page_1, newest_page_2)
+            for item in response.json()["items"]
+        ]
+        assert combined_newest == expected_newest
+
+        oldest_page_1 = await client.get(
+            LAB_REVIEWS, params={**base, "sort": "oldest", "limit": 2, "offset": 0}
+        )
+        oldest_page_2 = await client.get(
+            LAB_REVIEWS, params={**base, "sort": "oldest", "limit": 2, "offset": 2}
+        )
+        assert oldest_page_1.status_code == 200 and oldest_page_2.status_code == 200
+        combined_oldest = [
+            item["lab_result_id"]
+            for response in (oldest_page_1, oldest_page_2)
+            for item in response.json()["items"]
+        ]
+        assert combined_oldest == expected_oldest
+
+        invalid = await client.get(LAB_REVIEWS, params={**base, "sort": "sideways"})
+        assert invalid.status_code == 400
+        assert invalid.json()["error"]["code"] == "validation_error"
+    finally:
+        async with AsyncSession(db_engine, expire_on_commit=False) as db:
+            await db.execute(delete(LabResult).where(LabResult.id.in_(extra_ids)))
+            await db.commit()

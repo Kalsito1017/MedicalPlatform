@@ -1476,6 +1476,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'id="lab-review-assigned"',
     'id="lab-review-from"',
     'id="lab-review-to"',
+    'id="lab-review-sort"',
     'id="lab-review-apply"',
     'id="lab-review-clear"',
     'id="lab-review-bulk"',
@@ -1503,13 +1504,14 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
   assert(source.includes('styles.css?v=20261225a'), 'lab-review CSS cache token must be bumped');
-  assert(source.includes('lab-reviews.js?v=20261225b'), 'lab-review JS cache token must be bumped');
+  assert(source.includes('lab-reviews.js?v=20261225c'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
   for (const marker of [
     "addEventListener('change'",
     "addEventListener('input'",
     'lab-review-apply',
+    'lab-review-sort',
     'lab-review-bulk',
     'lab-review-select-all',
     'lab-review-details-toggle',

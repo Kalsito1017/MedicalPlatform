@@ -397,6 +397,9 @@ await check('lab review triage labels and bulk messages are localized', () => {
     'Lab results to assign: {results}. Patients affected: {patients}.': 'Лабораторни резултати за възлагане: {results}. Засегнати пациенти: {patients}.',
     'Bulk update finished: {succeeded} succeeded, {failed} failed.': 'Груповото обновяване завърши: {succeeded} успешни, {failed} неуспешни.',
     'e.g. K, GLU': 'напр. K, GLU',
+    'Sort': 'Подредба',
+    'Newest first': 'Първо най-новите',
+    'Oldest first': 'Първо най-старите',
   })) {
     equal(BG[key], expected, `lab review translation: ${key}`);
   }
