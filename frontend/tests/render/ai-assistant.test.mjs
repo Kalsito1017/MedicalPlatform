@@ -34,11 +34,22 @@ await check('AI page sends a general question and renders bubbles, chips, and li
   const region = textOf(document.getElementById('ai-response-region'));
   assertContains(region, 'Which patients are on metformin?', 'user question bubble missing');
   assertContains(region, 'One patient is on metformin.', 'answer text missing');
-  assert(!region.includes('AI-generated'), 'AI-generated badge must not render');
+  assertContains(region, 'AI-generated', 'AI-generated badge missing');
+  assertContains(region, 'AI answers may be incomplete or wrong.', 'AI answer caution missing');
+  assertEqualLocal(
+    document.getElementById('ai-response-region').querySelectorAll('.badge--ai').length,
+    1,
+    'each answer must carry exactly one AI-generated badge',
+  );
+  assertEqualLocal(
+    document.getElementById('ai-response-region').querySelectorAll('.ai-turn__note').length,
+    1,
+    'each answer must carry exactly one AI answer caution',
+  );
   assertEqualLocal(
     document.getElementById('ai-response-region').querySelectorAll('.alert').length,
     0,
-    'no disclaimer note may render in the answer turn',
+    'the AI answer caution must be inline, not an alert panel',
   );
   assertContains(region, 'Sources consulted', 'sources label missing');
   assertContains(region, 'search_authorized_patients', 'tool chip missing');

@@ -60,7 +60,10 @@ const out = (text) => process.stdout.write(text);
 
 /* ------------------------------------------------------ de-marking hygiene */
 // Decision (owner, 2026-10-30; DESIGN.md "De-marking"): the product surface
-// carries no origin labelling and no disclaimer copy. The banned fragments are
+// carries no demo/synthetic origin labelling and no disclaimer copy. AI answer
+// labelling is the explicit 2026-12-25 exception (DESIGN.md §0): every AI
+// answer carries a visible "AI-generated" badge and a short caution, while the
+// appointment-proposal card remains labelled. The banned fragments are
 // assembled from string pieces so this test file does not itself contain the
 // banned literals (a raw sweep over the tree stays clean). The first fragment
 // is word-bounded and excludes the "demographics" family so standard patient
@@ -375,9 +378,10 @@ await check('AI and scheduler voice use authenticated async job polling and safe
   assert(voiceCss.includes('.voice-input__processing-timer'), 'processing elapsed timer styling missing');
 });
 
-await check('patient.js: AI output is unbadged and size bounded', async () => {
+await check('patient.js: AI answers use the shared labelled head and stay size bounded', async () => {
   const source = await readFile(path.join(jsDir, 'patient.js'), 'utf8');
-  assert(!source.includes('AI-generated'), 'AI-generated badge must not render');
+  assert(source.includes('ui.assistantTurnHead()'), 'AI Patient must render the shared labelled answer head');
+  assert(!source.includes('ai-card__disclaimer'), 'the AI panel must not carry a separate disclaimer block');
   assert(source.includes('QUESTION_MAX = 2000'), 'missing 2000-character bound');
   assert(!DEMARKED_COPY.test(source), 'AI rendering must not carry de-marked copy');
 });
@@ -613,9 +617,22 @@ await check('voice-input component is integrated and AI-independent', async () =
   }
 });
 
-await check('ai-assistant.js: general lookup sends no patient_id and keeps AI output unbadged', async () => {
+await check('ui.js: shared AI answer head carries the AI-generated badge and caution', async () => {
+  const source = stripComments(await readFile(path.join(jsDir, 'ui.js'), 'utf8'));
+  assert(source.includes("class: 'badge badge--ai'"), 'AI answer badge styling hook missing');
+  assert(source.includes("'AI-generated'"), 'AI answer badge text missing');
+  assert(source.includes("'AI answers may be incomplete or wrong.'"), 'AI answer caution text missing');
+});
+
+await check('ai-history.js: saved history and threads render the shared labelled answer head', async () => {
+  const source = stripComments(await readFile(path.join(jsDir, 'ai-history.js'), 'utf8'));
+  assert(source.includes('ui.assistantTurnHead()'), 'saved history answers must use the shared labelled head');
+  assert(!source.includes('ai-card__disclaimer'), 'saved history must not carry a separate disclaimer block');
+});
+
+await check('ai-assistant.js: general lookup sends no patient_id and labels AI answers via the shared head', async () => {
   const source = stripComments(await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8'));
-  assert(!source.includes('AI-generated'), 'AI-generated badge must not render');
+  assert(source.includes('ui.assistantTurnHead()'), 'AI Assistant must render the shared labelled answer head');
   assert(source.includes('QUESTION_MAX = 2000'), 'missing 2000-character bound');
   assert(!/patient_id\s*:/.test(source), 'general lookup must never send patient_id');
   assert(!DEMARKED_COPY.test(source), 'AI rendering must not carry de-marked copy');
@@ -1570,10 +1587,11 @@ await check('landing page uses the local blurred care-team background', async ()
   }
 });
 
-await check('product surface carries no de-marked labelling or disclaimer copy (legal pages excepted)', async () => {
+await check('product surface carries no de-marked demo/synthetic or disclaimer copy (legal pages excepted)', async () => {
   // Static de-marking hygiene (see DEMARKED_COPY above): every clinical and
   // marketing string surface — HTML source (text, attributes, meta) and JS/CSS
   // sources with comments stripped — must stay free of the banned fragments.
+  // AI answer labelling is the 2026-12-25 exception, not matched by this list.
   // The public privacy/terms pages are the documented legal exception.
   const cssFiles = ['css/styles.css'].map((f) => path.join('assets', f));
   for (const rel of [...htmlFiles, ...jsFiles.map((f) => path.join('assets', 'js', f)), ...cssFiles]) {

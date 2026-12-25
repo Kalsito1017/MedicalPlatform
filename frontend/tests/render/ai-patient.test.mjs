@@ -64,16 +64,22 @@ await check('AI panel renders the answer with tools and citations', async () => 
   const region = textOf(document.getElementById('ai-response-region'));
   assertContains(region, 'The latest haemoglobin is 13.5 g/dL.', 'answer text missing');
   assertContains(region, 'It is within the recorded reference range.', 'second answer paragraph missing');
-  assert(!region.includes('AI-generated'), 'AI-generated badge must not render');
+  assertContains(region, 'AI-generated', 'AI-generated badge missing');
+  assertContains(region, 'AI answers may be incomplete or wrong.', 'AI answer caution missing');
   assertEqualLocal(
-    document.getElementById('ai-response-region').querySelectorAll('.badge').length,
-    0,
-    'the answer must not carry an AI-generated badge',
+    document.getElementById('ai-response-region').querySelectorAll('.badge--ai').length,
+    1,
+    'each answer must carry exactly one AI-generated badge',
+  );
+  assertEqualLocal(
+    document.getElementById('ai-response-region').querySelectorAll('.ai-turn__note').length,
+    1,
+    'each answer must carry exactly one AI answer caution',
   );
   assertEqualLocal(
     document.getElementById('ai-response-region').querySelectorAll('.alert').length,
     0,
-    'no disclaimer note may render in the answer turn',
+    'the AI answer caution must be inline, not an alert panel',
   );
   assertContains(region, 'Sources consulted', 'sources label missing');
   assertContains(region, 'get_patient_lab_results', 'tool chip missing');
@@ -756,6 +762,26 @@ await check('AI panel history is filtered to the patient and grows without a rel
 
   const list = document.getElementById('ai-history-list');
   assertContains(textOf(list), 'What is the latest haemoglobin?', 'past patient question missing');
+  const storedDetail = list.querySelector('.ai-history__detail');
+  assert(storedDetail, 'saved history answer detail missing');
+  assertContains(textOf(storedDetail), 'AI-generated', 'saved history answer lacks AI-generated badge');
+  assertContains(
+    textOf(storedDetail),
+    'AI answers may be incomplete or wrong.',
+    'saved history answer lacks AI answer caution',
+  );
+  assertEqualLocal(
+    storedDetail.querySelectorAll('.badge--ai').length,
+    1,
+    'saved history answer must carry exactly one AI-generated badge',
+  );
+  await storedDetail.parentNode.querySelector('.ai-history__summary').dispatch('click');
+  await settle();
+  assertEqualLocal(
+    storedDetail.parentNode.querySelector('.ai-history__summary').getAttribute('aria-expanded'),
+    'true',
+    'saved history answer must expand to show its labelled detail',
+  );
 
   const input = document.getElementById('ai-question');
   input.value = 'What changed since the last visit?';

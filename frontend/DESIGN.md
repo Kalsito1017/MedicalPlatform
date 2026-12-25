@@ -26,9 +26,14 @@ subtitles, quick-action caveats, and the About dialog's disclaimer content
 (the dialog is now a plain **About** panel: product name/version + links to the
 public Privacy Policy and Terms pages; the `data-open-about` hook is
 unchanged). AI assistant
-answers no longer carry an AI badge or a model footer. The separate
-appointment-proposal card remains explicitly labelled **AI-generated** because
-it is a proposed clinical action awaiting human confirmation.
+answers no longer carry an AI badge or a model footer at the time of that
+decision. The separate appointment-proposal card remains explicitly labelled
+**AI-generated** because it is a proposed clinical action awaiting human
+confirmation.
+
+On **2026-12-25 the owner reversed that part of the decision for AI answers
+only** — see "AI answer labelling (2026-12-25)" below. All other demo,
+synthetic, provenance and disclaimer de-marking remains in force.
 
 Internal documentation stays honest: `docs/API.md`, the backend, and the repo
 docs continue to record that the data is synthetic. The API shapes follow the
@@ -45,7 +50,22 @@ word-bounded so "demographics" terminology is deliberately not matched.
 `terms.html` must state the synthetic-data scope, the absence of clinical
 approval, and clearly marked legal placeholders. They are excluded from the
 de-marking sweep and must be reviewed by qualified counsel before real use.
-Clinical and marketing surfaces remain de-marked.
+Clinical and marketing surfaces remain de-marked except for the AI answer
+labelling below.
+
+### AI answer labelling (owner, 2026-12-25)
+
+Reversing only the AI-answer portion of the 2026-10-30 de-marking decision,
+every AI answer — AI Patient, AI Assistant, saved history and threads — renders
+through `ui.assistantTurnHead()` and shows a visible **AI-generated** badge
+(`.badge--ai`) plus the short caution "AI answers may be incomplete or wrong."
+No model name or model footer is exposed. The appointment-proposal card remains
+labelled **AI-generated** because it is a proposed clinical action awaiting
+explicit confirmation. Demo/synthetic/provenance and broad disclaimer copy
+stays removed from all other surfaces; `privacy.html` and `terms.html` remain
+the legal exception. `tests/smoke.mjs` enforces the shared helper and the
+de-marking sweep, and the render tests assert the badge and caution on live
+answers, saved history and threads.
 
 ---
 
@@ -132,8 +152,9 @@ headings 700 weight, tight leading.
   `btn-ghost`, `btn-page`/`btn-icon` (pagination circles). Hover/active/focus
   states on all; `:focus-visible` ring is global.
 - **Badges / pills** — rounded-full, tinted background + saturated text:
-  `badge--ok/warn/alert/neutral/info/ai` (status + the appointment-proposal
-  "AI-generated" label; see "De-marking decision" above) and
+  `badge--ok/warn/alert/neutral/info/ai` (status + the shared "AI-generated"
+  label on every AI answer and the appointment-proposal card; see "AI answer
+  labelling" above) and
   `badge--role-doctor/nurse/clinical_admin` (the AdminPanel mockup's
   coloured role tags).
 - **Role mapping** — three roles only (owner decision, 2026-10-26; the

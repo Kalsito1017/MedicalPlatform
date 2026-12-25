@@ -64,6 +64,7 @@ export const BG = {
   "AI Patient response": "Отговор от AI пациента",
   "AI Patient unavailable": "AI пациент недостъпен",
   "AI Patient unavailable.": "AI пациентът е недостъпен.",
+  "AI answers may be incomplete or wrong.": "Отговорите на AI може да са непълни или неточни.",
   "AI and voice provider configuration": "Конфигурация на AI и гласовите доставчици",
   "AI assistant not available": "AI асистентът не е достъпен",
   "AI assistant unavailable": "AI асистентът е недостъпен",
