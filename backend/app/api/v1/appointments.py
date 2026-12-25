@@ -1,9 +1,9 @@
 """Authenticated appointment scheduling APIs.
 
-Ownership rule: a doctor can read/write only their own calendar; an Admin can
-act across doctors and must choose a doctor for writes/availability/slots.
-The acting identity always comes from the verified session, never from the
-request body or an AI interpretation.
+Ownership rule: a doctor can read/write only their own calendar; an Admin or
+policy-enabled Nurse scheduler can act across doctors and must choose a doctor
+for writes/availability/slots. The acting identity always comes from the
+verified session, never from the request body or an AI interpretation.
 
 Static routes (`/appointments/config`, `/availability`, `/slots`) are declared
 before the `/{appointment_id}` route so FastAPI does not swallow them as UUIDs.
@@ -43,6 +43,7 @@ from app.schemas.appointment import (
     AppointmentProposalOut,
     AppointmentUpdate,
     AvailabilityOut,
+    DoctorOptionOut,
     AvailabilityWrite,
     PatientSuggestionListOut,
     PatientSuggestionOut,
@@ -50,6 +51,8 @@ from app.schemas.appointment import (
     SlotsOut,
     TimeOffOut,
     TranscriptionCorrectionRequest,
+    WaitingRoomCountsOut,
+    WaitingRoomOut,
     TranscriptionCorrectionResponse,
     TranscriptionCorrectionSuggestionOut,
     WorkingHoursOut,
@@ -69,13 +72,23 @@ def _is_admin(principal: Principal) -> bool:
 
 
 def _is_read_all(principal: Principal) -> bool:
-    """Admin and nurse may read the clinic-wide schedule (nurse read-only).
+    """Admin and nurse may read the clinic-wide schedule.
 
-    Doctors remain restricted to their own calendar. Write routes still require
-    `appointment:write`, which the nurse role does not hold, so this helper
-    never widens a mutation.
+    Doctors remain restricted to their own calendar. Read access never widens a
+    mutation: every write route separately requires `appointment:write`.
     """
     return bool({"clinical_admin", "nurse"} & set(principal.roles))
+
+
+def _is_clinic_scheduler(principal: Principal) -> bool:
+    """Admin and nurse schedulers act across doctors and must name `doctor_id`.
+
+    A Doctor remains scoped to their own calendar. A Nurse reaches write routes
+    only with `appointment:write` (default on; Admin-configurable); when that
+    permission is absent the permission dependency rejects the request first.
+    """
+    roles = set(principal.roles)
+    return "clinical_admin" in roles or ("nurse" in roles and "doctor" not in roles)
 
 
 def _resolve_read_doctor_id(
@@ -92,7 +105,7 @@ def _resolve_read_doctor_id(
 def _resolve_doctor_id(
     principal: Principal, requested: uuid.UUID | None, *, required: bool
 ) -> uuid.UUID | None:
-    if _is_admin(principal):
+    if _is_clinic_scheduler(principal):
         if requested is None:
             if required:
                 raise ValidationFailed("doctor_id is required for this appointment action.")
@@ -123,6 +136,8 @@ def _appointment_out(row) -> AppointmentOut:
         patient_mrn=str(patient_mrn),
         doctor_display_name=str(doctor_name),
         calendar_removed_at=appointment.calendar_removed_at,
+        arrived_at=appointment.arrived_at,
+        roomed_at=appointment.roomed_at,
         created_at=appointment.created_at,
         updated_at=appointment.updated_at,
     )
@@ -194,14 +209,43 @@ async def _audit(
 
 @router.get("/appointments/config", response_model=AppointmentConfigOut)
 async def get_appointment_config(
-    principal: Principal = Depends(require_permission("appointment:read")),
+    db: DbSession,
+    _principal: Principal = Depends(require_permission("appointment:read")),
 ) -> AppointmentConfigOut:
     settings = get_settings()
+    doctors = await appointments_service.list_active_doctors(db)
     return AppointmentConfigOut(
         timezone=settings.clinic_timezone,
         max_duration_minutes=appointments_service.MAX_DURATION_MINUTES,
         max_range_days=appointments_service.MAX_RANGE_DAYS,
         history_max_range_days=appointments_service.HISTORY_MAX_RANGE_DAYS,
+        doctors=[DoctorOptionOut(**doctor) for doctor in doctors],
+    )
+
+
+@router.get("/appointments/waiting-room", response_model=WaitingRoomOut)
+async def get_waiting_room(
+    db: DbSession,
+    date: date_type | None = Query(default=None),
+    doctor_id: uuid.UUID | None = Query(default=None),
+    _unknown: None = Depends(reject_unknown_query("date", "doctor_id")),
+    principal: Principal = Depends(require_permission("appointment:read")),
+) -> WaitingRoomOut:
+    """Clinic-day waiting room list. Doctors: own; Admin/Nurse: clinic-wide optional filter."""
+    scoped_doctor = _resolve_read_doctor_id(principal, doctor_id, required=False)
+    day = date
+    if day is None:
+        day = appointments_service.utc_now().astimezone(
+            appointments_service.clinic_zone()
+        ).date()
+    rows, counts, zone = await appointments_service.get_waiting_room(
+        db, date_key=day, doctor_id=scoped_doctor
+    )
+    return WaitingRoomOut(
+        date=day.isoformat(),
+        timezone=zone,
+        counts=WaitingRoomCountsOut(**counts),
+        items=[_appointment_out(row) for row in rows],
     )
 
 
@@ -752,6 +796,8 @@ async def export_appointment_history_csv(
     labels = {
         "scheduled": "Scheduled",
         "confirmed": "Confirmed",
+        "arrived": "Arrived",
+        "in_room": "In room",
         "completed": "Completed",
         "cancelled": "Cancelled",
         "no_show": "No show",
@@ -872,7 +918,7 @@ async def update_appointment(
     principal: Principal = Depends(require_permission("appointment:write")),
 ) -> AppointmentOut:
     row = await appointments_service.get_appointment_with_names(db, appointment_id)
-    if row is None or (not _is_admin(principal) and row[0].doctor_id != principal.user_uuid):
+    if row is None or (not _is_clinic_scheduler(principal) and row[0].doctor_id != principal.user_uuid):
         raise NotFound()
     appointment = row[0]
     old_start = appointment.start_at
@@ -973,6 +1019,84 @@ async def update_appointment(
     return _appointment_out(fresh)
 
 
+@router.post("/appointments/{appointment_id}/check-in", response_model=AppointmentOut)
+async def check_in_appointment(
+    appointment_id: uuid.UUID,
+    db: DbSession,
+    request: Request,
+    request_id: RequestId,
+    principal: Principal = Depends(require_permission("appointment:write")),
+) -> AppointmentOut:
+    row = await appointments_service.get_appointment_with_names(db, appointment_id)
+    if row is None or (not _is_clinic_scheduler(principal) and row[0].doctor_id != principal.user_uuid):
+        raise NotFound()
+    appointment = row[0]
+    old_status = appointment.status
+    changed = await appointments_service.check_in_appointment(db, appointment)
+    if changed:
+        await appointments_service.add_appointment_event(
+            db,
+            appointment_id=appointment.id,
+            event_type="status_changed",
+            actor_user_id=principal.user_uuid,
+            request_id=request_id,
+            old_status=old_status,
+            new_status="arrived",
+        )
+    await _audit(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        action="appointment.check_in",
+        resource_type="appointment",
+        resource_id=str(appointment_id),
+        outcome="success",
+    )
+    fresh = await appointments_service.get_appointment_with_names(db, appointment_id)
+    assert fresh is not None
+    return _appointment_out(fresh)
+
+
+@router.post("/appointments/{appointment_id}/room", response_model=AppointmentOut)
+async def room_appointment(
+    appointment_id: uuid.UUID,
+    db: DbSession,
+    request: Request,
+    request_id: RequestId,
+    principal: Principal = Depends(require_permission("appointment:write")),
+) -> AppointmentOut:
+    row = await appointments_service.get_appointment_with_names(db, appointment_id)
+    if row is None or (not _is_clinic_scheduler(principal) and row[0].doctor_id != principal.user_uuid):
+        raise NotFound()
+    appointment = row[0]
+    old_status = appointment.status
+    changed = await appointments_service.room_appointment(db, appointment)
+    if changed:
+        await appointments_service.add_appointment_event(
+            db,
+            appointment_id=appointment.id,
+            event_type="status_changed",
+            actor_user_id=principal.user_uuid,
+            request_id=request_id,
+            old_status=old_status,
+            new_status="in_room",
+        )
+    await _audit(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        action="appointment.room",
+        resource_type="appointment",
+        resource_id=str(appointment_id),
+        outcome="success",
+    )
+    fresh = await appointments_service.get_appointment_with_names(db, appointment_id)
+    assert fresh is not None
+    return _appointment_out(fresh)
+
+
 @router.post("/appointments/{appointment_id}/cancel", response_model=AppointmentOut)
 async def cancel_appointment(
     appointment_id: uuid.UUID,
@@ -982,7 +1106,7 @@ async def cancel_appointment(
     principal: Principal = Depends(require_permission("appointment:write")),
 ) -> AppointmentOut:
     row = await appointments_service.get_appointment_with_names(db, appointment_id)
-    if row is None or (not _is_admin(principal) and row[0].doctor_id != principal.user_uuid):
+    if row is None or (not _is_clinic_scheduler(principal) and row[0].doctor_id != principal.user_uuid):
         raise NotFound()
     old_status = row[0].status
     changed = await appointments_service.cancel_appointment(db, row[0])

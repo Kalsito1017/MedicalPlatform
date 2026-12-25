@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 
 import * as api from './api.js';
+import { appointmentTypeLabel } from './appointment-types.js';
 import * as aiCitations from './ai-citations.js?v=20261203g';
 import * as aiHistory from './ai-history.js?v=20261203g';
 import * as aiJobs from './ai-jobs.js';
@@ -38,10 +39,17 @@ const state = {
   summary: null,
   aiTurns: [],
   aiPendingJobs: [],
+  aiStopped: [],
+  stoppingAiJobs: false,
+  followUpsPage: null,
   labsById: new Map(),
   prescriptionsById: new Map(),
   encountersById: new Map(),
   labsOffset: 0,
+  labsFilters: { abnormalOnly: false, fromDate: '', toDate: '' },
+  timelinePage: null,
+  timelineOffset: 0,
+  timelineFilters: { type: '', from: '', to: '' },
   prescriptionsOffset: 0,
   labsTotal: 0,
   prescriptionsTotal: 0,
@@ -141,6 +149,8 @@ const tabDataState = {
   labs: false,
   prescriptions: false,
   outcomes: false,
+  followups: false,
+  timeline: false,
   aiHistory: null, // Promise | null
 };
 
@@ -199,6 +209,11 @@ function normalizeLab(lab) {
     range: rangeText,
     status: firstValue(lab, ['status', 'flag', 'interpretation']),
     collected: firstValue(lab, ['collected_at', 'collected_date', 'collected', 'resulted_at', 'resulted_date']),
+    flag: firstValue(lab, ['flag']),
+    previousValue: firstValue(lab, ['previous_value_num']),
+    previousCollected: firstValue(lab, ['previous_collected_at']),
+    changeAbs: firstValue(lab, ['change_abs']),
+    changePct: firstValue(lab, ['change_pct']),
   };
 }
 
@@ -218,14 +233,37 @@ function normalizePrescription(rx) {
   };
 }
 
+const STATUS_LABELS = {
+  active: 'Active',
+  resolved: 'Resolved',
+  ruled_out: 'Ruled out',
+  'ruled out': 'Ruled out',
+  completed: 'Completed',
+  stopped: 'Stopped',
+  cancelled: 'Cancelled',
+  canceled: 'Cancelled',
+  final: 'Final',
+  preliminary: 'Preliminary',
+  pending: 'Pending',
+  normal: 'Normal',
+  abnormal: 'Abnormal',
+  high: 'High',
+  low: 'Low',
+  due: 'Due',
+  booked: 'Booked',
+  unknown: 'Unknown',
+};
+
 function statusBadge(status) {
-  const text = typeof status === 'string' && status.trim() !== '' ? status : null;
-  if (!text) return ui.el('span', { class: 'badge badge--neutral', text: 'Not recorded' });
-  const normalized = text.toLowerCase();
+  const raw = typeof status === 'string' && status.trim() !== '' ? status.trim() : null;
+  if (!raw) return ui.el('span', { class: 'badge badge--neutral', text: 'Not recorded' });
+  const normalized = raw.toLowerCase();
+  const text = STATUS_LABELS[normalized] || raw;
   let variant = 'neutral';
   if (['normal', 'active', 'completed', 'ok', 'final'].includes(normalized)) variant = 'ok';
   else if (['high', 'low', 'abnormal', 'critical', 'stopped', 'cancelled', 'canceled'].includes(normalized)) variant = 'alert';
-  else if (['pending', 'in_progress', 'draft', 'on_hold'].includes(normalized)) variant = 'warn';
+  else if (['pending', 'in_progress', 'draft', 'on_hold', 'due'].includes(normalized)) variant = 'warn';
+  else if (normalized === 'booked') variant = 'info';
   return ui.el('span', { class: `badge badge--${variant}`, text });
 }
 
@@ -795,15 +833,6 @@ async function renderLabTrends(payload) {
     return;
   }
 
-  region.append(
-    ui.el('div', { class: 'lab-summary-head' },
-      ui.el('h3', { class: 'lab-summary-title', text: 'Lab Results Summary' }),
-      ui.el('p', {
-        class: 'field-hint',
-        text: 'One chart per test. Shaded bands show the recorded reference range; values are plotted on each test\u2019s own scale.',
-      }),
-    ),
-  );
   const gridHost = ui.el('div', { class: 'lab-chart-grid-host' });
   region.append(gridHost);
 
@@ -985,6 +1014,86 @@ function loadOutcomes() {
   );
 }
 
+function labsFiltersActive() {
+  const filters = state.labsFilters || {};
+  return Boolean(filters.abnormalOnly || filters.fromDate || filters.toDate);
+}
+
+function labFilterQuery() {
+  const filters = state.labsFilters || {};
+  const query = { limit: PAGE_SIZE, offset: state.labsOffset };
+  if (filters.abnormalOnly) query.abnormal_only = 'true';
+  if (filters.fromDate) query.from_date = filters.fromDate;
+  if (filters.toDate) query.to_date = filters.toDate;
+  return query;
+}
+
+function initLabsFilters() {
+  const abnormal = document.getElementById('labs-abnormal-only');
+  const fromDate = document.getElementById('labs-from-date');
+  const toDate = document.getElementById('labs-to-date');
+  const clear = document.getElementById('labs-filters-clear');
+  if (!abnormal && !fromDate && !toDate && !clear) return;
+  const apply = () => {
+    state.labsFilters = {
+      abnormalOnly: Boolean(abnormal && abnormal.checked),
+      fromDate: fromDate ? String(fromDate.value || '') : '',
+      toDate: toDate ? String(toDate.value || '') : '',
+    };
+    state.labsOffset = 0;
+    loadLabs();
+  };
+  if (abnormal) abnormal.addEventListener('change', apply);
+  if (fromDate) fromDate.addEventListener('change', apply);
+  if (toDate) toDate.addEventListener('change', apply);
+  if (clear) {
+    clear.addEventListener('click', () => {
+      if (abnormal) abnormal.checked = false;
+      if (fromDate) fromDate.value = '';
+      if (toDate) toDate.value = '';
+      apply();
+    });
+  }
+}
+
+function formatLabDeltaNumber(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value ?? '');
+  return number.toLocaleString(undefined, { maximumFractionDigits: 3 });
+}
+
+function labChangeCell(lab) {
+  if (lab.changeAbs == null && lab.changePct == null) {
+    return ui.el('td', { 'data-label': 'Change' },
+      ui.el('span', { class: 'text-muted', text: 'No previous result' }),
+    );
+  }
+  const delta = Number(lab.changeAbs);
+  const pct = lab.changePct == null ? null : Number(lab.changePct);
+  const direction = Number.isFinite(delta) && delta < 0 ? 'down' : (Number.isFinite(delta) && delta > 0 ? 'up' : 'flat');
+  const arrow = direction === 'up' ? '↑' : direction === 'down' ? '↓' : '→';
+  const deltaText = Number.isFinite(delta)
+    ? `${delta > 0 ? '+' : ''}${formatLabDeltaNumber(delta)}`
+    : String(lab.changeAbs);
+  const pctText = pct != null && Number.isFinite(pct)
+    ? ` (${pct > 0 ? '+' : ''}${formatLabDeltaNumber(pct)}%)`
+    : '';
+  const previousText = lab.previousValue != null
+    ? `Prev ${formatLabDeltaNumber(lab.previousValue)} · `
+    : '';
+  const when = lab.previousCollected ? ` · ${ui.displayDate(lab.previousCollected)}` : '';
+  const title = lab.previousValue != null
+    ? `Previous result: ${formatLabDeltaNumber(lab.previousValue)}${when}`
+    : 'Previous result recorded';
+  return ui.el('td', { 'data-label': 'Change' },
+    ui.el('span', {
+      class: `lab-delta lab-delta--${direction}`,
+      title,
+      text: `${previousText}${deltaText}${pctText} ${arrow}`,
+    }),
+  );
+}
+
 function renderLabs(page) {
   state.labsPage = page;
   const region = document.getElementById('labs-region');
@@ -997,11 +1106,17 @@ function renderLabs(page) {
   }
 
   if (labs.length === 0) {
-    ui.renderEmptyState(region, {
-      title: 'No lab results',
-      message: 'No lab results are recorded for this patient.',
-      headingTag: 'h3',
-    });
+    ui.renderEmptyState(region, labsFiltersActive()
+      ? {
+          title: 'No matching lab results',
+          message: 'No lab results match these filters. Clear or adjust the filters.',
+          headingTag: 'h3',
+        }
+      : {
+          title: 'No lab results',
+          message: 'No lab results are recorded for this patient.',
+          headingTag: 'h3',
+        });
     return;
   }
 
@@ -1011,6 +1126,7 @@ function renderLabs(page) {
       ui.el('tr', {},
         ui.el('th', { scope: 'col', text: 'Test' }),
         ui.el('th', { scope: 'col', text: 'Value' }),
+        ui.el('th', { scope: 'col', text: 'Change' }),
         ui.el('th', { scope: 'col', text: 'Unit' }),
         ui.el('th', { scope: 'col', text: 'Reference range' }),
         ui.el('th', { scope: 'col', text: 'Status' }),
@@ -1022,6 +1138,7 @@ function renderLabs(page) {
       return ui.el('tr', {},
         ui.el('td', { 'data-label': 'Test', text: lab.name }),
         ui.el('td', { 'data-label': 'Value', text: lab.value != null ? String(lab.value) : 'Not recorded' }),
+        labChangeCell(lab),
         ui.el('td', { 'data-label': 'Unit', text: lab.unit || 'Not recorded' }),
         ui.el('td', { 'data-label': 'Reference range', text: lab.range || 'Not recorded' }),
         ui.el('td', { 'data-label': 'Status' }, statusBadge(lab.status)),
@@ -1125,10 +1242,471 @@ function renderPrescriptions(page) {
   });
 }
 
+/* ------------------------------------------------------------ follow-ups */
+
+function followUpsCacheKey() {
+  return cache.keyFor(`/patients/${encodeURIComponent(state.patientId)}/follow-ups`, {
+    limit: 100,
+    offset: 0,
+  });
+}
+
+function loadFollowUps() {
+  const region = document.getElementById('followups-region');
+  if (!region) return;
+  loadSection(
+    region,
+    followUpsCacheKey(),
+    () => api.get(`/patients/${encodeURIComponent(state.patientId)}/follow-ups`, {
+      limit: 100,
+      offset: 0,
+    }),
+    renderFollowUps,
+    { loadingLabel: 'Loading follow-ups' },
+  );
+}
+
+function followUpStatusBadge(entry) {
+  if (entry && entry.overdue) {
+    return ui.el('span', { class: 'badge badge--alert', text: i18n.t('Overdue') });
+  }
+  return statusBadge(entry && entry.status);
+}
+
+async function updateFollowUp(entry, status, button) {
+  if (!entry || !entry.id) return;
+  if (button) button.disabled = true;
+  try {
+    await api.patch(
+      `/patients/${encodeURIComponent(state.patientId)}/follow-ups/${encodeURIComponent(entry.id)}`,
+      { status },
+    );
+    cache.invalidate(followUpsCacheKey());
+    const page = await api.get(`/patients/${encodeURIComponent(state.patientId)}/follow-ups`, {
+      limit: 100,
+      offset: 0,
+    });
+    const statusNode = document.getElementById('followups-status');
+    if (statusNode) statusNode.textContent = i18n.t('Follow-up updated.');
+    renderFollowUps(page);
+  } catch (error) {
+    if (button) button.disabled = false;
+    toast.showToast({ message: api.describeApiError(error).message, tone: 'error' });
+  }
+}
+
+function renderFollowUps(page) {
+  const region = document.getElementById('followups-region');
+  if (!region) return;
+  state.followUpsPage = page;
+  const items = Array.isArray(page && page.items) ? page.items : [];
+  ui.clear(region);
+  if (items.length === 0) {
+    ui.renderEmptyState(region, {
+      title: 'No follow-ups recorded',
+      message: 'No follow-up requirements have been recorded for this patient.',
+      headingTag: 'h3',
+    });
+    return;
+  }
+  const canWrite = auth.hasPermission(state.user, 'followup:write');
+  const list = ui.el('ul', { class: 'followup-list' });
+  for (const entry of items) {
+    const actions = ui.el('div', { class: 'followup-item__actions' });
+    let actionCount = 0;
+    if (canWrite) {
+      const addAction = (label, status) => {
+        actionCount += 1;
+        const button = ui.el('button', {
+          class: 'btn btn-secondary btn-sm hit-slop',
+          type: 'button',
+          onClick: () => {
+            void updateFollowUp(entry, status, button);
+          },
+        }, label);
+        actions.append(button);
+      };
+      if (entry.status === 'due') addAction('Mark booked', 'booked');
+      if (entry.status === 'due' || entry.status === 'booked') {
+        addAction('Mark completed', 'completed');
+        addAction('Cancel', 'cancelled');
+      } else if (entry.status === 'completed' || entry.status === 'cancelled') {
+        addAction('Reopen', 'due');
+      }
+    }
+    list.append(ui.el('li', {
+      class: `followup-item${entry.overdue ? ' followup-item--overdue' : ''}${entry.status === 'completed' || entry.status === 'cancelled' ? ' followup-item--terminal' : ''}`,
+    },
+      ui.el('div', { class: 'followup-item__main' },
+        ui.el('p', { class: 'followup-item__reason', text: entry.reason || 'Follow-up', 'data-no-i18n': '' }),
+        ui.el('p', { class: 'followup-item__meta' },
+          ui.el('span', { text: `${i18n.t('Due')}: ${ui.displayDate(entry.due_date) || 'Not recorded'}` }),
+          entry.lab_result_id
+            ? ui.el('span', { class: 'badge badge--info', text: i18n.t('Linked lab') })
+            : null,
+          followUpStatusBadge(entry),
+        ),
+      ),
+      actionCount > 0 ? actions : null,
+    ));
+  }
+  region.append(list);
+}
+
+function initFollowUps() {
+  const form = document.getElementById('followup-form');
+  if (!form) return;
+  if (!auth.hasPermission(state.user, 'followup:write')) {
+    form.hidden = true;
+    return;
+  }
+  form.hidden = false;
+  const reasonInput = document.getElementById('followup-reason');
+  const dueInput = document.getElementById('followup-due-date');
+  const errorNode = document.getElementById('followup-error');
+  const submit = document.getElementById('followup-submit');
+  if (!reasonInput || !dueInput || !submit) return;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const reason = reasonInput.value.trim();
+    const dueDate = dueInput.value;
+    if (errorNode) {
+      errorNode.hidden = true;
+      errorNode.textContent = '';
+    }
+    if (!reason) {
+      if (errorNode) {
+        errorNode.textContent = i18n.t('Enter a follow-up reason.');
+        errorNode.hidden = false;
+      }
+      reasonInput.focus();
+      return;
+    }
+    if (!dueDate) {
+      if (errorNode) {
+        errorNode.textContent = i18n.t('Choose a due date.');
+        errorNode.hidden = false;
+      }
+      dueInput.focus();
+      return;
+    }
+    ui.setBusy(submit, true, 'Adding…');
+    try {
+      await api.post(`/patients/${encodeURIComponent(state.patientId)}/follow-ups`, {
+        reason,
+        due_date: dueDate,
+      });
+      reasonInput.value = '';
+      dueInput.value = '';
+      cache.invalidate(followUpsCacheKey());
+      const page = await api.get(`/patients/${encodeURIComponent(state.patientId)}/follow-ups`, {
+        limit: 100,
+        offset: 0,
+      });
+      const statusNode = document.getElementById('followups-status');
+      if (statusNode) statusNode.textContent = i18n.t('Follow-up added.');
+      renderFollowUps(page);
+    } catch (error) {
+      if (errorNode) {
+        errorNode.textContent = api.describeApiError(error).message;
+        errorNode.hidden = false;
+      }
+      toast.showToast({ message: api.describeApiError(error).message, tone: 'error' });
+    } finally {
+      ui.setBusy(submit, false);
+    }
+  });
+}
+
+/* ------------------------------------------------------------- timeline */
+
+const TIMELINE_KIND_LABELS = {
+  encounter: 'Encounter',
+  lab: 'Lab result',
+  prescription: 'Prescription',
+  followup: 'Follow-up',
+  appointment: 'Appointment',
+  note: 'Clinical note',
+};
+const TIMELINE_KIND_ICONS = {
+  encounter: 'calendar',
+  lab: 'flask',
+  prescription: 'capsule',
+  followup: 'check',
+  appointment: 'calendar',
+  note: 'clipboard',
+};
+const TIMELINE_KIND_TABS = {
+  encounter: 'tab-encounters',
+  lab: 'tab-labs',
+  prescription: 'tab-prescriptions',
+  followup: 'tab-followups',
+  appointment: null,
+  note: null,
+};
+const NOTE_TYPE_LABELS = {
+  progress_note: 'Progress note',
+  consult_note: 'Consult note',
+  telehealth_note: 'Telehealth note',
+  nurse_note: 'Nurse note',
+};
+
+function timelineQuery() {
+  const query = {
+    limit: PAGE_SIZE,
+    offset: state.timelineOffset,
+  };
+  if (state.timelineFilters.type) query.types = state.timelineFilters.type;
+  if (state.timelineFilters.from) query.from_date = state.timelineFilters.from;
+  if (state.timelineFilters.to) query.to_date = state.timelineFilters.to;
+  return query;
+}
+
+function timelineCacheKey() {
+  return cache.keyFor(
+    `/patients/${encodeURIComponent(state.patientId)}/timeline`,
+    timelineQuery(),
+  );
+}
+
+function loadTimeline() {
+  const region = document.getElementById('timeline-region');
+  if (!region) return;
+  const query = timelineQuery();
+  loadSection(
+    region,
+    timelineCacheKey(),
+    () => api.get(`/patients/${encodeURIComponent(state.patientId)}/timeline`, query),
+    renderTimeline,
+    { loadingLabel: 'Loading timeline' },
+  );
+}
+
+function timelineDate(item, withTime = true) {
+  if (item.date_precision === 'date') return ui.displayDate(item.occurred_at) || '—';
+  return (withTime ? ui.formatDateTime(item.occurred_at) : ui.formatDate(item.occurred_at)) || '—';
+}
+
+function openTimelineNote(item) {
+  const body = ui.el('div', { class: 'timeline-note-dialog' });
+  const loading = ui.el('p', { class: 'text-muted', text: i18n.t('Loading note…') });
+  body.append(loading);
+  const closeButton = ui.el('button', {
+    class: 'btn btn-primary',
+    type: 'button',
+    onClick: () => handle.close(),
+  }, i18n.t('Close'));
+  const handle = ui.openDialog({
+    title: i18n.t('Clinical note'),
+    bodyNodes: [body],
+    actionNodes: [closeButton],
+  });
+  api.get(`/patients/${encodeURIComponent(state.patientId)}/notes/${encodeURIComponent(item.id)}`)
+    .then((note) => {
+      ui.clear(body);
+      body.append(
+        ui.el('p', { class: 'field-hint', text: `${ui.formatDateTime(note.created_at)}${note.author_display_name ? ` · ${note.author_display_name}` : ''}` }),
+        ui.el('h3', { text: i18n.t(NOTE_TYPE_LABELS[note.note_type] || note.note_type) }),
+        ui.el('h4', { text: i18n.t('Symptoms') }),
+        ui.el('p', { text: note.symptoms || i18n.t('Not recorded') }),
+        ui.el('h4', { text: i18n.t('Assessment') }),
+        ui.el('p', { text: note.assessment || i18n.t('Not recorded') }),
+        ui.el('h4', { text: i18n.t('Proposed plan') }),
+        ui.el('p', { text: note.proposed_plan || i18n.t('Not recorded') }),
+        ui.el('h4', { text: i18n.t('Note body') }),
+        ui.el('p', { text: note.body || i18n.t('Not recorded') }),
+      );
+    })
+    .catch((error) => {
+      ui.clear(body);
+      body.append(ui.el('p', { class: 'field-error', role: 'alert', text: api.describeApiError(error).message }));
+    });
+}
+
+function timelineDetailNodes(item) {
+  const nodes = [];
+  if (item.kind === 'lab') {
+    const value = item.lab_value_num != null
+      ? `${item.lab_value_num}${item.lab_unit ? ` ${item.lab_unit}` : ''}`
+      : (item.lab_value_text || i18n.t('Not recorded'));
+    const reviewLabels = {
+      open: 'Open',
+      acknowledged: 'Acknowledged',
+      followed_up: 'Follow-up linked',
+      reviewed: 'Reviewed',
+    };
+    nodes.push(ui.el('p', { class: 'timeline-item__detail' },
+      ui.el('strong', { text: value }),
+      item.lab_flag ? ui.el('span', { class: `badge ${item.lab_flag === 'normal' ? 'badge--ok' : 'badge--warn'}`, text: i18n.t(item.lab_flag === 'high' ? 'High' : item.lab_flag === 'low' ? 'Low' : item.lab_flag === 'normal' ? 'Normal' : 'Unclassified') }) : null,
+      item.lab_ref_low != null || item.lab_ref_high != null
+        ? ui.el('span', { class: 'text-muted', text: `${i18n.t('Reference')}: ${item.lab_ref_low ?? '—'} – ${item.lab_ref_high ?? '—'}` })
+        : null,
+    ));
+    if (item.lab_review_status) {
+      nodes.push(ui.el('p', { class: 'timeline-item__detail' },
+        ui.el('span', {
+          class: `badge ${item.lab_review_status === 'reviewed' ? 'badge--ok' : 'badge--info'}`,
+          text: i18n.t(reviewLabels[item.lab_review_status] || item.lab_review_status),
+        }),
+        item.lab_follow_up_status && item.lab_follow_up_status !== 'cancelled'
+          ? ui.el('span', { class: 'badge badge--neutral', text: `${i18n.t('Follow-up')}: ${i18n.t(item.lab_follow_up_status)}` })
+          : item.lab_follow_up_status === 'cancelled'
+            ? ui.el('span', { class: 'badge badge--alert', text: i18n.t('Follow-up cancelled — action needed') })
+            : null,
+      ));
+    }
+  } else if (item.kind === 'prescription') {
+    if (item.subtitle) nodes.push(ui.el('p', { class: 'timeline-item__detail', text: item.subtitle, 'data-no-i18n': '' }));
+  } else if (item.kind === 'followup') {
+    if (item.lab_result_id) {
+      nodes.push(ui.el('p', { class: 'timeline-item__detail' },
+        ui.el('span', { class: 'badge badge--info', text: i18n.t('Linked lab') }),
+      ));
+    }
+    const parts = [];
+    if (item.follow_up_due_date) parts.push(`${i18n.t('Due date')}: ${ui.displayDate(item.follow_up_due_date)}`);
+    if (item.status) parts.push(i18n.t(item.status));
+    if (parts.length) nodes.push(ui.el('p', { class: 'timeline-item__detail', text: parts.join(' · ') }));
+  } else if (item.kind === 'appointment') {
+    if (item.doctor_display_name) nodes.push(ui.el('p', { class: 'timeline-item__detail', text: item.doctor_display_name, 'data-no-i18n': '' }));
+  } else if (item.kind === 'note') {
+    if (item.author_display_name) nodes.push(ui.el('p', { class: 'timeline-item__detail', text: item.author_display_name, 'data-no-i18n': '' }));
+  } else if (item.kind === 'encounter' && item.subtitle) {
+    nodes.push(ui.el('p', { class: 'timeline-item__detail timeline-item__summary', text: item.subtitle, 'data-no-i18n': '' }));
+  }
+  if (item.status && item.kind !== 'followup') {
+    nodes.push(ui.el('span', { class: 'badge badge--neutral', text: i18n.t(item.status) }));
+  }
+  return nodes;
+}
+
+function renderTimeline(page) {
+  const region = document.getElementById('timeline-region');
+  if (!region) return;
+  state.timelinePage = page;
+  const items = Array.isArray(page && page.items) ? page.items : [];
+  ui.clear(region);
+  if (items.length === 0) {
+    ui.renderEmptyState(region, {
+      title: 'No timeline events found',
+      message: 'No recorded events match these filters.',
+      headingTag: 'h3',
+    });
+  } else {
+    const list = ui.el('ol', { class: 'timeline-list', 'aria-label': i18n.t('Patient timeline') });
+    for (const item of items) {
+      let title = item.title || '';
+      if (item.kind === 'appointment') title = appointmentTypeLabel(item.title, i18n.t('Appointment'));
+      if (item.kind === 'note') title = i18n.t(NOTE_TYPE_LABELS[item.note_type] || item.note_type || 'Clinical note');
+      const kindLabel = i18n.t(TIMELINE_KIND_LABELS[item.kind] || item.kind);
+      const actions = ui.el('div', { class: 'timeline-item__actions' });
+      if (item.kind === 'note') {
+        actions.append(ui.el('button', {
+          class: 'btn btn-secondary btn-sm hit-slop',
+          type: 'button',
+          'aria-label': `${i18n.t('Open note')} ${item.title} ${timelineDate(item)}`,
+          onClick: () => openTimelineNote(item),
+        }, i18n.t('Open note')));
+      } else {
+        const tabId = TIMELINE_KIND_TABS[item.kind];
+        if (tabId) {
+          actions.append(ui.el('button', {
+            class: 'btn btn-secondary btn-sm hit-slop',
+            type: 'button',
+            'aria-label': `${i18n.t('Open section')} — ${kindLabel}: ${title}`,
+            onClick: () => document.getElementById(tabId)?.click(),
+          }, i18n.t('Open section')));
+        } else if (item.kind === 'appointment') {
+          actions.append(ui.el('a', {
+            class: 'btn btn-secondary btn-sm hit-slop',
+            href: `appointments.html?appointment=${encodeURIComponent(item.id)}`,
+            'aria-label': `${i18n.t('Open appointment')} — ${title} ${timelineDate(item)}`,
+          }, i18n.t('Open appointment')));
+        }
+      }
+      const card = ui.el('li', {
+        class: `timeline-item timeline-item--${item.kind}`,
+        'data-kind': item.kind,
+      },
+        ui.el('span', { class: 'timeline-item__marker', 'aria-hidden': 'true' }, ui.icon(TIMELINE_KIND_ICONS[item.kind] || 'clock', 'icon--sm')),
+        ui.el('article', { class: 'card timeline-item__card' },
+          ui.el('div', { class: 'timeline-item__head' },
+            ui.el('span', { class: 'badge badge--neutral', text: kindLabel }),
+            ui.el('time', {
+              class: 'timeline-item__time',
+              datetime: item.occurred_at,
+              text: timelineDate(item),
+            }),
+          ),
+          ui.el('h3', { class: 'timeline-item__title', text: title, 'data-no-i18n': item.kind === 'followup' ? '' : null }),
+          item.subtitle && ['lab', 'prescription', 'appointment', 'note'].includes(item.kind)
+            ? ui.el('p', { class: 'timeline-item__subtitle', text: item.subtitle, 'data-no-i18n': '' })
+            : null,
+          ...timelineDetailNodes(item),
+          actions,
+        ),
+      );
+      list.append(card);
+    }
+    region.append(list);
+  }
+  const paginationHost = document.getElementById('timeline-pagination');
+  if (paginationHost) {
+    ui.clear(paginationHost);
+    ui.renderPagination(paginationHost, {
+      total: Number(page && page.total) || items.length,
+      limit: PAGE_SIZE,
+      offset: state.timelineOffset,
+      count: items.length,
+      itemLabel: 'timeline events',
+      onChange: (nextOffset) => {
+        state.timelineOffset = nextOffset;
+        loadTimeline();
+      },
+    });
+  }
+}
+
+function initTimelineFilters() {
+  const form = document.getElementById('timeline-filters');
+  if (!form) return;
+  const typeInput = document.getElementById('timeline-type');
+  const fromInput = document.getElementById('timeline-from');
+  const toInput = document.getElementById('timeline-to');
+  const statusNode = document.getElementById('timeline-status');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (fromInput && toInput && fromInput.value && toInput.value && fromInput.value > toInput.value) {
+      if (statusNode) {
+        statusNode.textContent = i18n.t('From date must be on or before To date.');
+      }
+      return;
+    }
+    if (statusNode) statusNode.textContent = '';
+    state.timelineFilters = {
+      type: typeInput ? typeInput.value : '',
+      from: fromInput ? fromInput.value : '',
+      to: toInput ? toInput.value : '',
+    };
+    state.timelineOffset = 0;
+    tabDataState.timeline = true;
+    loadTimeline();
+  });
+  document.getElementById('timeline-clear')?.addEventListener('click', () => {
+    if (typeInput) typeInput.value = '';
+    if (fromInput) fromInput.value = '';
+    if (toInput) toInput.value = '';
+    if (statusNode) statusNode.textContent = '';
+    state.timelineFilters = { type: '', from: '', to: '' };
+    state.timelineOffset = 0;
+    loadTimeline();
+  });
+}
+
 /* ------------------------------------------------------------ data loads */
 
 function loadLabs() {
-  const query = { limit: PAGE_SIZE, offset: state.labsOffset };
+  const query = labFilterQuery();
   loadSection(
     document.getElementById('labs-region'),
     cache.keyFor(`/patients/${encodeURIComponent(state.patientId)}/labs`, query),
@@ -1315,6 +1893,9 @@ ui.onReady(async () => {
   initPrintAction(user);
   initRemoveAction(user);
   initCitationNavigation();
+  initLabsFilters();
+  initFollowUps();
+  initTimelineFilters();
   initTabs({ onActivate: ensureTabData });
   document.addEventListener('medicore:languagechange', refreshClinicalSectionsForLanguage);
 
@@ -1417,6 +1998,20 @@ function ensureTabData(tab, previous) {
     }
     return;
   }
+  if (id === 'tab-followups') {
+    if (!tabDataState.followups) {
+      tabDataState.followups = true;
+      loadFollowUps();
+    }
+    return;
+  }
+  if (id === 'tab-timeline') {
+    if (!tabDataState.timeline) {
+      tabDataState.timeline = true;
+      loadTimeline();
+    }
+    return;
+  }
   if (id === 'tab-ai-patient') {
     ensureAiHistory();
     void loadPendingAiJobs().then(() => {
@@ -1431,6 +2026,8 @@ function refreshClinicalSectionsForLanguage() {
   if (state.prescriptionsPage) renderPrescriptions(state.prescriptionsPage);
   if (state.labTrendsPayload) void renderLabTrends(state.labTrendsPayload);
   if (state.outcomesPayload) void renderOutcomes(state.outcomesPayload);
+  if (state.followUpsPage) renderFollowUps(state.followUpsPage);
+  if (state.timelinePage) renderTimeline(state.timelinePage);
 }
 
 function initTabs({ onActivate } = {}) {
@@ -1584,7 +2181,6 @@ const aiRequest = { controller: null, following: true, last: null };
 const patientVoice = {
   input: null,
   patientId: null,
-  followsInterface: true,
   pending: false,
   edited: false,
   pendingText: '',
@@ -1597,13 +2193,85 @@ const VOICE_TRANSCRIPT_READY = 'Voice transcript ready. Review and edit it, then
 // prescription, and encounter reads). Nothing decorative, nothing automated.
 const SUMMARY_QUESTION =
   'Summarize this patient: active problems, latest lab results, current medications, and the proposed plan.';
-let patientSuggestionsExpanded = true;
+let patientSuggestionsExpanded = false;
+let patientMoreExpanded = false;
 
 const PATIENT_SUGGESTIONS = [
   'What are the latest abnormal results?',
   'Current medications and proposed plan?',
   'What changed since the last visit?',
   'What recent encounters are recorded?',
+];
+
+// Compact, context-gated quick actions. `question` is what the doctor sees /
+// reviews in the composer; overview deliberately sends its canonical structured
+// prompt directly (the internal prompt never enters the field).
+const PATIENT_QUICK_ACTIONS = [
+  {
+    id: 'overview',
+    label: 'Patient Overview',
+    question: SUMMARY_QUESTION,
+    icon: 'sparkles',
+    primary: true,
+    available: () => true,
+    direct: true,
+  },
+  {
+    id: 'labs',
+    label: 'Lab Review',
+    question: 'What are the latest laboratory results?',
+    icon: 'flask',
+    group: 'default',
+    available: (ctx) => ctx.hasLabs,
+  },
+  {
+    id: 'trends',
+    label: 'Compare Trends',
+    question: 'How have the laboratory results changed over time?',
+    icon: 'chart',
+    group: 'default',
+    available: (ctx) => ctx.hasTrends,
+  },
+  {
+    id: 'medications',
+    label: 'Medication Review',
+    question: 'What medications is this patient taking?',
+    icon: 'capsule',
+    group: 'default',
+    available: (ctx) => ctx.hasMedications,
+  },
+  {
+    id: 'timeline',
+    label: 'Clinical Timeline',
+    question: 'What is the clinical timeline for this patient?',
+    icon: 'calendar',
+    group: 'more',
+    available: (ctx) => ctx.hasTimeline,
+  },
+  {
+    id: 'encounters',
+    label: 'Review Recent Encounters',
+    question: 'What recent encounters are recorded?',
+    icon: 'clipboard',
+    group: 'more',
+    available: (ctx) => ctx.hasEncounters,
+  },
+  {
+    id: 'vitals',
+    label: 'Review Patient Vitals',
+    question: 'What are the recorded vital signs?',
+    icon: 'chart',
+    group: 'more',
+    available: (ctx) => ctx.hasVitals,
+  },
+  {
+    id: 'problems',
+    label: 'Review Recorded Problems',
+    question: 'What recorded problems does this patient have?',
+    icon: 'clipboard',
+    group: 'more',
+    available: (ctx) => ctx.hasProblems,
+  },
 ];
 
 function setAiStatus(message) {
@@ -1658,6 +2326,21 @@ function syncSendButton() {
   submit.setAttribute('title', i18n.t(key));
 }
 
+function activePatientPendingJobs() {
+  return (Array.isArray(state.aiPendingJobs) ? state.aiPendingJobs : []).filter((entry) => (
+    entry && entry.job
+      && (entry.job.status === 'queued' || entry.job.status === 'running')
+  ));
+}
+
+function syncPatientStopControl() {
+  const busy = Boolean(aiRequest.controller) || activePatientPendingJobs().length > 0;
+  const submit = document.getElementById('ai-submit');
+  const stop = document.getElementById('ai-stop');
+  if (submit) submit.hidden = busy;
+  if (stop) stop.hidden = !busy;
+}
+
 function syncQuestionCounter() {
   const input = document.getElementById('ai-question');
   const submit = document.getElementById('ai-submit');
@@ -1684,6 +2367,7 @@ function syncQuestionCounter() {
     || Boolean(aiRequest.controller)
     || Boolean(patientVoice.input && patientVoice.input.isBusy());
   syncSendButton();
+  syncPatientStopControl();
 }
 
 function setPatientVoiceComposerState(voiceState) {
@@ -1712,39 +2396,24 @@ function setPatientVoiceComposerState(voiceState) {
 function initPatientVoice(user) {
   const buttonHost = document.getElementById('ai-voice-button');
   const surfaceHost = document.getElementById('ai-voice-surface-host');
-  const languageSelect = document.getElementById('ai-voice-language');
   const help = document.getElementById('ai-voice-help');
   if (!buttonHost || !surfaceHost) return;
 
   if (!auth.hasPermission(user, 'appointment:write')) {
     buttonHost.hidden = true;
     surfaceHost.hidden = true;
-    if (languageSelect) languageSelect.hidden = true;
     return;
   }
 
   buttonHost.hidden = false;
   surfaceHost.hidden = false;
-  if (languageSelect) languageSelect.hidden = false;
+  // Voice transcriptions follow the active interface language (EN or BG)
+  // automatically; the AI composer has no spoken-language selector.
   let voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
-  if (languageSelect) {
-    languageSelect.value = voiceLanguage;
-    languageSelect.addEventListener('change', () => {
-      const next = ['auto', 'en', 'bg'].includes(languageSelect.value)
-        ? languageSelect.value
-        : 'auto';
-      patientVoice.followsInterface = false;
-      voiceLanguage = next;
-      if (patientVoice.input) patientVoice.input.setLanguage(next);
-    });
-  }
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('medicore:languagechange', () => {
-      if (patientVoice.followsInterface) {
-        voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
-        if (languageSelect) languageSelect.value = voiceLanguage;
-        if (patientVoice.input) patientVoice.input.setLanguage(voiceLanguage);
-      }
+      voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
+      if (patientVoice.input) patientVoice.input.setLanguage(voiceLanguage);
       if (help && !help.hidden) help.textContent = i18n.t(VOICE_TRANSCRIPT_READY);
     });
   }
@@ -1914,6 +2583,7 @@ async function loadPendingAiJobs() {
   } catch {
     // A recovery read is best-effort; the normal transcript remains usable.
   }
+  syncPatientStopControl();
 }
 
 async function handlePatientJobFinished(event) {
@@ -1921,7 +2591,13 @@ async function handlePatientJobFinished(event) {
   if (!job || !job.patient_id || String(job.patient_id) !== String(state.patientId)) return;
   const index = state.aiPendingJobs.findIndex((entry) => String(entry.job.id) === String(job.id));
   if (index >= 0) state.aiPendingJobs.splice(index, 1);
+  syncPatientStopControl();
   if (job.status === 'failed') {
+    if (job.error && job.error.code === 'cancelled') {
+      renderAiTranscript();
+      setAiStatus('Request stopped.');
+      return;
+    }
     renderAiTranscript();
     const region = document.getElementById('ai-response-region');
     if (region) {
@@ -1957,6 +2633,7 @@ async function openPatientJobDeepLink() {
     if (!job || !job.patient_id || String(job.patient_id) !== String(state.patientId)) return;
     if (job.status === 'queued' || job.status === 'running') {
       ensurePatientPendingJob(job);
+      syncPatientStopControl();
       renderAiTranscript();
       return;
     }
@@ -1967,6 +2644,17 @@ async function openPatientJobDeepLink() {
       return;
     }
     if (job.status === 'failed') {
+      if (job.error && job.error.code === 'cancelled') {
+        state.aiStopped = [...state.aiStopped, {
+          question: typeof job.question === 'string' ? job.question : '',
+          fromVoice: job.source === 'voice',
+          meta: null,
+          at: job.created_at || new Date().toISOString(),
+        }];
+        renderAiTranscript();
+        setAiStatus('Request stopped.');
+        return;
+      }
       const region = document.getElementById('ai-response-region');
       if (region) {
         region.append(ui.el('div', { class: 'state-panel state-panel--empty', role: 'alert' },
@@ -2029,7 +2717,11 @@ function initAiPanel(user) {
     });
   }
   cancel.addEventListener('click', () => {
-    if (aiRequest.controller) aiRequest.controller.abort();
+    if (aiRequest.controller) {
+      aiRequest.controller.abort();
+      return;
+    }
+    void stopPatientGeneration();
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -2103,36 +2795,40 @@ function renderQuickActions() {
   const suggestions = ui.el('div', {
     class: 'ai-quick__suggestions',
     id: 'ai-quick-suggestions',
-    hidden: state.aiTurns.length > 0 && !patientSuggestionsExpanded,
+    hidden: !patientSuggestionsExpanded,
   },
     PATIENT_SUGGESTIONS.map((question) => ui.el('button', {
       class: 'chip chip--action hit-slop',
       type: 'button',
       text: question,
-      onClick: () => fillComposer(question),
+      onClick: () => {
+        patientSuggestionsExpanded = false;
+        fillComposer(question);
+        renderQuickActions();
+      },
     })),
   );
 
-  host.append(primary);
-  if (state.aiTurns.length > 0) {
-    const toggle = ui.el('button', {
-      class: 'chip chip--action ai-quick__toggle',
-      type: 'button',
-      'aria-expanded': patientSuggestionsExpanded ? 'true' : 'false',
-      'aria-label': 'Suggestions',
-      'aria-controls': 'ai-quick-suggestions',
-      onClick: () => {
-        patientSuggestionsExpanded = !patientSuggestionsExpanded;
-        suggestions.hidden = !patientSuggestionsExpanded;
-        toggle.setAttribute('aria-expanded', patientSuggestionsExpanded ? 'true' : 'false');
-      },
+  const toggleLabel = ui.el('span', {
+    text: patientSuggestionsExpanded ? 'Hide suggestions' : 'View suggestions',
+  });
+  const toggle = ui.el('button', {
+    class: 'chip chip--action ai-quick__toggle',
+    type: 'button',
+    'aria-expanded': patientSuggestionsExpanded ? 'true' : 'false',
+    'aria-controls': 'ai-quick-suggestions',
+    onClick: () => {
+      patientSuggestionsExpanded = !patientSuggestionsExpanded;
+      suggestions.hidden = !patientSuggestionsExpanded;
+      toggle.setAttribute('aria-expanded', patientSuggestionsExpanded ? 'true' : 'false');
+      toggleLabel.textContent = patientSuggestionsExpanded ? 'Hide suggestions' : 'View suggestions';
     },
-      ui.icon('chevronDown', 'icon--sm'),
-      ui.el('span', { text: 'Suggestions' }),
-    );
-    host.append(toggle);
-  }
-  host.append(suggestions);
+  },
+    ui.icon('chevronDown', 'icon--sm'),
+    toggleLabel,
+  );
+
+  host.append(primary, toggle, suggestions);
 }
 
 function patientCitationOptions({ open = false } = {}) {
@@ -2357,7 +3053,9 @@ function renderAiTranscript() {
   const followBottom = !scroller || isNearBottom(scroller);
   ui.clear(region);
   const pending = Array.isArray(state.aiPendingJobs) ? state.aiPendingJobs : [];
-  if ((!Array.isArray(state.aiTurns) || state.aiTurns.length === 0) && pending.length === 0) {
+  const stopped = Array.isArray(state.aiStopped) ? state.aiStopped : [];
+  if ((!Array.isArray(state.aiTurns) || state.aiTurns.length === 0)
+      && pending.length === 0 && stopped.length === 0) {
     region.append(ui.el('p', { class: 'ai-chat-empty text-muted', text: 'No question asked yet.' }));
     return;
   }
@@ -2368,6 +3066,17 @@ function renderAiTranscript() {
       at: turn.userAt,
     });
     appendAssistantTurn(region, turn.payload, { at: turn.assistantAt });
+  }
+  for (const item of stopped) {
+    appendUserTurn(region, item.question, {
+      fromVoice: item.fromVoice,
+      meta: item.meta,
+      at: item.at,
+    });
+    region.append(ui.el('p', {
+      class: 'text-muted ai-inline-note',
+      text: i18n.t('Request stopped.'),
+    }));
   }
   for (const entry of pending) {
     appendUserTurn(region, entry.question, {
@@ -2463,6 +3172,97 @@ function aiRateLimitedNode(error) {
   );
 }
 
+async function stopPatientGeneration() {
+  if (aiRequest.controller) {
+    aiRequest.controller.abort();
+    return;
+  }
+  const active = activePatientPendingJobs();
+  if (active.length === 0 || state.stoppingAiJobs) return;
+  state.stoppingAiJobs = true;
+  const stop = document.getElementById('ai-stop');
+  if (stop) stop.disabled = true;
+  setAiStatus(i18n.t('Stopping the response…'));
+  let stopFailed = false;
+  let hadCompleted = false;
+  try {
+    const results = await Promise.all(active.map(async (entry) => {
+      try {
+        return { entry, result: await aiJobs.cancelJob(entry.job.id) };
+      } catch (error) {
+        return { entry, error };
+      }
+    }));
+    const removedIds = new Set();
+    const failedJobs = [];
+    for (const item of results) {
+      const result = item.result;
+      if (!result) {
+        stopFailed = true;
+        continue;
+      }
+      if (result.status === 'failed' && result.error && result.error.code === 'cancelled') {
+        removedIds.add(String(item.entry.job.id));
+        state.aiStopped = [...state.aiStopped, {
+          question: item.entry.question,
+          fromVoice: Boolean(item.entry.fromVoice),
+          meta: item.entry.meta || null,
+          at: item.entry.userAt || new Date().toISOString(),
+        }];
+      } else if (result.status === 'completed') {
+        removedIds.add(String(item.entry.job.id));
+        hadCompleted = true;
+        try {
+          const detail = await aiJobs.fetchJob(result.id);
+          appendCompletedJobTurn(detail);
+        } catch {
+          // The transcript refresh below still shows the completed exchange.
+        }
+      } else if (result.status === 'failed') {
+        removedIds.add(String(item.entry.job.id));
+        failedJobs.push(result);
+      } else {
+        stopFailed = true;
+      }
+    }
+    if (removedIds.size > 0) {
+      state.aiPendingJobs = state.aiPendingJobs.filter(
+        (entry) => !removedIds.has(String(entry.job.id)),
+      );
+      renderAiTranscript();
+      const region = document.getElementById('ai-response-region');
+      for (const job of failedJobs) {
+        stopFailed = true;
+        if (!region) continue;
+        region.append(ui.el('div', { class: 'state-panel state-panel--empty', role: 'alert' },
+          ui.el('h3', { class: 'state-panel__title', text: 'AI Patient request failed' }),
+          ui.el('p', {
+            class: 'state-panel__text',
+            text: (job.error && job.error.message) || i18n.t('The request did not complete. Please try again.'),
+          }),
+        ));
+      }
+      scrollChatToBottom();
+      if (hadCompleted) {
+        collapseSuggestionsAfterFirstTurn();
+        setAiStatus('Answer received.');
+      } else if (failedJobs.length === 0) {
+        setAiStatus('Request stopped.');
+      }
+    }
+  } finally {
+    state.stoppingAiJobs = false;
+    if (stop) stop.disabled = false;
+    syncQuestionCounter();
+  }
+  if (stopFailed) {
+    ui.showGlobalBanner({
+      tone: 'danger',
+      message: i18n.t('Could not stop the response. Please try again.'),
+    });
+  }
+}
+
 async function askAssistant({
   questionOverride = null,
   fromRetry = false,
@@ -2498,6 +3298,10 @@ async function askAssistant({
   if (!question || question.length > QUESTION_MAX) {
     syncQuestionCounter();
     return;
+  }
+  if (patientSuggestionsExpanded) {
+    patientSuggestionsExpanded = false;
+    renderQuickActions();
   }
 
   // A voice transcript is sent as voice only while the reviewed text is
@@ -2640,8 +3444,6 @@ async function askAssistant({
     if (aiRequest.controller === controller) {
       aiRequest.controller = null;
       if (region) region.removeAttribute('aria-busy');
-      if (cancel) cancel.hidden = true;
-      if (submit) submit.hidden = false;
       if (input) input.disabled = false;
       if (patientVoice.input) patientVoice.input.setDisabled(false);
       syncQuestionCounter();

@@ -20,9 +20,19 @@ later wave builds.
 | audit:read        | no     | no    | yes                    |
 | analytics:read    | no     | no    | yes                    |
 | appointment:read  | yes    | yes   | yes                    |
-| appointment:write | yes    | no    | yes                    |
+| appointment:write | yes    | yes*  | yes                    |
 | appointment:manage_availability | yes | no | yes             |
 | appointment:export | yes   | no    | yes                    |
+| followup:read     | yes    | yes   | yes                    |
+| followup:write    | yes    | yes*  | yes                    |
+| labreview:read    | yes    | yes   | yes                    |
+| labreview:triage  | yes    | yes*  | yes                    |
+| labreview:signoff | yes    | no    | yes                    |
+
+* The Nurse defaults can be disabled per clinic in the Admin panel via the
+curated overrides in app.services.role_policy (stored in
+`admin.permission_policy`); see docs/API.md "Role permission policy". The
+default matrix above is still the source of truth for role defaults.
 
 Deny by default: unknown roles have no permissions, unknown permissions are
 never granted, and the absence of an authenticated principal is a denial.
@@ -62,6 +72,11 @@ PermissionLiteral = Literal[
     "appointment:write",
     "appointment:manage_availability",
     "appointment:export",
+    "followup:read",
+    "followup:write",
+    "labreview:read",
+    "labreview:triage",
+    "labreview:signoff",
 ]
 
 RoleLiteral = Literal["doctor", "nurse", "clinical_admin"]
@@ -85,6 +100,11 @@ class Permission(str, Enum):
     APPOINTMENT_WRITE = "appointment:write"
     APPOINTMENT_MANAGE_AVAILABILITY = "appointment:manage_availability"
     APPOINTMENT_EXPORT = "appointment:export"
+    FOLLOWUP_READ = "followup:read"
+    FOLLOWUP_WRITE = "followup:write"
+    LABREVIEW_READ = "labreview:read"
+    LABREVIEW_TRIAGE = "labreview:triage"
+    LABREVIEW_SIGNOFF = "labreview:signoff"
 
 
 class Role(str, Enum):
@@ -110,6 +130,11 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.APPOINTMENT_WRITE.value,
             Permission.APPOINTMENT_MANAGE_AVAILABILITY.value,
             Permission.APPOINTMENT_EXPORT.value,
+            Permission.FOLLOWUP_READ.value,
+            Permission.FOLLOWUP_WRITE.value,
+            Permission.LABREVIEW_READ.value,
+            Permission.LABREVIEW_TRIAGE.value,
+            Permission.LABREVIEW_SIGNOFF.value,
         }
     ),
     Role.NURSE.value: frozenset(
@@ -121,8 +146,15 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.MESSAGE_WRITE.value,
             Permission.LAB_READ.value,
             Permission.PRESCRIPTION_READ.value,
-            # Read-only clinic schedule; write/availability remain doctor/admin.
             Permission.APPOINTMENT_READ.value,
+            # Nurse scheduling/follow-up writes are policy-configurable (default on).
+            Permission.APPOINTMENT_WRITE.value,
+            Permission.FOLLOWUP_READ.value,
+            Permission.FOLLOWUP_WRITE.value,
+            Permission.LABREVIEW_READ.value,
+            # Nurse lab triage is Admin-configurable (default on); final
+            # clinical sign-off stays Doctor/Admin only.
+            Permission.LABREVIEW_TRIAGE.value,
         }
     ),
     Role.CLINICAL_ADMIN.value: frozenset(ALL_PERMISSIONS),
@@ -138,6 +170,12 @@ class Principal:
     is_active: bool = True
     email: str | None = None
     permissions: frozenset[str] = field(default_factory=frozenset)
+
+    def __post_init__(self) -> None:
+        # Roles imply the default matrix when a caller does not pass an
+        # explicitly resolved effective permission set.
+        if not self.permissions and self.roles:
+            object.__setattr__(self, "permissions", permissions_for_roles(self.roles))
 
     @property
     def user_uuid(self) -> uuid.UUID | None:
@@ -170,6 +208,18 @@ def has_permission(roles: Iterable[str], permission: PermissionLiteral | Permiss
     return permission_key in permissions_for_roles(roles)
 
 
+def principal_has_permission(principal: Principal | None, permission: PermissionLiteral | Permission | str) -> bool:
+    """Check a resolved principal's effective permission set (policy-aware)."""
+    if principal is None:
+        return False
+    key = permission.value if isinstance(permission, Permission) else str(permission)
+    if key not in ALL_PERMISSIONS:
+        return False
+    if principal.permissions:
+        return key in principal.permissions
+    return has_permission(principal.roles, key)
+
+
 def require_permission(permission: PermissionLiteral | Permission) -> Callable[[Request], Awaitable[Principal]]:
     """FastAPI dependency factory enforcing a single permission.
 
@@ -192,7 +242,7 @@ def require_permission(permission: PermissionLiteral | Permission) -> Callable[[
             principal = await principal_resolver(request)
         if principal is None or not principal.is_active:
             raise Unauthenticated()
-        if not has_permission(principal.roles, permission):
+        if not principal_has_permission(principal, permission):
             permission_key = permission.value if isinstance(permission, Permission) else str(permission)
             from app.audit.logger import record_audit_event
 

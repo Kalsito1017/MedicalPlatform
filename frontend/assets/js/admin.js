@@ -6,11 +6,15 @@
 //   PATCH  /api/v1/staff/{user_id}              -> StaffUserOut (display_name, is_active)
 //   POST   /api/v1/staff/{user_id}/roles        -> StaffUserOut {role}
 //   DELETE /api/v1/staff/{user_id}/roles/{role} -> 204 (409 last-admin, 404 not held)
+//   GET    /api/v1/staff/permission-policy      -> configurable Nurse permission overrides
+//   PUT    /api/v1/staff/permission-policy/{role}/{permission} -> updated override (audited)
 //   GET    /api/v1/audit                        -> Page of audit events (audit:read)
 // StaffCreate forbids unknown fields, so creation sends {email, display_name,
 // password?} only; the optional role is granted right afterwards through the
-// dedicated role endpoint. Never rendered here: password hashes, tokens,
-// sessions, or secret configuration — the API never returns them.
+// dedicated role endpoint. Never rendered here: password hashes, session tokens,
+// or secret configuration — the API never returns them. Admin session metadata
+// (account, timestamps, IP/user-agent, current flag) is listed in its own
+// read-only/mutation section; revoke actions are confirmed and audited.
 // High-impact actions (role grant, role revoke, deactivate) always confirm via
 // ui.confirmDialog() with an explicit consequence sentence, then apply
 // OPTIMISTICALLY: the row updates immediately and the API call runs behind it.
@@ -48,6 +52,11 @@ const state = {
   total: 0,
   auditOffset: 0,
   auditTotal: 0,
+  sessions: [],
+  sessionsOffset: 0,
+  sessionsTotal: 0,
+  permissionPolicy: [],
+  permissionPolicyLoaded: false,
 };
 
 function canManage() {
@@ -86,7 +95,7 @@ function announceStatus(host, message) {
   if (!status) return;
   ui.clear(status);
   status.append(ui.el('p', { text: message }));
-  if (host === 'staff-status') status.focus();
+  if (host === 'staff-status' || host === 'permissions-status') status.focus();
 }
 
 function announceError(host, error) {
@@ -102,7 +111,7 @@ function announceError(host, error) {
         : null,
     ),
   );
-  if (host === 'staff-status') status.focus();
+  if (host === 'staff-status' || host === 'permissions-status') status.focus();
 }
 
 /* ------------------------------------------------------------ staff table */
@@ -165,9 +174,362 @@ function renderRowActions(user) {
       },
     }, user.is_active ? 'Deactivate' : 'Activate');
     wrap.append(toggleButton);
+    wrap.append(ui.el('button', {
+      class: 'btn btn-secondary btn-sm hit-slop',
+      type: 'button',
+      onClick: () => {
+        void revokeUserSessions(user);
+      },
+    }, 'Sign out sessions'));
   }
 
   return wrap;
+}
+
+/* ----------------------------------------------------- role permission policy */
+
+const PERMISSION_POLICY_COPY = {
+  'nurse:appointment:write': {
+    title: 'Nurses can book and manage appointments',
+    description: 'Allow nurses to create, reschedule and cancel appointments for any doctor, and use voice scheduling. Availability management and history export stay restricted.',
+    enableQuestion: 'Allow nurses to book and manage appointments? Nurses will be able to create, reschedule and cancel appointments for any doctor, and use voice scheduling.',
+    disableQuestion: 'Disable appointment scheduling for nurses? Nurses keep read-only access to the clinic calendar and cannot create, reschedule or cancel appointments or use voice scheduling.',
+    enabledMessage: 'Nurses can now book and manage appointments.',
+    disabledMessage: 'Nurses can no longer book or manage appointments.',
+  },
+  'nurse:followup:write': {
+    title: 'Nurses can record and update follow-ups',
+    description: 'Allow nurses to create follow-up requirements and update their status (due, booked, completed, cancelled). Patient creation and diagnosis edits stay restricted.',
+    enableQuestion: 'Allow nurses to record and update follow-ups? Nurses will be able to create follow-up requirements and move them between due, booked, completed and cancelled.',
+    disableQuestion: 'Disable follow-up changes for nurses? Nurses keep read-only access to follow-ups and cannot create or update them.',
+    enabledMessage: 'Nurses can now record and update follow-ups.',
+    disabledMessage: 'Nurses can no longer record or update follow-ups.',
+  },
+  'nurse:labreview:triage': {
+    title: 'Nurses can triage abnormal lab results',
+    description: 'Allow nurses to acknowledge abnormal lab results, assign them to a doctor and create linked follow-ups. Final sign-off stays restricted to Doctors and Admins.',
+    enableQuestion: 'Allow nurses to triage abnormal lab results? Nurses will be able to acknowledge results, assign them to a doctor and create linked follow-ups.',
+    disableQuestion: 'Disable nurse lab-result triage? Nurses keep read-only access to the lab review inbox and cannot acknowledge, assign or create linked follow-ups.',
+    enabledMessage: 'Nurses can now triage abnormal lab results.',
+    disabledMessage: 'Nurses can no longer triage abnormal lab results.',
+  },
+};
+
+function permissionPolicyKey(item) {
+  return `${item.role}:${item.permission}`;
+}
+
+function permissionPolicyCopy(item) {
+  return PERMISSION_POLICY_COPY[permissionPolicyKey(item)] || {
+    title: item.description || permissionPolicyKey(item),
+    description: '',
+    enableQuestion: `Enable ${item.permission} for ${ui.roleLabel(item.role)}?`,
+    disableQuestion: `Disable ${item.permission} for ${ui.roleLabel(item.role)}?`,
+    enabledMessage: `${item.permission} enabled for ${ui.roleLabel(item.role)}.`,
+    disabledMessage: `${item.permission} disabled for ${ui.roleLabel(item.role)}.`,
+  };
+}
+
+function renderPermissionPolicy() {
+  const region = document.getElementById('permissions-region');
+  if (!region) return;
+  ui.clear(region);
+  if (state.permissionPolicy.length === 0) {
+    ui.renderEmptyState(region, {
+      title: 'No configurable permissions',
+      message: 'This deployment has no clinic-configurable role permissions.',
+      headingTag: 'h3',
+    });
+    return;
+  }
+  const list = ui.el('div', { class: 'permission-policy-list' });
+  for (const item of state.permissionPolicy) {
+    const copy = permissionPolicyCopy(item);
+    const enabled = Boolean(item.enabled);
+    let toggle = null;
+    toggle = ui.el('button', {
+      class: enabled ? 'btn btn-secondary btn-sm hit-slop' : 'btn btn-primary btn-sm hit-slop',
+      type: 'button',
+      'aria-pressed': enabled ? 'true' : 'false',
+      disabled: !canManage(),
+      onClick: () => { void togglePermissionPolicy(item, toggle); },
+    }, enabled ? 'Disable' : 'Enable');
+    list.append(
+      ui.el('div', { class: 'permission-policy-row' },
+        ui.el('div', { class: 'permission-policy-row__main' },
+          ui.el('div', { class: 'permission-policy-row__title' },
+            ui.el('strong', { text: copy.title }),
+            ui.el('span', { class: `badge ${enabled ? 'badge--ok' : 'badge--neutral'}`, text: enabled ? 'Enabled' : 'Disabled' }),
+            ui.roleBadge(item.role),
+          ),
+          copy.description ? ui.el('p', { class: 'field-hint', text: copy.description }) : null,
+          ui.el('p', { class: 'permission-policy-row__key' },
+            ui.el('code', { text: `${item.role}:${item.permission}` }),
+            item.overridden ? ui.el('span', { class: 'text-muted', text: ' · clinic override' }) : null,
+          ),
+        ),
+        toggle,
+      ),
+    );
+  }
+  region.append(list);
+}
+
+async function loadPermissionPolicy() {
+  const region = document.getElementById('permissions-region');
+  if (!region) return false;
+  ui.renderLoading(region, { label: 'Loading role permissions', rows: 2 });
+  try {
+    const data = await api.get('/staff/permission-policy');
+    state.permissionPolicy = Array.isArray(data && data.items) ? data.items : [];
+    state.permissionPolicyLoaded = true;
+    renderPermissionPolicy();
+    return true;
+  } catch (error) {
+    state.permissionPolicyLoaded = false;
+    ui.renderErrorState(region, error, {
+      describe: api.describeApiError,
+      onRetry: loadPermissionPolicy,
+      headingTag: 'h3',
+    });
+    return false;
+  }
+}
+
+function elementInside(target, container) {
+  let node = target || null;
+  while (node) {
+    if (node === container) return true;
+    node = node.parentNode || null;
+  }
+  return false;
+}
+
+function openPermissionPolicy() {
+  const toggle = document.getElementById('permissions-toggle');
+  const panel = document.getElementById('permissions-panel');
+  if (!toggle || !panel) return;
+  panel.hidden = false;
+  toggle.setAttribute('aria-expanded', 'true');
+  if (!state.permissionPolicyLoaded) void loadPermissionPolicy();
+}
+
+function closePermissionPolicy({ restoreFocus = false } = {}) {
+  const toggle = document.getElementById('permissions-toggle');
+  const panel = document.getElementById('permissions-panel');
+  if (!toggle || !panel || panel.hidden) return;
+  panel.hidden = true;
+  toggle.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && typeof toggle.focus === 'function') toggle.focus();
+}
+
+async function togglePermissionPolicy(item, button) {
+  if (!item || !canManage()) return;
+  const next = !item.enabled;
+  const copy = permissionPolicyCopy(item);
+  const confirmed = await ui.confirmDialog({
+    title: next ? 'Enable role permission' : 'Disable role permission',
+    message: next ? copy.enableQuestion : copy.disableQuestion,
+    confirmLabel: next ? 'Enable permission' : 'Disable permission',
+    cancelLabel: 'Cancel',
+    danger: !next,
+    details: [
+      { label: 'Role', value: ui.roleLabel(item.role) },
+      { label: 'Permission', value: `${item.role}:${item.permission}` },
+    ],
+  });
+  if (!confirmed) return;
+  if (button) ui.setBusy(button, true, next ? 'Enabling…' : 'Disabling…');
+  try {
+    const updated = await api.put(
+      `/staff/permission-policy/${encodeURIComponent(item.role)}/${encodeURIComponent(item.permission)}`,
+      { enabled: next },
+    );
+    const index = state.permissionPolicy.findIndex(
+      (entry) => permissionPolicyKey(entry) === permissionPolicyKey(item),
+    );
+    if (index >= 0 && updated) state.permissionPolicy[index] = updated;
+    renderPermissionPolicy();
+    const message = next ? copy.enabledMessage : copy.disabledMessage;
+    announceStatus('permissions-status', message);
+    toast.showToast({ message, tone: 'success' });
+  } catch (error) {
+    if (button) ui.setBusy(button, false);
+    announceError('permissions-status', error);
+    toast.showErrorToast(error);
+  }
+}
+
+/* ------------------------------------------------------------- sessions */
+
+function formatSessionDevice(session) {
+  const agent = typeof session.user_agent === 'string' ? session.user_agent.trim() : '';
+  const ip = session.ip || '';
+  if (agent && ip) return `${ip} · ${agent}`;
+  return agent || ip || 'Not recorded';
+}
+
+function renderSessions(page) {
+  const region = document.getElementById('sessions-region');
+  if (!region) return;
+  const items = Array.isArray(page.items) ? page.items : [];
+  state.sessions = items;
+  state.sessionsTotal = Number.isFinite(page.total) ? page.total : items.length;
+  ui.clear(region);
+
+  const status = document.getElementById('sessions-status');
+  if (status) {
+    status.textContent = state.sessionsTotal === 1
+      ? '1 active session found.'
+      : `${state.sessionsTotal} active sessions found.`;
+  }
+
+  if (items.length === 0) {
+    ui.renderEmptyState(region, {
+      title: 'No active sessions',
+      message: 'There are no active signed-in sessions for staff accounts.',
+      headingTag: 'h3',
+    });
+    return;
+  }
+
+  const columns = ['Account', 'Session', 'Signed in', 'Last activity', 'Expires'];
+  if (canManage()) columns.push('Actions');
+
+  const table = ui.el('table', { class: 'table table-stack tabular-nums' },
+    ui.el('thead', {},
+      ui.el('tr', {}, columns.map((label) => ui.el('th', { scope: 'col', text: label }))),
+    ),
+    ui.el('tbody', {}, items.map((session) => {
+      const cells = [
+        ui.el('td', { 'data-label': 'Account' },
+          ui.el('div', { class: 'cell-stack' },
+            ui.el('div', { class: 'cell-stack__text' },
+              ui.el('span', { class: 'cell-stack__primary', text: session.user_display_name || 'Not recorded' }),
+              ui.el('span', { class: 'cell-stack__secondary', text: session.user_email || 'Not recorded' }),
+            ),
+          ),
+        ),
+        ui.el('td', { 'data-label': 'Session' },
+          session.is_current ? ui.el('span', { class: 'badge badge--ok', text: 'This session' }) : null,
+          ui.el('span', { class: 'field-hint', text: formatSessionDevice(session) }),
+        ),
+        ui.el('td', { 'data-label': 'Signed in', text: ui.formatDateTime(session.created_at) || 'Not recorded' }),
+        ui.el('td', { 'data-label': 'Last activity', text: ui.formatDateTime(session.last_seen_at) || 'Not recorded' }),
+        ui.el('td', { 'data-label': 'Expires', text: ui.formatDateTime(session.expires_at) || 'Not recorded' }),
+      ];
+      if (canManage()) {
+        let revokeButton = null;
+        revokeButton = ui.el('button', {
+          class: 'btn btn-secondary btn-sm hit-slop',
+          type: 'button',
+          disabled: Boolean(session.is_current),
+          title: session.is_current ? 'This is your current session' : 'Revoke session',
+          onClick: () => {
+            void revokeSession(session, revokeButton);
+          },
+        }, 'Revoke');
+        cells.push(ui.el('td', { 'data-label': 'Actions' }, revokeButton));
+      }
+      return ui.el('tr', {}, cells);
+    })),
+  );
+
+  region.append(
+    ui.el('div', {
+      class: 'table-scroll',
+      role: 'region',
+      'aria-label': 'Active sessions',
+      tabindex: '0',
+    }, table),
+  );
+  const paginationHost = ui.el('div', {});
+  region.append(paginationHost);
+  ui.renderPagination(paginationHost, {
+    total: state.sessionsTotal,
+    limit: PAGE_SIZE,
+    offset: state.sessionsOffset,
+    count: items.length,
+    itemLabel: 'active sessions',
+    onChange: (nextOffset) => {
+      state.sessionsOffset = nextOffset;
+      loadSessions();
+    },
+  });
+}
+
+async function loadSessions() {
+  const region = document.getElementById('sessions-region');
+  if (!region) return;
+  ui.renderLoading(region, { label: 'Loading active sessions', rows: 4 });
+  try {
+    const page = await api.get('/staff/sessions', {
+      limit: PAGE_SIZE,
+      offset: state.sessionsOffset,
+    });
+    renderSessions(page);
+  } catch (error) {
+    ui.renderErrorState(region, error, {
+      describe: api.describeApiError,
+      onRetry: loadSessions,
+      headingTag: 'h3',
+    });
+  }
+}
+
+async function revokeSession(session, button) {
+  if (!session || !session.id) return;
+  const confirmed = await ui.confirmDialog({
+    title: 'Revoke session',
+    message: `Sign out ${session.user_display_name || 'this staff member'} on this browser? The session ends immediately and that browser must sign in again.`,
+    confirmLabel: 'Revoke session',
+    cancelLabel: 'Keep session',
+    danger: true,
+    details: [
+      { label: 'Account', value: session.user_email || 'Not recorded' },
+      { label: 'Signed in', value: ui.formatDateTime(session.created_at) || 'Not recorded' },
+      { label: 'Last activity', value: ui.formatDateTime(session.last_seen_at) || 'Not recorded' },
+    ],
+  });
+  if (!confirmed) return;
+  ui.setBusy(button, true, 'Revoking…');
+  try {
+    await api.post(`/staff/sessions/${encodeURIComponent(session.id)}/revoke`, {});
+    await loadSessions();
+    announceStatus('sessions-status', `Session for ${session.user_display_name || session.user_email || 'the account'} was revoked.`);
+    toast.showToast({ message: 'Session revoked.', tone: 'success' });
+  } catch (error) {
+    ui.setBusy(button, false);
+    announceError('sessions-status', error);
+    toast.showErrorToast(error);
+  }
+}
+
+async function revokeUserSessions(user) {
+  if (!user || !user.id) return;
+  const confirmed = await ui.confirmDialog({
+    title: 'Sign out all sessions',
+    message: `Sign out every active session for ${user.display_name}? They will need to sign in again on every device.`,
+    confirmLabel: 'Sign out sessions',
+    cancelLabel: 'Keep sessions',
+    danger: true,
+    details: [
+      { label: 'Name', value: user.display_name || 'Not recorded' },
+      { label: 'Email', value: user.email || 'Not recorded' },
+    ],
+  });
+  if (!confirmed) return;
+  try {
+    const result = await api.post(`/staff/${encodeURIComponent(user.id)}/sessions/revoke`, {});
+    const revoked = result && Number.isFinite(Number(result.revoked)) ? Number(result.revoked) : 0;
+    announceStatus('staff-status', `Signed out ${revoked} session${revoked === 1 ? '' : 's'} for ${user.display_name}.`);
+    toast.showToast({ message: 'Sessions signed out.', tone: 'success' });
+    const sessionsSection = document.getElementById('sessions-section');
+    if (sessionsSection && !sessionsSection.hidden) await loadSessions();
+  } catch (error) {
+    announceError('staff-status', error);
+    toast.showErrorToast(error);
+  }
 }
 
 function renderStaffRow(user) {
@@ -850,6 +1212,42 @@ ui.onReady(async () => {
       });
     }
     if (canManage()) initCreateForm();
+
+    const permissionsToggle = document.getElementById('permissions-toggle');
+    const permissionsPanel = document.getElementById('permissions-panel');
+    if (permissionsToggle && permissionsPanel) {
+      const canReadPolicy = auth.hasPermission(user, 'staff:read');
+      permissionsToggle.hidden = !canReadPolicy;
+      permissionsPanel.hidden = true;
+      permissionsToggle.setAttribute('aria-expanded', 'false');
+      if (canReadPolicy) {
+        permissionsToggle.addEventListener('click', (event) => {
+          if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+          if (permissionsPanel.hidden) openPermissionPolicy();
+          else closePermissionPolicy();
+        });
+        document.addEventListener('click', (event) => {
+          if (permissionsPanel.hidden) return;
+          const dialog = document.getElementById('app-dialog');
+          if (dialog && dialog.open) return;
+          const root = document.getElementById('permissions-dropdown');
+          if (elementInside(event.target, root)) return;
+          closePermissionPolicy();
+        });
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape' && !permissionsPanel.hidden) {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            closePermissionPolicy({ restoreFocus: true });
+          }
+        });
+      }
+    }
+
+    const sessionsSection = document.getElementById('sessions-section');
+    if (sessionsSection) {
+      sessionsSection.hidden = !auth.hasPermission(user, 'staff:read');
+      if (!sessionsSection.hidden) await loadSessions();
+    }
 
     const auditSection = document.getElementById('audit-section');
     if (auditSection) auditSection.hidden = !auth.hasPermission(user, 'audit:read');

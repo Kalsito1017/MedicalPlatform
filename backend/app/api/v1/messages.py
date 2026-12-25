@@ -1,9 +1,13 @@
 """Internal staff messages (Doctor/Nurse/Admin).
 
 `GET /messages?box=inbox|sent` returns only the caller's own messages;
-`GET /messages/recipients` exposes active staff recipients the caller may
-contact; `POST /messages` sends text; `POST /messages/attachments` sends one
-bounded file; `GET /messages/{id}/attachment` is sender/recipient-only; and
+`GET /messages/conversations` groups the caller's sender/recipient pairs with
+their newest message and unread count; `GET /messages/conversations/{staff_id}`
+pages the messages between the caller and that colleague; bulk read marks only
+messages addressed to the caller. `GET /messages/recipients` exposes active
+staff recipients the caller may contact; `POST /messages` sends text;
+`POST /messages/attachments` sends one bounded file;
+`GET /messages/{id}/attachment` is sender/recipient-only; and
 `POST /messages/{id}/read` is recipient-only. Subject/body/filenames never
 appear in audit events.
 """
@@ -22,13 +26,18 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import aliased
 
 from app.api.deps import DbSession, Pagination, RequestId, reject_unknown_query
 from app.audit.logger import write_audit_event
 from app.auth.identity import client_ip
-from app.authorization.policy import Principal, has_permission, require_permission
+from app.authorization.policy import (
+    Principal,
+    has_permission,
+    principal_has_permission,
+    require_permission,
+)
 from app.errors import Forbidden, NotFound, ValidationFailed
 from app.models import Message, MessageAttachment, Role, StaffUser, UserRole
 from app.schemas.common import Page
@@ -37,9 +46,11 @@ from app.schemas.message import (
     MESSAGE_SUBJECT_MAX,
     MessageBox,
     MessageAttachmentOut,
+    MessageConversationOut,
     MessageCreate,
     MessageCountsOut,
     MessageOut,
+    MessageReadBulkOut,
     MessageRecipientListOut,
     MessageRecipientOut,
 )
@@ -113,6 +124,44 @@ async def _recipient_roles(db, user_id: uuid.UUID) -> tuple[StaffUser | None, li
         ).all()
     )
     return user, [str(role) for role in roles]
+
+
+async def _roles_by_user(
+    db, user_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[str]]:
+    if not user_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(UserRole.user_id, Role.key)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(UserRole.user_id.in_(user_ids))
+            .order_by(Role.key)
+        )
+    ).all()
+    roles: dict[uuid.UUID, list[str]] = {}
+    for user_id, role_key in rows:
+        roles.setdefault(user_id, []).append(str(role_key))
+    return roles
+
+
+async def _conversation_partner(
+    db, *, caller: uuid.UUID, staff_id: uuid.UUID
+) -> StaffUser:
+    """Resolve a conversation colleague, keeping soft-deleted history readable."""
+    if staff_id == caller:
+        raise NotFound()
+    partner = await db.scalar(select(StaffUser).where(StaffUser.id == staff_id))
+    if partner is None:
+        raise NotFound()
+    return partner
+
+
+def _conversation_pair_filter(caller: uuid.UUID, staff_id: uuid.UUID):
+    return or_(
+        and_(Message.sender_id == caller, Message.recipient_id == staff_id),
+        and_(Message.sender_id == staff_id, Message.recipient_id == caller),
+    )
 
 
 async def _resolve_recipient(
@@ -237,6 +286,260 @@ async def message_counts(
         unread_total=unread_total,
         sent_total=sent_total,
     )
+
+
+@router.get("/messages/conversations", response_model=Page[MessageConversationOut])
+async def list_conversations(
+    db: DbSession,
+    pagination: Pagination,
+    q: str | None = Query(default=None, max_length=100),
+    _unknown: None = Depends(reject_unknown_query("limit", "offset", "q")),
+    principal: Principal = Depends(require_permission("message:read")),
+) -> Page[MessageConversationOut]:
+    """Caller private conversations derived from existing message pairs."""
+    caller = _caller_id(principal)
+    counterpart_id = case(
+        (Message.sender_id == caller, Message.recipient_id),
+        else_=Message.sender_id,
+    ).label("counterpart_id")
+    owner_filter = or_(Message.sender_id == caller, Message.recipient_id == caller)
+    ranked = (
+        select(
+            Message.id.label("message_id"),
+            counterpart_id,
+            Message.created_at.label("created_at"),
+            func.row_number()
+            .over(
+                partition_by=counterpart_id,
+                order_by=(Message.created_at.desc(), Message.id.desc()),
+            )
+            .label("position"),
+        )
+        .where(owner_filter)
+        .subquery()
+    )
+    latest = (
+        select(
+            ranked.c.message_id,
+            ranked.c.counterpart_id,
+            ranked.c.created_at,
+        )
+        .where(ranked.c.position == 1)
+        .subquery()
+    )
+    unread = (
+        select(
+            Message.sender_id.label("counterpart_id"),
+            func.count(Message.id).label("unread_count"),
+        )
+        .where(Message.recipient_id == caller, Message.read_at.is_(None))
+        .group_by(Message.sender_id)
+        .subquery()
+    )
+    sender = aliased(StaffUser)
+    recipient = aliased(StaffUser)
+    partner = aliased(StaffUser)
+    query = (
+        select(
+            Message,
+            sender.display_name,
+            recipient.display_name,
+            partner.id,
+            partner.display_name,
+            partner.is_active,
+            partner.deleted_at,
+            func.coalesce(unread.c.unread_count, 0),
+        )
+        .select_from(latest)
+        .join(Message, Message.id == latest.c.message_id)
+        .join(sender, sender.id == Message.sender_id)
+        .join(recipient, recipient.id == Message.recipient_id)
+        .join(partner, partner.id == latest.c.counterpart_id)
+        .outerjoin(unread, unread.c.counterpart_id == latest.c.counterpart_id)
+    )
+    search = q.strip() if q else None
+    if search:
+        pattern = _search_pattern(search)
+        search_msg = aliased(Message)
+        # Match either the colleague's name or any message text in this
+        # caller-private pair; the latest message itself still defines the row.
+        message_match = (
+            select(search_msg.id)
+            .where(
+                or_(
+                    and_(
+                        search_msg.sender_id == caller,
+                        search_msg.recipient_id == partner.id,
+                    ),
+                    and_(
+                        search_msg.sender_id == partner.id,
+                        search_msg.recipient_id == caller,
+                    ),
+                ),
+                or_(
+                    search_msg.subject.ilike(pattern, escape="\\"),
+                    search_msg.body.ilike(pattern, escape="\\"),
+                ),
+            )
+            .exists()
+        )
+        query = query.where(
+            or_(
+                partner.display_name.ilike(pattern, escape="\\"),
+                message_match,
+            )
+        )
+    total = int(
+        (
+            await db.scalar(select(func.count()).select_from(query.subquery()))
+        )
+        or 0
+    )
+    rows = list(
+        (
+            await db.execute(
+                query.order_by(latest.c.created_at.desc(), latest.c.counterpart_id.desc())
+                .limit(pagination.limit)
+                .offset(pagination.offset)
+            )
+        ).all()
+    )
+    message_ids = [row[0].id for row in rows]
+    attachments = await _attachment_map(db, message_ids)
+    counterpart_ids = [row[3] for row in rows]
+    roles_by_user = await _roles_by_user(db, counterpart_ids)
+    caller_can_write = principal_has_permission(principal, "message:write")
+    items = []
+    for row in rows:
+        message, sender_name, recipient_name, staff_id, display_name, is_active, deleted_at, unread_count = row
+        roles = roles_by_user.get(staff_id, [])
+        active = bool(is_active and deleted_at is None)
+        can_receive = bool(active and has_permission(roles, "message:read"))
+        items.append(
+            MessageConversationOut(
+                staff_id=staff_id,
+                display_name=str(display_name),
+                roles=roles,
+                is_active=active,
+                can_message=caller_can_write and can_receive,
+                unread_count=int(unread_count or 0),
+                last_message=_message_out(
+                    (message, sender_name, recipient_name),
+                    attachments.get(message.id),
+                ),
+            )
+        )
+    return Page[MessageConversationOut](
+        items=items,
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+
+
+@router.get(
+    "/messages/conversations/{staff_id}", response_model=Page[MessageOut]
+)
+async def list_conversation_messages(
+    staff_id: uuid.UUID,
+    db: DbSession,
+    pagination: Pagination,
+    q: str | None = Query(default=None, max_length=100),
+    _unknown: None = Depends(reject_unknown_query("limit", "offset", "q")),
+    principal: Principal = Depends(require_permission("message:read")),
+) -> Page[MessageOut]:
+    """Messages exchanged with one colleague, newest page first."""
+    caller = _caller_id(principal)
+    await _conversation_partner(db, caller=caller, staff_id=staff_id)
+    sender = aliased(StaffUser)
+    recipient = aliased(StaffUser)
+    filters = [_conversation_pair_filter(caller, staff_id)]
+    search = q.strip() if q else None
+    if search:
+        pattern = _search_pattern(search)
+        filters.append(
+            or_(
+                Message.subject.ilike(pattern, escape="\\"),
+                Message.body.ilike(pattern, escape="\\"),
+            )
+        )
+    count_base = (
+        select(Message.id)
+        .where(*filters)
+    )
+    total = int(
+        (
+            await db.scalar(select(func.count()).select_from(count_base.subquery()))
+        )
+        or 0
+    )
+    rows = list(
+        (
+            await db.execute(
+                select(Message, sender.display_name, recipient.display_name)
+                .join(sender, sender.id == Message.sender_id)
+                .join(recipient, recipient.id == Message.recipient_id)
+                .where(*filters)
+                .order_by(Message.created_at.desc(), Message.id.desc())
+                .limit(pagination.limit)
+                .offset(pagination.offset)
+            )
+        ).all()
+    )
+    attachments = await _attachment_map(db, [row[0].id for row in rows])
+    return Page[MessageOut](
+        items=[
+            _message_out(row, attachments.get(row[0].id))
+            for row in rows
+        ],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+
+
+@router.post(
+    "/messages/conversations/{staff_id}/read",
+    response_model=MessageReadBulkOut,
+)
+async def mark_conversation_read(
+    staff_id: uuid.UUID,
+    db: DbSession,
+    request: Request,
+    request_id: RequestId,
+    principal: Principal = Depends(require_permission("message:read")),
+) -> MessageReadBulkOut:
+    """Mark only incoming messages from this colleague to the caller read."""
+    caller = _caller_id(principal)
+    await _conversation_partner(db, caller=caller, staff_id=staff_id)
+    updated_ids = list(
+        (
+            await db.scalars(
+                update(Message)
+                .where(
+                    Message.sender_id == staff_id,
+                    Message.recipient_id == caller,
+                    Message.read_at.is_(None),
+                )
+                .values(read_at=datetime.now(timezone.utc))
+                .returning(Message.id)
+            )
+        ).all()
+    )
+    for message_id in updated_ids:
+        await write_audit_event(
+            db,
+            actor_user_id=caller,
+            action="message.read",
+            resource_type="message",
+            resource_id=str(message_id),
+            outcome="success",
+            request_id=request_id,
+            ip=client_ip(request),
+        )
+    if updated_ids:
+        await db.commit()
+    return MessageReadBulkOut(updated=len(updated_ids))
 
 
 @router.get("/messages", response_model=Page[MessageOut])

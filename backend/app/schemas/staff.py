@@ -75,3 +75,43 @@ class RoleAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     role: RoleKey
+
+
+class StaffSessionOut(BaseModel):
+    """Admin-only active session metadata. Never includes token hashes."""
+
+    id: UUID
+    user_id: UUID
+    user_email: str
+    user_display_name: str
+    is_current: bool = False
+    created_at: Timestamp
+    last_seen_at: Timestamp
+    expires_at: Timestamp
+    ip: str | None = None
+    user_agent: str | None = None
+
+
+class SessionRevokeOut(BaseModel):
+    revoked: int = Field(ge=0)
+
+
+class PermissionPolicyEntryOut(BaseModel):
+    """One configurable clinic role-permission override."""
+
+    role: RoleKey
+    permission: str
+    description: str
+    default_enabled: bool
+    enabled: bool
+    overridden: bool
+
+
+class PermissionPolicyListOut(BaseModel):
+    items: list[PermissionPolicyEntryOut] = Field(default_factory=list)
+
+
+class PermissionPolicyUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool

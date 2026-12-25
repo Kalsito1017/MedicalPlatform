@@ -14,7 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.common import Timestamp
 
-AppointmentStatus = Literal["scheduled", "confirmed", "completed", "cancelled", "no_show"]
+AppointmentStatus = Literal[
+    "scheduled", "confirmed", "arrived", "in_room", "completed", "cancelled", "no_show"
+]
 AppointmentWriteStatus = Literal["scheduled", "confirmed"]
 
 APPOINTMENT_TYPE_MAX = 100
@@ -51,6 +53,8 @@ class AppointmentOut(BaseModel):
     patient_mrn: str
     doctor_display_name: str
     calendar_removed_at: Timestamp | None = None
+    arrived_at: Timestamp | None = None
+    roomed_at: Timestamp | None = None
     created_at: Timestamp
     updated_at: Timestamp
 
@@ -182,11 +186,19 @@ class SlotsOut(BaseModel):
     slots: list[SlotOut]
 
 
+class DoctorOptionOut(BaseModel):
+    """Minimal active-doctor choice for authorized schedulers."""
+
+    id: UUID
+    display_name: str
+
+
 class AppointmentConfigOut(BaseModel):
     timezone: str
     max_duration_minutes: int = DURATION_MAX
     max_range_days: int = 62
     history_max_range_days: int = 366
+    doctors: list[DoctorOptionOut] = Field(default_factory=list)
 
 
 class AppointmentInterpretRequest(BaseModel):
@@ -314,3 +326,20 @@ class AppointmentProposalOut(BaseModel):
     can_confirm: bool = False
     model: str
     ai_generated: Literal[True] = True
+
+
+class WaitingRoomCountsOut(BaseModel):
+    scheduled: int = Field(ge=0)
+    confirmed: int = Field(ge=0)
+    arrived: int = Field(ge=0)
+    in_room: int = Field(ge=0)
+    completed: int = Field(ge=0)
+    cancelled: int = Field(ge=0)
+    no_show: int = Field(ge=0)
+
+
+class WaitingRoomOut(BaseModel):
+    date: str
+    timezone: str
+    counts: WaitingRoomCountsOut
+    items: list[AppointmentOut] = Field(default_factory=list)

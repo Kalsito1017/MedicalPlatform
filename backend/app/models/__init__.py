@@ -6,6 +6,7 @@ from app.models.admin import (
     Message,
     MessageAttachment,
     Permission,
+    PermissionPolicy,
     SystemEvent,
     Role,
     StaffUser,
@@ -21,7 +22,15 @@ from app.models.medication import (
     PrescriptionHistory,
     PrescriptionItem,
 )
-from app.models.patient import ClinicalNote, Diagnosis, Encounter, Patient, PatientAssignment
+from app.models.patient import (
+    ClinicalNote,
+    Diagnosis,
+    Encounter,
+    FollowUp,
+    LabReview,
+    Patient,
+    PatientAssignment,
+)
 from app.models.scheduling import (
     Appointment,
     AppointmentEvent,
@@ -40,10 +49,12 @@ __all__ = [
     "AuditEvent",
     "ClinicalNote",
     "Diagnosis",
+    "FollowUp",
     "DoctorSchedule",
     "Encounter",
     "IdempotencyRecord",
     "LabOrder",
+    "LabReview",
     "LabResult",
     "Medication",
     "Message",
@@ -51,6 +62,7 @@ __all__ = [
     "Patient",
     "PatientAssignment",
     "Permission",
+    "PermissionPolicy",
     "Prescription",
     "PrescriptionChange",
     "PrescriptionHistory",

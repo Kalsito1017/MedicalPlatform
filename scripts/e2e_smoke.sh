@@ -247,6 +247,30 @@ for endpoint in "" "/summary" "/encounters" "/labs" "/labs/trends" "/prescriptio
   fi
 done
 
+if [ "$(api_status "$JAR_D" GET "/api/v1/patients/$patient_id/timeline?limit=10" "$WORKDIR/timeline.json")" = "200" ] \
+   && grep -q '"available_types"' "$WORKDIR/timeline.json" \
+   && grep -q '"items"' "$WORKDIR/timeline.json"; then
+  pass "patient unified timeline -> 200"
+else
+  fail "patient unified timeline read failed"
+fi
+
+if [ "$(api_status "$JAR_D" GET "/api/v1/lab-reviews?limit=5" "$WORKDIR/lab_reviews.json")" = "200" ] \
+   && grep -q '"counts"' "$WORKDIR/lab_reviews.json" \
+   && grep -q '"items"' "$WORKDIR/lab_reviews.json"; then
+  pass "lab review inbox -> 200 with counts"
+else
+  fail "lab review inbox read failed"
+fi
+
+if [ "$(api_status "$JAR_D" GET "/api/v1/appointments/waiting-room" "$WORKDIR/waiting_room.json")" = "200" ] \
+   && grep -q '"counts"' "$WORKDIR/waiting_room.json" \
+   && grep -q '"items"' "$WORKDIR/waiting_room.json"; then
+  pass "appointments waiting room -> 200"
+else
+  fail "appointments waiting room read failed"
+fi
+
 # --- 4b. appointment calendar: availability, slots, create, cancel ----------
 echo "-- step 4b: appointment calendar"
 if [ "$(api_status "$JAR_D" GET /api/v1/appointments/config /dev/null)" = "200" ] \
@@ -490,28 +514,69 @@ if [ "$(login "$JAR_N" "$NURSE_EMAIL" NURSE_PASSWORD)" = "200" ] \
    && [ "$(api_status "$JAR_N" GET /api/v1/audit /dev/null)" = "403" ] \
    && [ "$(api_status "$JAR_N" GET /api/v1/analytics/summary /dev/null)" = "403" ] \
    && [ "$(api_status "$JAR_N" GET "/api/v1/appointments?start=$nurse_start&end=$nurse_end" /dev/null)" = "200" ] \
-   && [ "$(api_status "$JAR_N" POST /api/v1/appointments /dev/null)" = "403" ] \
    && [ "$(api_status "$JAR_N" GET /api/v1/patients /dev/null)" = "200" ]; then
-  pass "nurse least privilege: /staff 403, /audit 403, analytics 403, appointments read-only (GET 200, POST 403), /patients 200"
+  pass "nurse least privilege: /staff 403, /audit 403, analytics 403, appointments GET 200, /patients 200"
 else
-  fail "nurse role boundary broken (expected /staff 403, /audit 403, analytics 403, appointments GET 200/POST 403, /patients 200)"
+  fail "nurse role boundary broken (expected /staff 403, /audit 403, analytics 403, appointments GET 200, /patients 200)"
 fi
 
-# The nurse's effective permissions must include appointment:read but not the
-# write or availability permissions (proof in the /auth/me payload).
+# The nurse's effective permissions include the default scheduling and
+# follow-up writes, but never availability/export/admin capabilities.
 api_status "$JAR_N" GET /api/v1/auth/me "$WORKDIR/me_nurse.json" >/dev/null
 if grep -q '"patient:read"' "$WORKDIR/me_nurse.json" \
    && grep -q '"appointment:read"' "$WORKDIR/me_nurse.json" \
+   && grep -q '"appointment:write"' "$WORKDIR/me_nurse.json" \
+   && grep -q '"followup:read"' "$WORKDIR/me_nurse.json" \
+   && grep -q '"followup:write"' "$WORKDIR/me_nurse.json" \
    && grep -q '"message:read"' "$WORKDIR/me_nurse.json" \
    && grep -q '"message:write"' "$WORKDIR/me_nurse.json" \
-   && ! grep -q '"appointment:write"' "$WORKDIR/me_nurse.json" \
+   && ! grep -q '"patient:write"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"appointment:manage_availability"' "$WORKDIR/me_nurse.json" \
+   && ! grep -q '"appointment:export"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"staff:read"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"audit:read"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"logs:read"' "$WORKDIR/me_nurse.json"; then
-  pass "nurse /auth/me permissions: clinical reads + appointments + messaging, no admin/write access"
+  pass "nurse /auth/me permissions: clinical reads + default scheduling/follow-ups + messaging, no admin/patient writes"
 else
   fail "nurse /auth/me permissions wrong"
+fi
+
+# Admin-configurable role permissions: disabling nurse:appointment:write takes
+# effect immediately for the existing session; re-enabling restores scheduling.
+if [ "$(api_status "$JAR_A" GET /api/v1/staff/permission-policy "$WORKDIR/policy.json")" = "200" ] \
+   && grep -q '"appointment:write"' "$WORKDIR/policy.json" \
+   && grep -q '"followup:write"' "$WORKDIR/policy.json" \
+   && grep -q '"default_enabled":true' "$WORKDIR/policy.json"; then
+  pass "Admin reads configurable role permission policy -> 200"
+else
+  fail "Admin role permission policy read failed"
+fi
+policy_disable=$(curl -s -o "$WORKDIR/policy_disable.json" -w '%{http_code}' -X PUT \
+  "$BASE_URL/api/v1/staff/permission-policy/nurse/appointment:write" \
+  -b "$JAR_A" -c "$JAR_A" \
+  -H "Content-Type: application/json" \
+  -H "X-CSRF-Token: $(csrf_token "$JAR_A")" \
+  --data '{"enabled": false}')
+if [ "$policy_disable" = "200" ] \
+   && [ "$(api_status "$JAR_N" GET /api/v1/auth/me "$WORKDIR/me_nurse_off.json")" = "200" ] \
+   && ! grep -q '"appointment:write"' "$WORKDIR/me_nurse_off.json" \
+   && [ "$(api_status "$JAR_N" POST /api/v1/appointments /dev/null)" = "403" ]; then
+  pass "disabling nurse:appointment:write blocks existing Nurse session immediately (403)"
+else
+  fail "nurse policy disable did not take effect ($policy_disable)"
+fi
+policy_enable=$(curl -s -o "$WORKDIR/policy_enable.json" -w '%{http_code}' -X PUT \
+  "$BASE_URL/api/v1/staff/permission-policy/nurse/appointment:write" \
+  -b "$JAR_A" -c "$JAR_A" \
+  -H "Content-Type: application/json" \
+  -H "X-CSRF-Token: $(csrf_token "$JAR_A")" \
+  --data '{"enabled": true}')
+if [ "$policy_enable" = "200" ] \
+   && [ "$(api_status "$JAR_N" GET /api/v1/auth/me "$WORKDIR/me_nurse_on.json")" = "200" ] \
+   && grep -q '"appointment:write"' "$WORKDIR/me_nurse_on.json"; then
+  pass "re-enabling nurse:appointment:write restores scheduling on next request"
+else
+  fail "nurse policy re-enable did not take effect ($policy_enable)"
 fi
 
 # Admin holds every permission now (clinical reads included).
@@ -668,6 +733,38 @@ raise SystemExit(0 if sys.argv[2] in ids else 1)
 PY
 }
 
+conversation_unread() {
+  local jar="$1" staff_id="$2" out="$3" status
+  status=$(api_status "$jar" GET "/api/v1/messages/conversations?limit=100" "$out")
+  [ "$status" = "200" ] || return 1
+  python3 - "$out" "$staff_id" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+for item in data.get("items", []):
+    if str(item.get("staff_id")) == sys.argv[2]:
+        print(int(item.get("unread_count", -1)))
+        raise SystemExit(0)
+print(-1)
+PY
+}
+
+conversation_detail_ids() {
+  local jar="$1" staff_id="$2" out="$3" status
+  status=$(api_status "$jar" GET "/api/v1/messages/conversations/$staff_id?limit=100" "$out")
+  [ "$status" = "200" ] || return 1
+  python3 - "$out" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+print(" ".join(str(item.get("id", "")) for item in data.get("items", [])))
+PY
+}
+
 if [ -n "$DOCTOR_ID" ] && [ -n "$NURSE_ID" ] && [ -n "$ADMIN_ID" ] && [ -f "$JAR_E2E" ]; then
   MSG_TOKEN=$(python3 -c 'import uuid; print(uuid.uuid4().hex[:10])')
 
@@ -723,6 +820,80 @@ if [ -n "$DOCTOR_ID" ] && [ -n "$NURSE_ID" ] && [ -n "$ADMIN_ID" ] && [ -f "$JAR
     pass "Doctor -> Nurse reply -> 201 and appears in the Nurse inbox"
   else
     fail "Doctor -> Nurse reply lifecycle failed"
+  fi
+
+  # New conversation read model: A↔B share one conversation, a third user
+  # (including Admin) never sees it, and bulk read clears only the recipient.
+  doctor_conversations_unread=$(conversation_unread "$JAR_D" "$NURSE_ID" "$WORKDIR/doctor_conversations.json" || echo "")
+  nurse_conversations_unread=$(conversation_unread "$JAR_N" "$DOCTOR_ID" "$WORKDIR/nurse_conversations.json" || echo "")
+  if [ -n "$doctor_conversations_unread" ] && [ "$doctor_conversations_unread" -ge 0 ] \
+     && [ -n "$nurse_conversations_unread" ] && [ "$nurse_conversations_unread" -ge 1 ]; then
+    pass "Doctor and Nurse both see their shared conversation with correct unread counts"
+  else
+    fail "conversation list missing shared Doctor/Nurse row (doctor=$doctor_conversations_unread nurse=$nurse_conversations_unread)"
+  fi
+
+  nurse_detail_ids=$(conversation_detail_ids "$JAR_N" "$DOCTOR_ID" "$WORKDIR/nurse_conv_detail.json" || echo "")
+  if [[ " $nurse_detail_ids " == *" $nurse_message_id "* ]] \
+     && [[ " $nurse_detail_ids " == *" $doctor_message_id "* ]]; then
+    pass "Conversation detail returns both directions between Doctor and Nurse"
+  else
+    fail "conversation detail missing one direction of the Doctor/Nurse exchange"
+  fi
+
+  admin_nurse_detail_ids=$(conversation_detail_ids "$JAR_A" "$NURSE_ID" "$WORKDIR/admin_nurse_conv_detail.json" || echo "")
+  if [[ " $admin_nurse_detail_ids " != *" $nurse_message_id "* ]] \
+     && [[ " $admin_nurse_detail_ids " != *" $doctor_message_id "* ]]; then
+    pass "Admin conversation detail cannot see the private Doctor/Nurse exchange"
+  else
+    fail "Admin conversation detail leaked private Doctor/Nurse messages"
+  fi
+
+  conversation_search_status=$(api_status "$JAR_N" GET "/api/v1/messages/conversations?q=$doctor_subject&limit=50" "$WORKDIR/nurse_conv_search.json")
+  if [ "$conversation_search_status" = "200" ] \
+     && python3 - "$WORKDIR/nurse_conv_search.json" "$DOCTOR_ID" "$doctor_message_id" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+items = data.get("items", [])
+found = any(
+    str(item.get("staff_id")) == sys.argv[2]
+    and str((item.get("last_message") or {}).get("id")) == sys.argv[3]
+    for item in items
+)
+raise SystemExit(0 if found else 1)
+PY
+  then
+    pass "Conversation search finds the colleague by message subject"
+  else
+    fail "conversation search failed ($conversation_search_status)"
+  fi
+
+  # Admin's own bulk-read call for the Doctor must not clear the Nurse's unread message.
+  admin_bulk_status=$(curl -s -o "$WORKDIR/admin_bulk_read.json" -w '%{http_code}' \
+    -X POST "$BASE_URL/api/v1/messages/conversations/$DOCTOR_ID/read" \
+    -b "$JAR_A" -c "$JAR_A" \
+    -H "X-CSRF-Token: $(csrf_token "$JAR_A")")
+  nurse_unread_after_admin=$(conversation_unread "$JAR_N" "$DOCTOR_ID" "$WORKDIR/nurse_conversations_after_admin.json" || echo "")
+  if [ "$admin_bulk_status" = "200" ] \
+     && [ -n "$nurse_unread_after_admin" ] && [ "$nurse_unread_after_admin" -ge 1 ]; then
+    pass "Admin bulk read does not clear another user's unread conversation"
+  else
+    fail "Admin bulk read privacy boundary broken (status=$admin_bulk_status unread=$nurse_unread_after_admin)"
+  fi
+
+  nurse_bulk_status=$(curl -s -o "$WORKDIR/nurse_bulk_read.json" -w '%{http_code}' \
+    -X POST "$BASE_URL/api/v1/messages/conversations/$DOCTOR_ID/read" \
+    -b "$JAR_N" -c "$JAR_N" \
+    -H "X-CSRF-Token: $(csrf_token "$JAR_N")")
+  nurse_unread_after_bulk=$(conversation_unread "$JAR_N" "$DOCTOR_ID" "$WORKDIR/nurse_conversations_after_bulk.json" || echo "")
+  if [ "$nurse_bulk_status" = "200" ] \
+     && [ -n "$nurse_unread_after_bulk" ] && [ "$nurse_unread_after_bulk" = "0" ]; then
+    pass "Nurse bulk read clears the recipient's unread conversation"
+  else
+    fail "conversation bulk read failed (status=$nurse_bulk_status unread=$nurse_unread_after_bulk)"
   fi
 
   admin_subject="e2e-admin-nurse-$MSG_TOKEN"
@@ -795,8 +966,11 @@ if [ -n "$DOCTOR_ID" ] && [ -n "$NURSE_ID" ] && [ -n "$ADMIN_ID" ] && [ -f "$JAR
   if [ "$(api_status "$JAR_D" GET /api/v1/messages/counts "$WORKDIR/message_counts.json")" = "200" ] \
      && grep -q '"unread_total"' "$WORKDIR/message_counts.json" \
      && [ "$(api_status "$JAR_N" GET /api/v1/messages/recipients /dev/null)" = "200" ] \
-     && [ "$(api_status "$JAR_A" GET /api/v1/messages /dev/null)" = "200" ]; then
-    pass "messages: search/counts/recipients available to Doctor, Nurse and Admin"
+     && [ "$(api_status "$JAR_A" GET /api/v1/messages /dev/null)" = "200" ] \
+     && [ "$(api_status "$JAR_D" GET /api/v1/messages/conversations /dev/null)" = "200" ] \
+     && [ "$(api_status "$JAR_N" GET /api/v1/messages/conversations /dev/null)" = "200" ] \
+     && [ "$(api_status "$JAR_A" GET /api/v1/messages/conversations /dev/null)" = "200" ]; then
+    pass "messages: conversations/search/counts/recipients available to Doctor, Nurse and Admin"
   else
     fail "messages summary endpoints are not available to all roles"
   fi

@@ -58,9 +58,7 @@ function fieldMessage(details, fieldName) {
 
 function renderSignedIn(user) {
   document.getElementById('login-card').hidden = true;
-  const heroCta = document.getElementById('landing-hero-cta');
   const mobileCta = document.getElementById('landing-mobile-cta');
-  if (heroCta) heroCta.hidden = true;
   if (mobileCta) mobileCta.hidden = true;
   const card = document.getElementById('signed-in-card');
   card.hidden = false;
@@ -210,16 +208,7 @@ ui.onReady(async () => {
   try {
     const user = await auth.currentSession();
     if (user) renderSignedIn(user);
-  } catch (error) {
-    // The sign-in form stays usable; surface the connectivity problem only.
-    const info = api.describeApiError(error);
-    if (info.retryable) {
-      ui.showGlobalBanner({
-        tone: 'warn',
-        message: 'We cannot confirm your session right now \u2014 the backend did not respond.',
-        actionLabel: 'Retry',
-        onAction: () => window.location.reload(),
-      });
-    }
+  } catch {
+    // The sign-in form stays usable without a blocking connectivity banner.
   }
 });

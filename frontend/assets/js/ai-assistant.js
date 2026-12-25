@@ -39,7 +39,6 @@ import { createVoiceInput, formatDuration } from './voice-input.js?v=20261203b';
 import { transcribeViaJob } from './voice-job.js';
 
 const QUESTION_MAX = 2000;
-const VOICE_LANGUAGES = new Set(['auto', 'en', 'bg']);
 
 // Plain-text shortcuts that fill the composer. Real queries, no automation.
 const SUGGESTED_QUESTIONS = [
@@ -61,8 +60,11 @@ const state = {
   user: null,
   selectedThreadId: null,
   selectedThread: null,
+  loadingThreadId: null,
+  threadLoadSeq: 0,
   generation: 0,
   sending: false,
+  stoppingJobs: false,
   messages: [],
   pendingJobs: [],
   threads: { pinned: [], recent: [] },
@@ -478,13 +480,11 @@ function initAiVoice(canVoice) {
   const buttonHost = document.getElementById('ai-voice-button');
   const surfaceHost = document.getElementById('ai-voice-surface-host');
   const previewHost = document.getElementById('ai-voice-preview');
-  const languageSelect = document.getElementById('ai-voice-language');
   if (!buttonHost || !surfaceHost || !previewHost) return;
   if (!canVoice) {
     buttonHost.hidden = true;
     surfaceHost.hidden = true;
     previewHost.hidden = true;
-    if (languageSelect) languageSelect.hidden = true;
     return;
   }
   buttonHost.hidden = false;
@@ -492,28 +492,15 @@ function initAiVoice(canVoice) {
   previewHost.hidden = true;
   ensureVoicePreview();
 
-  // The interface language is the default spoken language, so selecting EN
-  // sends language=en instead of paying for Whisper auto-detection. Users who
-  // speak the other language can choose it explicitly; Auto remains available.
-  let followsInterface = true;
+  // Voice transcriptions follow the active interface language (EN or BG)
+  // automatically, avoiding Whisper auto-detection latency and short-clip
+  // misdetection while keeping the composer compact.
   let voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
-  if (languageSelect) {
-    languageSelect.hidden = false;
-    languageSelect.value = voiceLanguage;
-    languageSelect.addEventListener('change', () => {
-      const next = VOICE_LANGUAGES.has(languageSelect.value) ? languageSelect.value : 'auto';
-      followsInterface = false;
-      voiceLanguage = next;
-      if (aiVoice.input) aiVoice.input.setLanguage(next);
-    });
-  }
 
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('medicore:languagechange', refreshVoicePreviewLanguage);
     document.addEventListener('medicore:languagechange', () => {
-      if (!followsInterface) return;
       voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
-      if (languageSelect) languageSelect.value = voiceLanguage;
       if (aiVoice.input) aiVoice.input.setLanguage(voiceLanguage);
     });
   }
@@ -730,14 +717,7 @@ function showEmptyState() {
   state.messages = [];
   setSuggestionsVisible(true);
   renderSuggestedQuestions();
-  setAiContext();
   scrollToBottom();
-}
-
-function setAiContext() {
-  const label = document.getElementById('ai-context-label');
-  if (!label) return;
-  label.textContent = i18n.t('General lookup');
 }
 
 function setSuggestionsVisible(visible) {
@@ -770,7 +750,6 @@ function renderThreadMessages({ preserveScroll = false, restoreScrollTop = null 
   if ((!Array.isArray(state.messages) || state.messages.length === 0) && pending.length === 0) {
     setSuggestionsVisible(true);
     renderSuggestedQuestions();
-    setAiContext();
     region.scrollTop = 0;
     return;
   }
@@ -1309,17 +1288,28 @@ async function loadMoreThreads() {
   }
 }
 
+function activePendingJobs() {
+  return (Array.isArray(state.pendingJobs) ? state.pendingJobs : []).filter((job) => (
+    job
+    && (job.status === 'queued' || job.status === 'running')
+    && (!job.thread_id || !state.selectedThreadId
+      || String(job.thread_id) === String(state.selectedThreadId))
+  ));
+}
+
+function syncStopControl() {
+  const busy = state.sending || activePendingJobs().length > 0;
+  const submit = document.getElementById('ai-submit');
+  const stop = document.getElementById('ai-stop');
+  if (submit) submit.hidden = busy;
+  if (stop) stop.hidden = !busy;
+}
+
 function setSending(sending) {
   state.sending = Boolean(sending);
   const input = document.getElementById('ai-question');
-  const submit = document.getElementById('ai-submit');
-  const stop = document.getElementById('ai-stop');
-  if (submit) {
-    submit.hidden = state.sending;
-    submit.disabled = state.sending;
-  }
-  if (stop) stop.hidden = !state.sending;
   if (input) input.disabled = state.sending || aiVoiceActive();
+  syncStopControl();
   updateAiVoiceControls();
   syncQuestionCounter();
 }
@@ -1327,16 +1317,90 @@ function setSending(sending) {
 function resetRequestControls() {
   state.sending = false;
   const input = document.getElementById('ai-question');
-  const submit = document.getElementById('ai-submit');
-  const stop = document.getElementById('ai-stop');
-  if (submit) {
-    submit.hidden = false;
-    submit.disabled = false;
-  }
-  if (stop) stop.hidden = true;
   if (input) input.disabled = aiVoiceActive();
+  syncStopControl();
   updateAiVoiceControls();
   syncQuestionCounter();
+}
+
+async function stopGeneration() {
+  if (aiRequest.controller) {
+    aiRequest.controller.abort();
+    return;
+  }
+  const active = activePendingJobs();
+  if (active.length === 0 || state.stoppingJobs) return;
+  state.stoppingJobs = true;
+  const stop = document.getElementById('ai-stop');
+  if (stop) stop.disabled = true;
+  setAiStatus(i18n.t('Stopping the response…'));
+  let stopFailed = false;
+  try {
+    const results = await Promise.all(active.map(async (job) => {
+      try {
+        return { job, result: await aiJobs.cancelJob(job.id) };
+      } catch (error) {
+        return { job, error };
+      }
+    }));
+    const removedIds = new Set();
+    const stoppedJobs = [];
+    const completedJobs = [];
+    for (const entry of results) {
+      const result = entry.result;
+      if (result && result.status === 'failed'
+          && result.error && result.error.code === 'cancelled') {
+        removedIds.add(String(entry.job.id));
+        stoppedJobs.push(entry.job);
+      } else if (result && result.status === 'completed') {
+        removedIds.add(String(entry.job.id));
+        completedJobs.push(result);
+      } else {
+        stopFailed = true;
+      }
+    }
+    if (removedIds.size > 0) {
+      state.pendingJobs = state.pendingJobs.filter(
+        (job) => !removedIds.has(String(job.id)),
+      );
+      for (const job of stoppedJobs) {
+        const question = typeof job.question === 'string' ? job.question.trim() : '';
+        if (!question) continue;
+        state.messages = [...state.messages, {
+          id: `local-stopped-${job.id}`,
+          role: 'user',
+          content: question,
+          source: job.source || 'typed',
+          used_tools: [],
+          citations: [],
+          model: null,
+          created_at: job.created_at || new Date().toISOString(),
+        }];
+      }
+      if (completedJobs.length > 0) {
+        await reloadSelectedConversation();
+      } else {
+        renderThreadMessages();
+        const region = chatScrollRegion();
+        if (region) {
+          region.append(ui.el('p', { class: 'text-muted', text: i18n.t('Request stopped.') }));
+          scrollToBottom();
+        }
+        setAiStatus(i18n.t('Request stopped.'));
+      }
+    }
+  } finally {
+    state.stoppingJobs = false;
+    if (stop) stop.disabled = false;
+    syncStopControl();
+    syncQuestionCounter();
+  }
+  if (stopFailed) {
+    ui.showGlobalBanner({
+      tone: 'danger',
+      message: i18n.t('Could not stop the response. Please try again.'),
+    });
+  }
 }
 
 function setAiView(threadId) {
@@ -1361,20 +1425,29 @@ async function loadPendingJobs(threadId) {
   } catch {
     state.pendingJobs = [];
   }
+  syncStopControl();
 }
 
 async function reloadSelectedConversation() {
   const threadId = state.selectedThreadId;
   if (!threadId) return;
+  const loadSeq = ++state.threadLoadSeq;
   try {
     const page = await aiThreads.fetchThreadMessages(threadId, { limit: 100 });
-    if (state.selectedThreadId !== threadId) return;
+    if (state.selectedThreadId !== threadId || loadSeq !== state.threadLoadSeq) return;
     state.messages = Array.isArray(page.items) ? page.items : [];
     await loadPendingJobs(threadId);
+    if (state.selectedThreadId !== threadId || loadSeq !== state.threadLoadSeq) return;
     renderThreadMessages({ preserveScroll: true });
   } catch {
     // The notification remains actionable; a transient refresh error must not
-    // replace the current transcript with an error page.
+    // replace the current transcript with an error page or leave the loader
+    // stuck when it superseded an in-flight thread selection.
+    if (loadSeq === state.threadLoadSeq && state.selectedThreadId === threadId) {
+      renderThreadMessages({ preserveScroll: true });
+    }
+  } finally {
+    if (loadSeq === state.threadLoadSeq) state.loadingThreadId = null;
   }
 }
 
@@ -1396,7 +1469,24 @@ async function handleBackgroundJobFinished(event) {
   if (!job || !job.thread_id) return;
   if (String(job.thread_id) !== String(state.selectedThreadId)) return;
   state.pendingJobs = state.pendingJobs.filter((item) => String(item.id) !== String(job.id));
+  syncStopControl();
   if (job.status === 'failed') {
+    if (job.error && job.error.code === 'cancelled') {
+      if (state.loadingThreadId && String(state.loadingThreadId) === String(state.selectedThreadId)) {
+        state.threadLoadSeq += 1;
+        state.loadingThreadId = null;
+        const region = chatScrollRegion();
+        if (region) ui.clear(region);
+      }
+      setAiStatus(i18n.t('Request stopped.'));
+      return;
+    }
+    if (state.loadingThreadId && String(state.loadingThreadId) === String(state.selectedThreadId)) {
+      state.threadLoadSeq += 1;
+      state.loadingThreadId = null;
+      const region = chatScrollRegion();
+      if (region) ui.clear(region);
+    }
     await showJobFailure(job);
     return;
   }
@@ -1434,15 +1524,23 @@ async function selectThread(thread) {
   if (!thread || !thread.id) return;
   const threadId = String(thread.id);
   resetAiVoice();
-  if (state.selectedThreadId === threadId && state.messages.length > 0) {
+  if (state.selectedThreadId === threadId && (
+    state.messages.length > 0
+    || state.pendingJobs.length > 0
+    || aiRequest.controller
+    || state.loadingThreadId === threadId
+  )) {
     closeDrawer();
     return;
   }
   rememberScrollPosition();
   state.generation += 1;
+  const loadSeq = ++state.threadLoadSeq;
+  state.loadingThreadId = threadId;
   state.selectedThreadId = threadId;
   state.selectedThread = thread;
   state.messages = [];
+  state.pendingJobs = [];
   if (aiRequest.controller) aiRequest.controller.abort();
   resetRequestControls();
   closeDrawer({ restoreFocus: false });
@@ -1454,15 +1552,15 @@ async function selectThread(thread) {
       ui.el('p', { class: 'state-panel__title', text: i18n.t('Loading conversation…') }),
     ));
   }
-  setAiContext();
   setSuggestionsVisible(false);
   renderThreadLists();
   try {
     const page = await aiThreads.fetchThreadMessages(threadId, { limit: 100 });
-    if (state.selectedThreadId !== threadId) return;
+    if (state.selectedThreadId !== threadId || loadSeq !== state.threadLoadSeq) return;
     state.messages = Array.isArray(page.items) ? page.items : [];
     setAiView(threadId);
     await loadPendingJobs(threadId);
+    if (state.selectedThreadId !== threadId || loadSeq !== state.threadLoadSeq) return;
     if (typeof window !== 'undefined' && window.location.pathname.endsWith('ai.html')
         && typeof window.history?.replaceState === 'function') {
       window.history.replaceState(null, '', `ai.html?thread=${encodeURIComponent(threadId)}`);
@@ -1475,13 +1573,15 @@ async function selectThread(thread) {
     const input = document.getElementById('ai-question');
     if (input && typeof input.focus === 'function') input.focus();
   } catch (error) {
-    if (state.selectedThreadId !== threadId) return;
+    if (state.selectedThreadId !== threadId || loadSeq !== state.threadLoadSeq) return;
     ui.clear(region);
     ui.renderErrorState(region, error, {
       describe: api.describeApiError,
       headingTag: 'h3',
       onRetry: () => selectThread(thread),
     });
+  } finally {
+    if (loadSeq === state.threadLoadSeq) state.loadingThreadId = null;
   }
 }
 
@@ -1490,6 +1590,8 @@ function newChat() {
   rememberScrollPosition();
   resetAiVoice();
   state.generation += 1;
+  state.threadLoadSeq += 1;
+  state.loadingThreadId = null;
   state.selectedThreadId = null;
   state.selectedThread = null;
   state.pendingJobs = [];
@@ -1787,8 +1889,12 @@ function showAiDeniedState() {
   if (form) form.hidden = true;
   const sidebar = document.getElementById('ai-history');
   if (sidebar) sidebar.hidden = true;
+  const topbarControls = document.getElementById('ai-topbar-controls');
+  if (topbarControls) topbarControls.hidden = true;
   const toggle = document.getElementById('ai-history-toggle');
   if (toggle) toggle.hidden = true;
+  const readingToggle = document.getElementById('ai-reading-toggle');
+  if (readingToggle) readingToggle.hidden = true;
   const workspace = document.getElementById('ai-workspace');
   if (workspace) workspace.classList.add('ai-workspace--no-rail');
   const region = document.getElementById('ai-response-region');
@@ -1866,7 +1972,7 @@ function initAiPage(user) {
     void askAssistant();
   });
   cancel.addEventListener('click', () => {
-    if (aiRequest.controller) aiRequest.controller.abort();
+    void stopGeneration();
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -1899,7 +2005,6 @@ function initAiPage(user) {
   setDrawerOpen(false);
   syncDrawerMode();
   updateReadingToggle();
-  setAiContext();
   syncQuestionCounter();
 
   document.addEventListener('medicore:languagechange', () => {
@@ -1910,7 +2015,6 @@ function initAiPage(user) {
     if (!state.selectedThreadId) showEmptyState();
     else if (!state.sending) renderThreadMessages({ preserveScroll: true });
     renderThreadLists();
-    setAiContext();
     updateRailToggle();
     updateReadingToggle();
   });

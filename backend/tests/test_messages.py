@@ -387,6 +387,36 @@ async def test_message_attachment_upload_download_and_privacy(
     assert inbox.status_code == 200
     assert inbox.json()["items"][0]["attachment"]["size_bytes"] == len(payload)
 
+    # Conversation list/detail expose the same attachment metadata.
+    doctor_conversations = await doctor_client.get(
+        f"{MESSAGES_URL}/conversations", params={"limit": 100}
+    )
+    assert doctor_conversations.status_code == 200
+    doctor_conv = next(
+        item for item in doctor_conversations.json()["items"]
+        if item["staff_id"] == str(nurse.id)
+    )
+    assert doctor_conv["unread_count"] == 0
+    assert doctor_conv["last_message"]["attachment"]["filename"] == "review.pdf"
+    nurse_conversations = await nurse_client.get(
+        f"{MESSAGES_URL}/conversations", params={"limit": 100}
+    )
+    nurse_conv = next(
+        item for item in nurse_conversations.json()["items"]
+        if item["staff_id"] == str(doctor.id)
+    )
+    assert nurse_conv["unread_count"] >= 1
+    assert nurse_conv["last_message"]["attachment"]["filename"] == "review.pdf"
+    nurse_detail = await nurse_client.get(
+        f"{MESSAGES_URL}/conversations/{doctor.id}", params={"limit": 100}
+    )
+    assert nurse_detail.status_code == 200
+    assert any(
+        item["id"] == message_id
+        and item["attachment"]["filename"] == "review.pdf"
+        for item in nurse_detail.json()["items"]
+    )
+
     # Inbox/sent privacy extends to the binary content.
     outsider_inbox = await outsider_client.get(
         MESSAGES_URL, params={"box": "inbox", "q": subject, "limit": 100}
@@ -540,3 +570,345 @@ async def test_message_attachment_validation_bounds_and_all_roles(
         doctor_client, inactive.id, filename="ok.txt", data=b"ok"
     )
     assert inactive_send.status_code == 400
+
+
+async def _conversation_list(client, **params):
+    return await client.get(f"{MESSAGES_URL}/conversations", params=params)
+
+
+async def _conversation_messages(client, staff_id, **params):
+    return await client.get(
+        f"{MESSAGES_URL}/conversations/{staff_id}", params=params
+    )
+
+
+async def test_conversations_group_exchange_order_search_and_privacy(
+    auth_client, make_user
+) -> None:
+    token = uuid.uuid4().hex[:10]
+    nurse_name = f"Conv Nurse {token}"
+    doctor = await make_user(roles=("doctor",), display_name=f"Conv Doctor {token}")
+    nurse = await make_user(roles=("nurse",), display_name=nurse_name)
+    admin = await make_user(
+        roles=("clinical_admin",), display_name=f"Conv Admin {token}"
+    )
+    other = await make_user(roles=("doctor",), display_name=f"Conv Other {token}")
+    doctor_client = await auth_client(doctor)
+    nurse_client = await auth_client(nurse)
+    admin_client = await auth_client(admin)
+    other_client = await auth_client(other)
+
+    first = await _send(
+        doctor_client,
+        nurse.id,
+        subject=f"Old subject {token}",
+        body=f"First body {token}",
+    )
+    assert first.status_code == 201
+    first_id = first.json()["id"]
+    reply_token = f"search-needle-{token}"
+    second = await _send(
+        nurse_client,
+        doctor.id,
+        subject=None,
+        body=f"Nurse reply {reply_token}",
+    )
+    assert second.status_code == 201
+    second_id = second.json()["id"]
+    third = await _send(
+        doctor_client,
+        nurse.id,
+        subject=None,
+        body=f"Latest body {token}",
+    )
+    assert third.status_code == 201
+    third_id = third.json()["id"]
+
+    doctor_list = await _conversation_list(doctor_client, limit=100)
+    assert doctor_list.status_code == 200, doctor_list.text
+    doctor_items = {
+        str(item["staff_id"]): item for item in doctor_list.json()["items"]
+    }
+    nurse_conv = doctor_items[str(nurse.id)]
+    assert nurse_conv["display_name"] == nurse_name
+    assert nurse_conv["roles"] == ["nurse"]
+    assert nurse_conv["is_active"] is True
+    assert nurse_conv["can_message"] is True
+    assert nurse_conv["unread_count"] == 1
+    assert nurse_conv["last_message"]["id"] == third_id
+    assert nurse_conv["last_message"]["body"] == f"Latest body {token}"
+
+    nurse_list = await _conversation_list(nurse_client, limit=100)
+    assert nurse_list.status_code == 200, nurse_list.text
+    doctor_conv = next(
+        item for item in nurse_list.json()["items"]
+        if item["staff_id"] == str(doctor.id)
+    )
+    assert doctor_conv["roles"] == ["doctor"]
+    assert doctor_conv["unread_count"] == 2
+    assert doctor_conv["last_message"]["id"] == third_id
+
+    # Newest conversation first and paginated.
+    sent_other = await _send(doctor_client, other.id, body=f"Other {token}")
+    assert sent_other.status_code == 201
+    other_id = sent_other.json()["id"]
+    ordered = (await _conversation_list(doctor_client, limit=100)).json()["items"]
+    other_position = next(i for i, item in enumerate(ordered) if item["staff_id"] == str(other.id))
+    nurse_position = next(i for i, item in enumerate(ordered) if item["staff_id"] == str(nurse.id))
+    assert other_position < nurse_position
+    assert ordered[other_position]["last_message"]["id"] == other_id
+
+    page_one = (await _conversation_list(doctor_client, limit=1, offset=0)).json()
+    assert page_one["total"] >= 2
+    assert page_one["items"][0]["staff_id"] == str(other.id)
+    page_two = (await _conversation_list(doctor_client, limit=1, offset=1)).json()
+    assert page_two["items"][0]["staff_id"] == str(nurse.id)
+
+    # Search matches colleague name or any message in the pair, never other users.
+    by_text = await _conversation_list(doctor_client, q=reply_token, limit=100)
+    assert by_text.status_code == 200
+    assert {item["staff_id"] for item in by_text.json()["items"]} == {str(nurse.id)}
+    by_name = await _conversation_list(doctor_client, q=nurse_name, limit=100)
+    assert {item["staff_id"] for item in by_name.json()["items"]} == {str(nurse.id)}
+    admin_search = await _conversation_list(admin_client, q=reply_token, limit=100)
+    assert admin_search.status_code == 200
+    assert all(
+        item["staff_id"] not in {str(doctor.id), str(nurse.id)}
+        for item in admin_search.json()["items"]
+    )
+    assert (
+        await _conversation_list(doctor_client, q="x" * 101)
+    ).status_code == 400
+    assert (
+        await _conversation_list(doctor_client, unexpected="1")
+    ).status_code == 400
+
+    # Detail pages the full two-way exchange newest first.
+    detail = await _conversation_messages(doctor_client, nurse.id, limit=2)
+    assert detail.status_code == 200, detail.text
+    detail_body = detail.json()
+    assert detail_body["total"] == 3
+    assert [item["id"] for item in detail_body["items"]] == [third_id, second_id]
+    older = await _conversation_messages(doctor_client, nurse.id, limit=2, offset=2)
+    assert older.status_code == 200
+    assert older.json()["total"] == 3
+    assert [item["id"] for item in older.json()["items"]] == [first_id]
+    nurse_view = await _conversation_messages(nurse_client, doctor.id, limit=100)
+    assert {item["id"] for item in nurse_view.json()["items"]} == {
+        first_id, second_id, third_id
+    }
+    searched = await _conversation_messages(
+        doctor_client, nurse.id, q=reply_token, limit=100
+    )
+    assert [item["id"] for item in searched.json()["items"]] == [second_id]
+    assert (
+        await _conversation_messages(doctor_client, nurse.id, unexpected="1")
+    ).status_code == 400
+    assert (
+        await _conversation_messages(doctor_client, doctor.id)
+    ).status_code == 404
+    assert (
+        await _conversation_messages(doctor_client, uuid.uuid4())
+    ).status_code == 404
+
+    # Admin has no access to other users' conversations.
+    admin_list = await _conversation_list(admin_client, limit=100)
+    assert admin_list.status_code == 200
+    assert all(
+        item["staff_id"] not in {str(doctor.id), str(nurse.id)}
+        for item in admin_list.json()["items"]
+    )
+    admin_to_nurse = await _conversation_messages(admin_client, nurse.id, limit=100)
+    assert admin_to_nurse.status_code == 200
+    assert admin_to_nurse.json()["total"] == 0
+    assert admin_to_nurse.json()["items"] == []
+
+    # Admin sees only their own exchange with the Nurse afterwards.
+    admin_message = await _send(nurse_client, admin.id, body=f"Admin only {token}")
+    assert admin_message.status_code == 201
+    admin_list_after = (await _conversation_list(admin_client, limit=100)).json()
+    assert [item["staff_id"] for item in admin_list_after["items"]] == [str(nurse.id)]
+    assert admin_list_after["items"][0]["unread_count"] == 1
+    admin_detail = await _conversation_messages(admin_client, nurse.id, limit=100)
+    assert [item["id"] for item in admin_detail.json()["items"]] == [
+        admin_message.json()["id"]
+    ]
+    # The other Doctor still cannot see the Doctor/Nurse exchange.
+    other_detail = await _conversation_messages(other_client, nurse.id, limit=100)
+    assert other_detail.status_code == 200
+    assert other_detail.json()["total"] == 0
+
+
+async def test_conversation_bulk_read_only_affects_recipient(
+    auth_client, make_user
+) -> None:
+    token = uuid.uuid4().hex[:10]
+    doctor = await make_user(roles=("doctor",), display_name=f"Read Doctor {token}")
+    nurse = await make_user(roles=("nurse",), display_name=f"Read Nurse {token}")
+    admin = await make_user(
+        roles=("clinical_admin",), display_name=f"Read Admin {token}"
+    )
+    doctor_client = await auth_client(doctor)
+    nurse_client = await auth_client(nurse)
+    admin_client = await auth_client(admin)
+
+    first = await _send(doctor_client, nurse.id, subject=f"R1 {token}", body="one")
+    second = await _send(doctor_client, nurse.id, subject=f"R2 {token}", body="two")
+    reply = await _send(nurse_client, doctor.id, subject=f"R3 {token}", body="three")
+    assert first.status_code == second.status_code == reply.status_code == 201
+    first_id, second_id, reply_id = (
+        first.json()["id"], second.json()["id"], reply.json()["id"]
+    )
+    ready_body = f"Bulk-read private body {token}"
+    third = await _send(doctor_client, nurse.id, subject=f"R4 {token}", body=ready_body)
+    assert third.status_code == 201
+    third_id = third.json()["id"]
+
+    def item_for(items, staff_id):
+        return next(item for item in items if item["staff_id"] == str(staff_id))
+
+    doc_items = (await _conversation_list(doctor_client, limit=100)).json()["items"]
+    nurse_items = (await _conversation_list(nurse_client, limit=100)).json()["items"]
+    assert item_for(doc_items, nurse.id)["unread_count"] == 1
+    assert item_for(nurse_items, doctor.id)["unread_count"] == 3
+
+    # An unrelated Admin cannot clear the Nurse's unread messages.
+    unrelated = await admin_client.post(
+        f"{MESSAGES_URL}/conversations/{nurse.id}/read",
+        headers=csrf_headers(admin_client),
+    )
+    assert unrelated.status_code == 200
+    assert unrelated.json()["updated"] == 0
+    nurse_items = (await _conversation_list(nurse_client, limit=100)).json()["items"]
+    assert item_for(nurse_items, doctor.id)["unread_count"] == 3
+
+    # The Doctor clears only messages addressed to the Doctor (Nurse's reply).
+    cleared_doctor = await doctor_client.post(
+        f"{MESSAGES_URL}/conversations/{nurse.id}/read",
+        headers=csrf_headers(doctor_client),
+    )
+    assert cleared_doctor.status_code == 200, cleared_doctor.text
+    assert cleared_doctor.json()["updated"] == 1
+    doc_items = (await _conversation_list(doctor_client, limit=100)).json()["items"]
+    nurse_items = (await _conversation_list(nurse_client, limit=100)).json()["items"]
+    assert item_for(doc_items, nurse.id)["unread_count"] == 0
+    assert item_for(nurse_items, doctor.id)["unread_count"] == 3
+    doctor_detail = await _conversation_messages(doctor_client, nurse.id, limit=100)
+    read_map = {item["id"]: item["read_at"] for item in doctor_detail.json()["items"]}
+    assert read_map[reply_id] is not None
+    assert read_map[first_id] is None
+    assert read_map[third_id] is None
+
+    # The Nurse clears only Doctor -> Nurse messages, including all pages.
+    cleared_nurse = await nurse_client.post(
+        f"{MESSAGES_URL}/conversations/{doctor.id}/read",
+        headers=csrf_headers(nurse_client),
+    )
+    assert cleared_nurse.status_code == 200
+    assert cleared_nurse.json()["updated"] == 3
+    nurse_items = (await _conversation_list(nurse_client, limit=100)).json()["items"]
+    assert item_for(nurse_items, doctor.id)["unread_count"] == 0
+    nurse_detail = await _conversation_messages(nurse_client, doctor.id, limit=100)
+    read_map = {item["id"]: item["read_at"] for item in nurse_detail.json()["items"]}
+    assert read_map[first_id] is not None
+    assert read_map[second_id] is not None
+    assert read_map[third_id] is not None
+    assert read_map[reply_id] is not None
+
+    repeat = await nurse_client.post(
+        f"{MESSAGES_URL}/conversations/{doctor.id}/read",
+        headers=csrf_headers(nurse_client),
+    )
+    assert repeat.status_code == 200
+    assert repeat.json()["updated"] == 0
+
+    assert (
+        await doctor_client.post(
+            f"{MESSAGES_URL}/conversations/{doctor.id}/read",
+            headers=csrf_headers(doctor_client),
+        )
+    ).status_code == 404
+    assert (
+        await doctor_client.post(
+            f"{MESSAGES_URL}/conversations/{uuid.uuid4()}/read",
+            headers=csrf_headers(doctor_client),
+        )
+    ).status_code == 404
+
+    # Existing per-message read endpoint remains working.
+    fourth = await _send(doctor_client, nurse.id, body=f"Per-message {token}")
+    assert fourth.status_code == 201
+    fourth_id = fourth.json()["id"]
+    per_message = await nurse_client.post(
+        f"{MESSAGES_URL}/{fourth_id}/read", headers=csrf_headers(nurse_client)
+    )
+    assert per_message.status_code == 204
+    nurse_items = (await _conversation_list(nurse_client, limit=100)).json()["items"]
+    assert item_for(nurse_items, doctor.id)["unread_count"] == 0
+
+    rows = []
+    for message_id in (first_id, second_id, third_id, reply_id):
+        matched = await audit_rows(action="message.read", resource_id=message_id)
+        assert matched
+        rows.extend(matched)
+    blob = " ".join(
+        str(value)
+        for row in rows
+        for value in (
+            row.action,
+            row.resource_type,
+            row.resource_id,
+            row.outcome,
+            row.request_id,
+            row.ip,
+        )
+        if value is not None
+    )
+    assert ready_body not in blob and token not in blob
+
+
+async def test_conversation_history_survives_deactivated_colleague(
+    auth_client, make_user, db_engine
+) -> None:
+    token = uuid.uuid4().hex[:10]
+    doctor = await make_user(roles=("doctor",), display_name=f"Inactive Doctor {token}")
+    nurse = await make_user(roles=("nurse",), display_name=f"Inactive Nurse {token}")
+    doctor_client = await auth_client(doctor)
+    nurse_client = await auth_client(nurse)
+
+    sent = await _send(doctor_client, nurse.id, body=f"Still readable {token}")
+    assert sent.status_code == 201
+    reply = await _send(nurse_client, doctor.id, body=f"Old reply {token}")
+    assert reply.status_code == 201
+    assert sent.json()["id"] != reply.json()["id"]
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        await session.execute(
+            update(StaffUser).where(StaffUser.id == nurse.id).values(is_active=False)
+        )
+        await session.commit()
+
+    conversations = await _conversation_list(doctor_client, limit=100)
+    assert conversations.status_code == 200
+    item = next(
+        item for item in conversations.json()["items"]
+        if item["staff_id"] == str(nurse.id)
+    )
+    assert item["is_active"] is False
+    assert item["can_message"] is False
+    assert item["unread_count"] == 1
+    assert item["last_message"]["body"] == f"Old reply {token}"
+
+    history = await _conversation_messages(doctor_client, nurse.id, limit=100)
+    assert history.status_code == 200
+    assert {entry["id"] for entry in history.json()["items"]} == {
+        sent.json()["id"], reply.json()["id"]
+    }
+    rejected = await _send(doctor_client, nurse.id, body="Should fail")
+    assert rejected.status_code == 400
+    cleared = await doctor_client.post(
+        f"{MESSAGES_URL}/conversations/{nurse.id}/read",
+        headers=csrf_headers(doctor_client),
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["updated"] == 1

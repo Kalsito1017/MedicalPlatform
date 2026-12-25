@@ -47,6 +47,7 @@ from app.api.idempotency import (
 from app.audit.logger import write_audit_event
 from app.auth.identity import client_ip
 from app.auth.passwords import hash_password
+from app.auth.sessions import hash_session_token
 from app.authorization.policy import (
     Principal,
     require_permission,
@@ -54,13 +55,19 @@ from app.authorization.policy import (
 from app.errors import Conflict, Forbidden, NotFound
 from app.schemas.common import Page
 from app.schemas.staff import (
+    PermissionPolicyEntryOut,
+    PermissionPolicyListOut,
+    PermissionPolicyUpdate,
     RoleAssignment,
     RoleKey,
+    SessionRevokeOut,
     StaffCreate,
     StaffCreateOut,
+    StaffSessionOut,
     StaffUpdate,
     StaffUserOut,
 )
+from app.services import role_policy as role_policy_service
 from app.services import staff as staff_service
 
 router = APIRouter(prefix="/staff", tags=["staff"])
@@ -184,6 +191,138 @@ async def create_staff(
         outcome="success",
     )
     return body
+
+
+@router.get("/sessions", response_model=Page[StaffSessionOut])
+async def list_staff_sessions(
+    request: Request,
+    db: DbSession,
+    pagination: Pagination,
+    _unknown: None = Depends(reject_unknown_query("limit", "offset")),
+    principal: Principal = Depends(require_permission("staff:read")),
+) -> Page[StaffSessionOut]:
+    """List active sessions across staff accounts (metadata only, no tokens)."""
+    rows, total = await staff_service.list_active_sessions(
+        db, limit=pagination.limit, offset=pagination.offset
+    )
+    settings = request.app.state.settings
+    raw_token = request.cookies.get(settings.session_cookie_name)
+    current_hash = hash_session_token(raw_token) if raw_token else None
+    return Page[StaffSessionOut](
+        items=[
+            StaffSessionOut(
+                id=session.id,
+                user_id=user.id,
+                user_email=user.email,
+                user_display_name=user.display_name,
+                is_current=bool(current_hash and session.token_hash == current_hash),
+                created_at=session.created_at,
+                last_seen_at=session.last_seen_at,
+                expires_at=session.expires_at,
+                ip=session.ip,
+                user_agent=session.user_agent,
+            )
+            for session, user in rows
+        ],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+
+
+@router.post("/sessions/{session_id}/revoke", status_code=http_status.HTTP_204_NO_CONTENT)
+async def revoke_staff_session(
+    session_id: uuid.UUID,
+    request: Request,
+    db: DbSession,
+    request_id: RequestId,
+    principal: Principal = Depends(require_permission("staff:manage")),
+) -> Response:
+    if not await staff_service.revoke_session_by_id(db, session_id):
+        raise NotFound()
+    await _audit(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        action="session.revoke",
+        resource_type="user_session",
+        resource_id=str(session_id),
+        outcome="success",
+    )
+    return Response(status_code=http_status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/permission-policy", response_model=PermissionPolicyListOut)
+async def get_permission_policy(
+    db: DbSession,
+    _principal: Principal = Depends(require_permission("staff:read")),
+) -> PermissionPolicyListOut:
+    """Configurable Nurse role-permission overrides with defaults and effective values."""
+    items = await role_policy_service.list_permission_policy(db)
+    return PermissionPolicyListOut(items=[PermissionPolicyEntryOut(**item) for item in items])
+
+
+@router.put(
+    "/permission-policy/{role_key}/{permission_key}",
+    response_model=PermissionPolicyEntryOut,
+)
+async def update_permission_policy(
+    role_key: str,
+    permission_key: str,
+    payload: PermissionPolicyUpdate,
+    request: Request,
+    db: DbSession,
+    request_id: RequestId,
+    principal: Principal = Depends(require_permission("staff:manage")),
+) -> PermissionPolicyEntryOut:
+    """Enable or disable one curated delegated permission (Admin only, audited).
+
+    Only the explicit allowlist in app.services.role_policy is accepted; any
+    other role/permission pair is 404 so this screen can never grant staff,
+    audit or clinical-record write access.
+    """
+    item = await role_policy_service.set_permission_policy(
+        db,
+        role_key=role_key,
+        permission_key=permission_key,
+        enabled=payload.enabled,
+        updated_by=principal.user_uuid,
+    )
+    await _audit(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        action="permission.policy.grant" if payload.enabled else "permission.policy.revoke",
+        resource_type="permission_policy",
+        resource_id=f"{role_key}:{permission_key}",
+        outcome="success",
+    )
+    return PermissionPolicyEntryOut(**item)
+
+
+@router.post("/{user_id}/sessions/revoke", response_model=SessionRevokeOut)
+async def revoke_staff_user_sessions(
+    user_id: uuid.UUID,
+    request: Request,
+    db: DbSession,
+    request_id: RequestId,
+    principal: Principal = Depends(require_permission("staff:manage")),
+) -> SessionRevokeOut:
+    user = await _load_user_or_404(db, user_id)
+    revoked = await staff_service.deactivate_user_sessions(db, user.id)
+    await _audit(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        action="session.revoke_all",
+        resource_type="staff_user",
+        resource_id=str(user.id),
+        outcome="success",
+    )
+    return SessionRevokeOut(revoked=revoked)
 
 
 @router.patch("/{user_id}", response_model=StaffUserOut)

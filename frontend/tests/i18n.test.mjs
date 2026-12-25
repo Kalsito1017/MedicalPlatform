@@ -274,6 +274,41 @@ function assertContainsText(text, expected) {
   }
 }
 
+await check('messages chat labels are localized', async () => {
+  for (const key of [
+    'Chats',
+    'New chat',
+    'Search chats',
+    'Search chats…',
+    'Load more chats',
+    'Load older messages',
+    'Loading older messages…',
+    'Select a chat',
+    'Choose a colleague',
+    'No conversations yet.',
+    'No conversations match your search.',
+    'No messages yet',
+    'Contact details',
+    'Available for messages',
+    'History only',
+    'This colleague is inactive. History remains available, but sending is disabled.',
+    '← Back',
+    'You:',
+    'Send',
+  ]) {
+    assert(BG[key] && BG[key].trim(), `missing Bulgarian messages string: ${key}`);
+  }
+  installDom();
+  const i18n = await import('../assets/js/i18n.js');
+  const host = document.createElement('div');
+  host.append(document.createTextNode('Download rota.pdf'));
+  document.body.append(host);
+  i18n.setLanguage('bg');
+  i18n.applyLanguage(host);
+  equal(textOf(host), 'Изтегли rota.pdf', 'download label pattern');
+  i18n.setLanguage('en');
+});
+
 await check('session-ending notices are localized', () => {
   const key = 'Your session ended or the application restarted. Please sign in again.';
   assert(BG[key] && BG[key].trim(), `missing Bulgarian session notice: ${key}`);
@@ -285,7 +320,17 @@ await check('AI Patient workspace labels and record counts are localized', async
     'This patient only',
     'Expand view',
     'Collapse view',
+    'Stopping the response…',
+    'Could not stop the response. Please try again.',
+    'Only abnormal',
+    'No previous result',
+    'Follow-up reason',
+    'Mark completed',
+    'Active sessions',
+    'Revoke session',
     'Suggestions',
+    'View suggestions',
+    'Hide suggestions',
     'Patient records',
     'Laboratory result',
     'Laboratory results',
@@ -310,6 +355,20 @@ await check('AI Patient workspace labels and record counts are localized', async
   i18n.setLanguage('en');
   i18n.applyLanguage(host);
   assertContainsText(textOf(host), 'Records consulted · 5 records');
+});
+
+await check('pagination summaries with item labels translate', async () => {
+  installDom();
+  const i18n = await import('../assets/js/i18n.js');
+  const host = document.createElement('div');
+  host.append(document.createTextNode('Showing 1\u201320 of 31 lab results'));
+  document.body.append(host);
+  i18n.setLanguage('bg');
+  i18n.applyLanguage(host);
+  assertContainsText(textOf(host), 'Показани 1\u201320 от 31 лабораторни резултати');
+  i18n.setLanguage('en');
+  i18n.applyLanguage(host);
+  assertContainsText(textOf(host), 'Showing 1\u201320 of 31 lab results');
 });
 
 await check('clinical identifiers and names are never translated', async () => {
@@ -456,6 +515,31 @@ await check('legal page shows Back to dashboard when a session exists', async ()
   equal(footerLink.getAttribute('href'), 'dashboard.html', 'footer link target');
   equal(textOf(headerLink), 'Back to dashboard', 'header link label');
   equal(textOf(footerLink), 'Back to dashboard', 'footer link label');
+});
+
+await check('known appointment types localize in both directions without touching custom labels', async () => {
+  installDom();
+  const i18n = await import('../assets/js/i18n.js');
+  const types = await import('../assets/js/appointment-types.js');
+  try {
+    i18n.setLanguage('en');
+    equal(types.appointmentTypeLabel('Контролна визита'), 'Follow-up Visit', 'English canonical follow-up');
+    equal(types.appointmentTypeLabel('Визитация'), 'Consultation', 'English canonical consultation');
+    equal(types.appointmentTypeLabel('Urgent Consultation'), 'Urgent Consultation', 'English catalogue label');
+    equal(types.appointmentTypeLabel('Home visit'), 'Home visit', 'custom label must stay as authored');
+    equal(types.appointmentTypeLabel('', 'Visit'), 'Visit', 'fallback label');
+
+    i18n.setLanguage('bg');
+    equal(types.appointmentTypeLabel('Контролна визита'), 'Контролно посещение', 'Bulgarian follow-up');
+    equal(types.appointmentTypeLabel('Follow-up Visit'), 'Контролно посещение', 'Bulgarian follow-up from English');
+    equal(types.appointmentTypeLabel('Urgent Consultation'), 'Спешна консултация', 'Bulgarian urgent consultation');
+    equal(types.appointmentTypeLabel('Consultation'), 'Консултация', 'Bulgarian consultation');
+    equal(types.appointmentTypeLabel('Chronic Disease Review'), 'Преглед на хронично заболяване', 'Bulgarian chronic review');
+    equal(types.appointmentTypeLabel('Home visit'), 'Home visit', 'custom label must stay as authored in Bulgarian');
+    equal(types.appointmentTypeLabel('', 'Посещение'), 'Посещение', 'fallback label in Bulgarian');
+  } finally {
+    i18n.setLanguage('en');
+  }
 });
 
 await check('rapid EN/BG switches settle on the final language after 2 s', async () => {

@@ -12,6 +12,7 @@ from app.authorization.policy import (
     Principal,
     has_permission,
     permissions_for_roles,
+    principal_has_permission,
     require_permission,
 )
 from app.errors import Forbidden, Unauthenticated
@@ -34,13 +35,18 @@ EXPECTED_MATRIX: dict[str, dict[str, bool]] = {
     "audit:read": {"doctor": False, "nurse": False, "clinical_admin": True},
     "analytics:read": {"doctor": False, "nurse": False, "clinical_admin": True},
     "appointment:read": {"doctor": True, "nurse": True, "clinical_admin": True},
-    "appointment:write": {"doctor": True, "nurse": False, "clinical_admin": True},
+    "appointment:write": {"doctor": True, "nurse": True, "clinical_admin": True},
     "appointment:manage_availability": {
         "doctor": True,
         "nurse": False,
         "clinical_admin": True,
     },
     "appointment:export": {"doctor": True, "nurse": False, "clinical_admin": True},
+    "followup:read": {"doctor": True, "nurse": True, "clinical_admin": True},
+    "followup:write": {"doctor": True, "nurse": True, "clinical_admin": True},
+    "labreview:read": {"doctor": True, "nurse": True, "clinical_admin": True},
+    "labreview:triage": {"doctor": True, "nurse": True, "clinical_admin": True},
+    "labreview:signoff": {"doctor": True, "nurse": False, "clinical_admin": True},
 }
 
 
@@ -89,6 +95,11 @@ def test_matrix_exactly_matches_expected_sets() -> None:
             "appointment:write",
             "appointment:manage_availability",
             "appointment:export",
+            "followup:read",
+            "followup:write",
+            "labreview:read",
+            "labreview:triage",
+            "labreview:signoff",
         },
         "nurse": {
             "patient:read",
@@ -97,6 +108,11 @@ def test_matrix_exactly_matches_expected_sets() -> None:
             "lab:read",
             "prescription:read",
             "appointment:read",
+            "appointment:write",
+            "followup:read",
+            "followup:write",
+            "labreview:read",
+            "labreview:triage",
         },
         "clinical_admin": set(EXPECTED_MATRIX),
     }
@@ -172,6 +188,18 @@ async def test_require_permission_reads_request_state_first() -> None:
     request.state.principal = principal
     dependency = require_permission("patient:read")
     assert await dependency(request) is principal
+
+
+async def test_principal_has_permission_uses_resolved_effective_set() -> None:
+    principal = Principal(
+        user_id="u1",
+        roles=("nurse",),
+        permissions=frozenset({"patient:read", "followup:read"}),
+    )
+    assert principal_has_permission(principal, "patient:read") is True
+    assert principal_has_permission(principal, "followup:read") is True
+    assert principal_has_permission(principal, "appointment:write") is False
+    assert principal_has_permission(None, "patient:read") is False
 
 
 async def test_require_permission_accepts_permission_enum() -> None:

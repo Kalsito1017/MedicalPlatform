@@ -1,7 +1,7 @@
 """Appointment scheduling API and service tests.
 
-Covers the security scoping rules (doctor -> own calendar only, Admin -> any
-doctor, nurse -> none), availability/slot generation, conflict handling,
+Covers the security scoping rules (doctor -> own calendar only, Admin and
+Nurse schedulers -> any named doctor with clinic-wide write scope), availability/slot generation, conflict handling,
 concurrent booking, Europe/Sofia DST conversion, lifecycle transitions, and
 the audit events that document them.
 """
@@ -317,7 +317,8 @@ async def test_doctor_owns_only_their_calendar(
         await admin_client.get("/api/v1/appointments/availability")
     ).status_code == 400
 
-    # Nurse now has read-only clinic-wide appointments; writes stay forbidden.
+    # Nurse schedulers get clinic-wide read/write access but still name a doctor
+    # for writes and cannot change availability.
     nurse_list = await nurse_client.get(
         "/api/v1/appointments",
         params={
@@ -331,14 +332,39 @@ async def test_doctor_owns_only_their_calendar(
     assert (
         await nurse_client.get(f"/api/v1/appointments/{appointment_id}")
     ).status_code == 200
-    assert (await nurse_client.get("/api/v1/appointments/config")).status_code == 200
+    config = await nurse_client.get("/api/v1/appointments/config")
+    assert config.status_code == 200, config.text
+    assert any(option["id"] == str(doctor.id) for option in config.json()["doctors"])
+    # Nurse scheduling requires an explicit doctor for clinic-scoped writes.
     assert (
         await _create(
             nurse_client,
             patient_id=clinical_data.patient_id,
             start_at=_utc_at(day, 11, 30),
         )
-    ).status_code == 403
+    ).status_code == 400
+    nurse_create = await _create(
+        nurse_client,
+        patient_id=clinical_data.patient_id,
+        start_at=_utc_at(day, 11, 30),
+        doctor_id=doctor.id,
+    )
+    assert nurse_create.status_code == 201, nurse_create.text
+    assert nurse_create.json()["doctor_id"] == str(doctor.id)
+    nurse_note = await nurse_client.patch(
+        f"/api/v1/appointments/{nurse_create.json()['id']}",
+        json={"notes": "Booked by nurse"},
+        headers=csrf_headers(nurse_client),
+    )
+    assert nurse_note.status_code == 200, nurse_note.text
+    assert nurse_note.json()["notes"] == "Booked by nurse"
+    nurse_cancel = await nurse_client.post(
+        f"/api/v1/appointments/{nurse_create.json()['id']}/cancel",
+        headers=csrf_headers(nurse_client),
+    )
+    assert nurse_cancel.status_code == 200, nurse_cancel.text
+    assert nurse_cancel.json()["status"] == "cancelled"
+    # Availability management stays Doctor/Admin-only.
     assert (
         await nurse_client.put(
             "/api/v1/appointments/availability",
@@ -934,7 +960,10 @@ async def test_appointment_status_actions_audit_and_lifecycle(
     third = await _create(
         doctor_client, patient_id=clinical_data.patient_id, start_at=_utc_at(day, 10)
     )
-    assert first.status_code == second.status_code == third.status_code == 201
+    fourth = await _create(
+        doctor_client, patient_id=clinical_data.patient_id, start_at=_utc_at(day, 10, 30)
+    )
+    assert first.status_code == second.status_code == third.status_code == fourth.status_code == 201
 
     completed = await doctor_client.patch(
         f"/api/v1/appointments/{first.json()['id']}",
@@ -973,15 +1002,21 @@ async def test_appointment_status_actions_audit_and_lifecycle(
     )
     assert len(no_show_rows) == 1
 
-    nurse_denied = await nurse_client.patch(
+    nurse_completed = await nurse_client.patch(
         f"/api/v1/appointments/{third.json()['id']}",
         json={"status": "completed"},
         headers=csrf_headers(nurse_client),
     )
-    assert nurse_denied.status_code == 403
+    assert nurse_completed.status_code == 200, nurse_completed.text
+    assert nurse_completed.json()["status"] == "completed"
+    nurse_completed_rows = await audit_rows(
+        action="appointment.complete", resource_id=third.json()["id"]
+    )
+    assert len(nurse_completed_rows) == 1
+    assert nurse_completed_rows[0].actor_user_id == nurse.id
 
     admin_completed = await admin_client.patch(
-        f"/api/v1/appointments/{third.json()['id']}",
+        f"/api/v1/appointments/{fourth.json()['id']}",
         json={"status": "completed"},
         headers=csrf_headers(admin_client),
     )
@@ -1103,7 +1138,7 @@ async def test_history_filters_pagination_and_role_scope(
     assert len(page_two.json()["items"]) == 1
     assert page_two.json()["items"][0]["id"] != page_one.json()["items"][0]["id"]
 
-    admin_all = await admin_client.get("/api/v1/appointments/history")
+    admin_all = await admin_client.get("/api/v1/appointments/history", params={"limit": 100})
     admin_ids = {item["id"] for item in admin_all.json()["items"]}
     assert {first.json()["id"], second.json()["id"], other.json()["id"]} <= admin_ids
 
@@ -1112,7 +1147,7 @@ async def test_history_filters_pagination_and_role_scope(
     )
     assert {item["id"] for item in admin_scoped.json()["items"]} == {other.json()["id"]}
 
-    nurse_all = await nurse_client.get("/api/v1/appointments/history")
+    nurse_all = await nurse_client.get("/api/v1/appointments/history", params={"limit": 100})
     nurse_ids = {item["id"] for item in nurse_all.json()["items"]}
     assert {first.json()["id"], second.json()["id"], other.json()["id"]} <= nurse_ids
     nurse_scoped = await nurse_client.get(

@@ -12,15 +12,16 @@ stale grants are cached in the cookie.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.sessions import revoke_all_sessions
 from app.authorization.policy import permissions_for_roles
 from app.errors import Conflict, ValidationFailed
-from app.models.admin import Role, StaffUser, UserRole
+from app.models.admin import Role, StaffUser, UserRole, UserSession
 from app.schemas.auth import UserPayload
 from app.schemas.staff import StaffUserOut
 
@@ -248,13 +249,61 @@ def to_staff_user_out(user: StaffUser, roles: list[str]) -> StaffUserOut:
     )
 
 
-def to_user_payload(user: StaffUser, roles: list[str]) -> UserPayload:
+def to_user_payload(
+    user: StaffUser,
+    roles: list[str],
+    permissions: frozenset[str] | set[str] | None = None,
+) -> UserPayload:
     """The docs/API.md user payload: id, email, display_name, roles, permissions, is_active."""
     return UserPayload(
         id=user.id,
         email=user.email,
         display_name=user.display_name,
         roles=sorted(roles),
-        permissions=sorted(permissions_for_roles(roles)),
+        permissions=sorted(
+            permissions if permissions is not None else permissions_for_roles(roles)
+        ),
         is_active=user.is_active,
     )
+
+
+async def list_active_sessions(
+    db: AsyncSession, *, limit: int, offset: int
+) -> tuple[list[tuple[UserSession, StaffUser]], int]:
+    """Active, unexpired sessions belonging to active non-deleted accounts."""
+    now = datetime.now(timezone.utc)
+    base = (
+        select(UserSession, StaffUser)
+        .join(StaffUser, StaffUser.id == UserSession.user_id)
+        .where(
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > now,
+            StaffUser.is_active.is_(True),
+            StaffUser.not_deleted(),
+        )
+    )
+    total = (await db.scalar(select(func.count()).select_from(base.subquery()))) or 0
+    rows = (
+        await db.execute(
+            base.order_by(UserSession.last_seen_at.desc(), UserSession.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    return [(row[0], row[1]) for row in rows], int(total)
+
+
+async def revoke_session_by_id(db: AsyncSession, session_id: uuid.UUID) -> bool:
+    """Revoke one active session by admin-visible id (tokens stay hashed)."""
+    now = datetime.now(timezone.utc)
+    result = await db.execute(
+        update(UserSession)
+        .where(
+            UserSession.id == session_id,
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > now,
+        )
+        .values(revoked_at=now)
+    )
+    await db.flush()
+    return bool(result.rowcount)

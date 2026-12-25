@@ -23,7 +23,9 @@ from app.models import (
     Diagnosis,
     DoctorSchedule,
     Encounter,
+    FollowUp,
     LabOrder,
+    LabReview,
     LabResult,
     Medication,
     Message,
@@ -31,6 +33,7 @@ from app.models import (
     Patient,
     PatientAssignment,
     Permission,
+    PermissionPolicy,
     Prescription,
     PrescriptionChange,
     PrescriptionHistory,
@@ -116,6 +119,9 @@ async def _clear_all(db_engine) -> None:
     async with AsyncSession(db_engine, expire_on_commit=False) as session:
         for model in (
             AuditEvent,
+            PermissionPolicy,
+            LabReview,
+            FollowUp,
             AppointmentEvent,
             MessageAttachment,
             Message,
@@ -163,6 +169,11 @@ async def _count_after_runs(db_engine, runs: int) -> tuple[dict[str, int], str]:
         async with AsyncSession(db_engine, expire_on_commit=False) as session:
             counts = await _counts(session)
     return counts, last_stdout
+
+
+def test_seed_admin_display_name_uses_bulgarian_word_order() -> None:
+    admin = next(spec for spec in SEED_SPEC.STAFF_SPECS if spec.role_key == "clinical_admin")
+    assert admin.display_name == "Системен Администратор"
 
 
 @pytest.mark.postgres
@@ -320,8 +331,8 @@ async def test_seed_clinical_layer_counts(db_engine) -> None:
     async with AsyncSession(db_engine, expire_on_commit=False) as session:
         counts = await _counts(session)
 
-        # Reference data: exact catalog counts (17 permission keys, 17 tests).
-        assert counts["permissions"] == PERMISSION_COUNT == 17
+        # Reference data: exact catalog counts (22 permission keys, 17 tests).
+        assert counts["permissions"] == PERMISSION_COUNT == 22
         assert counts["test_catalog"] == TEST_CATALOG_COUNT == 17
         assert counts["reference_ranges"] == REFERENCE_RANGE_COUNT
 

@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <script src="assets/js/theme-init.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=20261210b">
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261224j">
   <link rel="stylesheet" href="assets/css/voice-input.css">
   <link rel="stylesheet" href="assets/css/print.css" media="print">
   <!-- Pre-rendering: module warm-up for the shared graph (no execution, no external
@@ -49,19 +49,10 @@
         <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
       </div>
       <nav class="site-nav" id="site-nav" aria-label="Main"></nav>
-      <div class="sidebar__foot">
-        <div class="help-card">
-          <p class="help-card__head">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.7-2.5 2-2.5 3.5"/><path d="M12 16.6v.2"/></svg>
-            Need help?
-          </p>
-          <p class="help-card__text">Open the About panel or review the privacy and terms information for this deployment.</p>
-          <ul class="help-card__links">
-            <li><button type="button" class="link-button" data-open-about>About</button></li>
-            <li><a href="privacy.html">Privacy</a></li>
-            <li><a href="terms.html">Terms</a></li>
-          </ul>
-        </div>
+      <div class="sidebar__legal">
+        <button type="button" class="link-button" data-open-about>About</button>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
       </div>
     </aside>
 
@@ -118,6 +109,11 @@
                   <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M9 10h6"/><path d="M9 14h6"/></svg>
                   Summary
                 </button>
+                <button class="tab" type="button" role="tab" id="tab-timeline"
+                        aria-selected="false" aria-controls="panel-timeline" tabindex="-1">
+                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
+                  Timeline
+                </button>
                 <button class="tab" type="button" role="tab" id="tab-labs"
                         aria-selected="false" aria-controls="panel-labs" tabindex="-1">
                   <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.5 3h5"/><path d="M10.5 3v5.2L5.8 17a2 2 0 0 0 1.7 3h9a2 2 0 0 0 1.7-3l-4.7-8.8V3"/><path d="M8 14h8"/></svg>
@@ -137,6 +133,11 @@
                         aria-selected="false" aria-controls="panel-outcomes" tabindex="-1">
                   <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V6"/><path d="M17 16v-8"/></svg>
                   Outcomes
+                </button>
+                <button class="tab" type="button" role="tab" id="tab-followups"
+                        aria-selected="false" aria-controls="panel-followups" tabindex="-1">
+                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                  Follow-ups
                 </button>
                 <button class="tab" type="button" role="tab" id="tab-ai-patient"
                         aria-selected="false" aria-controls="panel-ai-patient" tabindex="-1">
@@ -166,6 +167,55 @@
                 </div>
               </section>
 
+              <section class="card panel tab-panel" id="panel-timeline" role="tabpanel"
+                       aria-labelledby="tab-timeline" tabindex="0" hidden>
+                <div class="panel__head">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
+                  <div>
+                    <h2 class="panel__title">Timeline</h2>
+                    <p class="panel__subtitle">Encounters, labs, prescriptions, follow-ups, appointments and read-only notes in one chronological view.</p>
+                  </div>
+                </div>
+                <div class="panel__body">
+                  <form class="timeline-filters" id="timeline-filters" role="search" aria-label="Filter timeline">
+                    <div class="field">
+                      <label for="timeline-type">Event type</label>
+                      <select id="timeline-type">
+                        <option value="">All event types</option>
+                        <option value="encounter">Encounters</option>
+                        <option value="lab">Labs</option>
+                        <option value="prescription">Prescriptions</option>
+                        <option value="followup">Follow-ups</option>
+                        <option value="appointment">Appointments</option>
+                        <option value="note">Notes</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="timeline-from">From</label>
+                      <input id="timeline-from" type="date">
+                    </div>
+                    <div class="field">
+                      <label for="timeline-to">To</label>
+                      <input id="timeline-to" type="date">
+                    </div>
+                    <div class="form-actions">
+                      <button class="btn btn-secondary btn-sm" type="button" id="timeline-clear">Clear filters</button>
+                      <button class="btn btn-primary btn-sm" type="submit" id="timeline-apply">Apply filters</button>
+                    </div>
+                  </form>
+                  <div id="timeline-status" class="status-region" role="status" aria-live="polite"></div>
+                  <div id="timeline-region">
+                    <div class="loading-block">
+                      <div class="heart-loader heart-loader--md">
+                        <img class="heart-loader__img" src="assets/images/heart-loader.png" alt="" aria-hidden="true">
+                        <p class="heart-loader__label">Loading timeline&hellip;</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="timeline-pagination"></div>
+                </div>
+              </section>
+
               <section class="card panel tab-panel" id="panel-labs" role="tabpanel"
                        aria-labelledby="tab-labs" tabindex="0" hidden>
                 <div class="panel__head">
@@ -183,6 +233,21 @@
                         <p class="heart-loader__label">Loading lab trends&hellip;</p>
                       </div>
                     </div>
+                  </div>
+                  <div class="labs-filters" id="labs-filters" role="search" aria-label="Filter lab results">
+                    <label class="labs-filter labs-filter--check">
+                      <input type="checkbox" id="labs-abnormal-only">
+                      <span>Only abnormal</span>
+                    </label>
+                    <label class="labs-filter">
+                      <span>From</span>
+                      <input type="date" id="labs-from-date">
+                    </label>
+                    <label class="labs-filter">
+                      <span>To</span>
+                      <input type="date" id="labs-to-date">
+                    </label>
+                    <button class="btn btn-secondary btn-sm" type="button" id="labs-filters-clear">Clear filters</button>
                   </div>
                   <div id="labs-region">
                     <div class="loading-block">
@@ -258,31 +323,56 @@
                 </div>
               </section>
 
+              <section class="card panel tab-panel" id="panel-followups" role="tabpanel"
+                       aria-labelledby="tab-followups" tabindex="0" hidden>
+                <div class="panel__head">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                  <div>
+                    <h2 class="panel__title">Follow-ups</h2>
+                    <p class="panel__subtitle">Clinician-recorded follow-up requirements and due dates.</p>
+                  </div>
+                </div>
+                <div class="panel__body">
+                  <form class="followup-form" id="followup-form" novalidate hidden>
+                    <div class="field">
+                      <label for="followup-reason">Follow-up reason</label>
+                      <input id="followup-reason" name="reason" type="text" maxlength="500" autocomplete="off" placeholder="e.g. Review potassium in 2 weeks">
+                    </div>
+                    <div class="field">
+                      <label for="followup-due-date">Due date</label>
+                      <input id="followup-due-date" name="due_date" type="date">
+                    </div>
+                    <div class="form-actions">
+                      <button class="btn btn-primary" type="submit" id="followup-submit">Add follow-up</button>
+                    </div>
+                    <p class="field-error" id="followup-error" hidden></p>
+                  </form>
+                  <div id="followups-status" class="status-region" role="status" aria-live="polite"></div>
+                  <div id="followups-region">
+                    <div class="loading-block">
+                      <div class="heart-loader heart-loader--md">
+                        <img class="heart-loader__img" src="assets/images/heart-loader.png" alt="" aria-hidden="true">
+                        <p class="heart-loader__label">Loading follow-ups&hellip;</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
               <section class="card panel tab-panel ai-panel" id="panel-ai-patient" role="tabpanel"
                        aria-labelledby="tab-ai-patient" tabindex="0" hidden>
                 <div class="ai-card" id="ai-panel">
-                  <header class="ai-card__header">
-                    <img class="ai-avatar ai-avatar--lg" src="assets/images/favicon.svg" alt="" aria-hidden="true">
-                    <div class="ai-card__heading">
-                      <h2 id="ai-heading">AI Patient</h2>
-                      <p class="ai-card__context">Answers use only this patient&rsquo;s record.</p>
-                    </div>
-                    <span class="ai-patient-scope" aria-label="This patient only">
-                      <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/></svg>
-                      <span>This patient only</span>
-                    </span>
-                    <button class="ai-patient-expand hit-slop" type="button" id="ai-expand-view"
-                            aria-pressed="false" aria-controls="ai-panel"
-                            aria-label="Expand view" title="Expand view">
-                      <svg class="icon icon--sm ai-patient-expand__open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3H3v5"/><path d="m3 3 6 6"/><path d="M16 3h5v5"/><path d="m21 3-6 6"/><path d="M8 21H3v-5"/><path d="m3 21 6-6"/><path d="M16 21h5v-5"/><path d="m21 21-6-6"/></svg>
-                      <svg class="icon icon--sm ai-patient-expand__close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 8h5V3"/><path d="m3 8 6-6"/><path d="M21 8h-5V3"/><path d="m21 8-6-6"/><path d="M3 16h5v5"/><path d="m3 16 6 6"/><path d="M21 16h-5v5"/><path d="m21 16-6 6"/></svg>
-                      <span class="ai-patient-expand__label">Expand view</span>
-                    </button>
-                  </header>
                   <div class="ai-patient-context" id="ai-patient-context">
                     <span class="ai-patient-context__label">About:</span>
                     <span class="ai-patient-context__name" data-no-i18n>This patient</span>
                   </div>
+                  <button class="ai-patient-expand hit-slop" type="button" id="ai-expand-view"
+                          aria-pressed="false" aria-controls="ai-panel"
+                          aria-label="Expand view" title="Expand view">
+                    <svg class="icon icon--sm ai-patient-expand__open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3H3v5"/><path d="m3 3 6 6"/><path d="M16 3h5v5"/><path d="m21 3-6 6"/><path d="M8 21H3v-5"/><path d="m3 21 6-6"/><path d="M16 21h5v-5"/><path d="m21 21-6-6"/></svg>
+                    <svg class="icon icon--sm ai-patient-expand__close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 8h5V3"/><path d="m3 8 6-6"/><path d="M21 8h-5V3"/><path d="m21 8-6-6"/><path d="M3 16h5v5"/><path d="m3 16 6 6"/><path d="M21 16h-5v5"/><path d="m21 16-6 6"/></svg>
+                    <span class="ai-patient-expand__label">Expand view</span>
+                  </button>
                   <div class="ai-quick" id="ai-quick-actions" role="group" aria-label="Quick questions about this patient"></div>
                   <div class="ai-patient-chat" id="ai-chat-scroll" role="region"
                        aria-label="AI Patient conversation" tabindex="0">
@@ -309,12 +399,6 @@
                                   placeholder="Ask a question about this patient..."></textarea>
                         <div class="ai-composer__actions" id="ai-composer-actions">
                           <div class="voice-input__button-host" id="ai-voice-button"></div>
-                          <label class="visually-hidden" for="ai-voice-language">Spoken language</label>
-                          <select class="ai-voice-language" id="ai-voice-language" aria-label="Spoken language">
-                            <option value="auto">Auto</option>
-                            <option value="en">English</option>
-                            <option value="bg">Bulgarian</option>
-                          </select>
                           <button class="ai-send hit-slop" type="button" id="ai-submit" aria-label="Send question" title="Send question">
                             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 3-9.5 9.5"/><path d="M21 3 14.5 21l-3-7.5-7.5-3z"/></svg>
                           </button>
@@ -341,6 +425,6 @@
 
   <div id="print-record" class="print-record" aria-hidden="true"></div>
 
-  <script type="module" src="assets/js/patient.js?v=20261210b"></script>
+  <script type="module" src="assets/js/patient.js?v=20261224i"></script>
 </body>
 </html>

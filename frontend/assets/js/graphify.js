@@ -50,8 +50,12 @@ function readout(text = 'Hover or focus a chart mark for exact values.') {
   });
 }
 
+let dataTableSeq = 0;
+
 function hiddenTable(caption, headers, rows) {
-  return ui.el('table', { class: 'visually-hidden' },
+  dataTableSeq += 1;
+  const scrollerId = `chart-data-table-${dataTableSeq}`;
+  const table = ui.el('table', {},
     ui.el('caption', { text: caption }),
     ui.el('thead', {},
       ui.el('tr', {}, headers.map((header) => ui.el('th', { scope: 'col', text: String(header) }))),
@@ -60,16 +64,73 @@ function hiddenTable(caption, headers, rows) {
       ui.el('tr', {}, cells.map((cell) => ui.el('td', { text: String(cell) }))),
     )),
   );
+  const scroller = ui.el('div', {
+    id: scrollerId,
+    class: 'table-scroll chart-data-table__scroll visually-hidden',
+    role: 'region',
+    'aria-label': caption,
+    tabindex: '-1',
+  }, table);
+  const button = ui.el('button', {
+    class: 'btn btn-ghost btn-sm chart-data-toggle hit-slop',
+    type: 'button',
+    'aria-expanded': 'false',
+    'aria-controls': scrollerId,
+    onClick: () => {
+      const expanded = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+      scroller.classList.toggle('visually-hidden', expanded);
+      scroller.setAttribute('tabindex', expanded ? '-1' : '0');
+      button.textContent = expanded ? 'Show data table' : 'Hide data table';
+    },
+  }, 'Show data table');
+  return ui.el('div', { class: 'chart-data-disclosure' }, button, scroller);
 }
 
-function attachMarkInteractivity(mark, label, readoutNode, marks, index) {
+const DEFAULT_READOUT = 'Hover or focus a chart mark for exact values.';
+
+function attachMarkInteractivity(mark, label, readoutNode, marks, index, selection) {
   const show = () => {
     readoutNode.textContent = label;
     mark.classList.add('is-active');
   };
+  const restorePinned = () => {
+    if (selection && selection.pinned) {
+      readoutNode.textContent = selection.pinnedLabel || selection.pinned.getAttribute('aria-label') || DEFAULT_READOUT;
+      selection.pinned.classList.add('is-active');
+      return true;
+    }
+    return false;
+  };
   const hide = () => {
+    if (selection && selection.pinned === mark) {
+      mark.classList.add('is-active');
+      readoutNode.textContent = selection.pinnedLabel || label;
+      return;
+    }
     mark.classList.remove('is-active');
-    readoutNode.textContent = 'Hover or focus a chart mark for exact values.';
+    if (!restorePinned()) readoutNode.textContent = DEFAULT_READOUT;
+  };
+  const pin = () => {
+    if (!selection) {
+      readoutNode.textContent = label;
+      mark.classList.add('is-active');
+      return;
+    }
+    if (selection.pinned === mark) {
+      selection.pinned = null;
+      selection.pinnedLabel = '';
+      mark.classList.remove('is-pinned', 'is-active');
+      readoutNode.textContent = DEFAULT_READOUT;
+      return;
+    }
+    if (selection.pinned) {
+      selection.pinned.classList.remove('is-pinned', 'is-active');
+    }
+    selection.pinned = mark;
+    selection.pinnedLabel = label;
+    mark.classList.add('is-active', 'is-pinned');
+    readoutNode.textContent = label;
   };
   mark.setAttribute('tabindex', '0');
   mark.setAttribute('role', 'button');
@@ -78,7 +139,7 @@ function attachMarkInteractivity(mark, label, readoutNode, marks, index) {
   mark.addEventListener('mouseleave', hide);
   mark.addEventListener('focus', show);
   mark.addEventListener('blur', hide);
-  mark.addEventListener('click', show);
+  mark.addEventListener('click', pin);
   mark.addEventListener('keydown', (event) => {
     const key = event && event.key;
     if (key === 'ArrowRight' || key === 'ArrowDown') {
@@ -93,6 +154,12 @@ function attachMarkInteractivity(mark, label, readoutNode, marks, index) {
     } else if (key === 'End') {
       event.preventDefault();
       marks[marks.length - 1].focus();
+    } else if (key === 'Enter' || key === ' ') {
+      event.preventDefault();
+      pin();
+    } else if (key === 'Escape' && selection && selection.pinned === mark) {
+      event.preventDefault();
+      pin();
     }
   });
 }
@@ -143,6 +210,7 @@ export function renderGroupedBarChart(container, {
   const readoutNode = readout();
   const seriesGroups = {};
   const marks = [];
+  const selection = {};
 
   const axis = svgEl('line', {
     class: 'chart-axis',
@@ -181,6 +249,7 @@ export function renderGroupedBarChart(container, {
         readoutNode,
         marks,
         marks.length,
+        selection,
       );
       marks.push(mark);
       group.append(mark);
@@ -250,6 +319,7 @@ export function renderLineChart(container, {
   const readoutNode = readout();
   const seriesGroups = {};
   const marks = [];
+  const selection = {};
 
   const svg = svgEl('svg', {
     class: 'chart graphify-chart graphify-line',
@@ -300,6 +370,7 @@ export function renderLineChart(container, {
         readoutNode,
         marks,
         marks.length,
+        selection,
       );
       marks.push(mark);
       group.append(mark);
@@ -441,6 +512,7 @@ function renderLabChart(series) {
 
   const readoutNode = readout();
   const marks = [];
+  const selection = {};
   const svg = svgEl('svg', {
     class: 'chart graphify-chart lab-chart__plot',
     viewBox: `0 0 ${width} ${height}`,
@@ -550,7 +622,7 @@ function renderLabChart(series) {
       r: '5.5',
     });
     const label = `${series.testName}, ${compactDate(point.x, true)}: ${formatLabValue(point.y)}${series.unit ? ` ${series.unit}` : ''}${point.flag ? ` (${point.flag})` : ''}`;
-    attachMarkInteractivity(mark, label, readoutNode, marks, marks.length);
+    attachMarkInteractivity(mark, label, readoutNode, marks, marks.length, selection);
     marks.push(mark);
     svg.append(mark);
 
@@ -653,6 +725,7 @@ export function renderHorizontalBars(container, {
   const max = Math.max(1, ...validRows.map((row) => asNumber(row.value)));
   const readoutNode = readout();
   const marks = [];
+  const selection = {};
   const list = ui.el('ul', { class: 'bar-list' }, validRows.map((row, index) => {
     const width = Math.max(2, Math.round((asNumber(row.value) / max) * 100));
     const label = `${row.label}: ${valueFormatter(row.value)}`;
@@ -677,7 +750,7 @@ export function renderHorizontalBars(container, {
         }),
       ),
     );
-    attachMarkInteractivity(item, label, readoutNode, marks, index);
+    attachMarkInteractivity(item, label, readoutNode, marks, index, selection);
     marks.push(item);
     return item;
   }));

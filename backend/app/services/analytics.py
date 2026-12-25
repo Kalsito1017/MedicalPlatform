@@ -113,7 +113,9 @@ RECORD_READ_ACTIONS = (*PATIENT_READ_ACTIONS, LAB_READ_ACTION, PRESCRIPTION_READ
 # Closed vocabularies (mirroring the model CHECK constraints).
 PRESCRIPTION_STATUSES = ("active", "completed", "stopped", "cancelled")
 LAB_STATUSES = ("final", "preliminary", "pending")
-APPOINTMENT_STATUSES = ("scheduled", "confirmed", "completed", "cancelled", "no_show")
+APPOINTMENT_STATUSES = (
+    "scheduled", "confirmed", "arrived", "in_room", "completed", "cancelled", "no_show"
+)
 WEEKDAY_LABELS = (
     "Monday",
     "Tuesday",

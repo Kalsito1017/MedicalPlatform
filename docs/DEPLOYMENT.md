@@ -276,13 +276,13 @@ Run against the **public deployed URL**, not localhost:
 - [ ] 7. AI summary works if configured; otherwise the graceful unavailable/demo state shows.
 - [ ] 8. An unauthorized API operation is rejected by the backend (403/404), not just hidden.
 - [ ] 9. Admin panel is denied for a non-admin (403 at the API).
-- [ ] 10. Admin panel role management works for an authorized admin.
+- [ ] 10. Admin panel role management and Role permissions toggles work for an authorized admin (changes confirm, persist, apply on the next request and write audit events).
 - [ ] 11. After logout, protected pages and API calls stop working (401).
 - [ ] 12. Reload: data still available (persistence across app restart).
 - [ ] 13. Network inspection: no DB credential, LLM key, or privileged secret in any response or asset.
 - [ ] 14. Logs and audit events show the key operations (login, denials, record reads, role changes, appointment mutations).
 - [ ] 15. No visible synthetic-data / non-clinical-use notice exists by design (2026-10-30 de-marking); confirm the product surface stays clean and disclosure remains documentation-only.
-- [ ] 16. Appointments: Doctor sees only their own calendar; Admin can select a doctor; Nurse receives `403` on appointment APIs (not just a hidden nav item).
+- [ ] 16. Appointments: Doctor sees only their own calendar; Admin and policy-enabled Nurse select a doctor and can schedule; Nurse without `appointment:write` (disabled in Admin → Role permissions) is read-only and receives `403` on appointment writes; availability/export remain restricted.
 - [ ] 17. Manual create/reschedule/cancel works; a deliberately overlapping booking returns `409`; an out-of-hours booking returns `400`.
 - [ ] 18. Voice (only if `WHISPER_BASE_URL` is configured): a real browser can record, stop releases the microphone, the transcript is editable, the AI proposal creates nothing, and explicit confirmation creates exactly one appointment. Confirm the audio/transcript is absent from logs and the database.
 - [ ] 19. The edge preserves `Permissions-Policy: microphone=(self)`; otherwise browser recording is blocked even though the API works.

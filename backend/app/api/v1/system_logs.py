@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 
 from app.api.deps import DbSession, reject_unknown_query
 from app.auth.identity import resolve_principal
-from app.authorization.policy import Principal, has_permission, require_permission
+from app.authorization.policy import Principal, principal_has_permission, require_permission
 from app.db.base import get_session_factory
 from app.errors import ValidationFailed
 from app.logs.bus import bus
@@ -195,7 +195,7 @@ async def stream_system_logs(
         return bool(
             refreshed is not None
             and refreshed.is_active
-            and has_permission(refreshed.roles, "logs:read")
+            and principal_has_permission(refreshed, "logs:read")
         )
 
     async def generate():

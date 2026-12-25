@@ -10,7 +10,7 @@
 ### Role intent (owner decision, 2026-10-26: three roles; `tech_admin` removed)
 
 - **Doctor:** View patient records and clinical data permitted by the configured demo policy; use clinical summary and query workflows.
-- **Nurse:** Least privilege — view patient information and clinical data permitted by the configured demo policy, plus internal staff messaging. No staff-role administration, no audit access, no admin panel.
+- **Nurse:** Least privilege — view patient information and clinical data permitted by the configured demo policy, internal staff messaging, clinic-wide appointment scheduling, explicit follow-ups and abnormal lab-result triage (scheduling/follow-up/lab-triage writes default on and can be disabled by Admin policy). No staff-role administration, no audit access, no admin panel, no availability/export administration and no `patient:write`.
 - **Admin** (`clinical_admin`): Full access — clinical data, staff accounts, roles, audit log, and analytics. Administration is exercised through the same server-side permission checks as everything else.
 
 Roles do **not** automatically imply that a user may view every patient. The demo uses a
@@ -36,16 +36,29 @@ in `docs/BACKLOG.md`.
 | `logs:read` | ✖ | ✖ | ✔ |
 | `analytics:read` | ✖ | ✖ | ✔ |
 | `appointment:read` | ✔ | ✔ | ✔ |
-| `appointment:write` | ✔ | ✖ | ✔ |
+| `appointment:write` | ✔ | ✔* | ✔ |
 | `appointment:manage_availability` | ✔ | ✖ | ✔ |
 | `appointment:export` | ✔ | ✖ | ✔ |
+| `followup:read` | ✔ | ✔ | ✔ |
+| `followup:write` | ✔ | ✔* | ✔ |
+| `labreview:read` | ✔ | ✔ | ✔ |
+| `labreview:triage` | ✔ | ✔* | ✔ |
+| `labreview:signoff` | ✔ | ✖ | ✔ |
 
-Internal messaging is the deliberate exception to the Nurse's read-only
-boundary: `message:read` and `message:write` add staff-to-staff communication
-only. They grant no staff, audit, analytics, patient-write or appointment-write
-access. Inbox/sent reads are always scoped to the authenticated caller, read
-state is recipient-only, and Admin has no implicit access to another user's
-private conversations.
+\* The two Nurse defaults are clinic-configurable in **Admin → Role
+permissions** (`admin.permission_policy`). Only the curated delegated keys
+(`nurse:appointment:write`, `nurse:followup:write`,
+`nurse:labreview:triage`) can be overridden; the Admin panel cannot grant
+staff, audit, analytics, availability-management, export, patient-write or
+final lab sign-off permissions through policy. The policy API requires
+`staff:read`/`staff:manage`, validates the allowlist server-side and audits
+every change (`permission.policy.grant` / `permission.policy.revoke`).
+
+Internal messaging is shared by all three roles: `message:read` and
+`message:write` add staff-to-staff communication only. They grant no staff,
+audit, analytics, patient-write or scheduling access. Inbox/sent reads are
+always scoped to the authenticated caller, read state is recipient-only, and
+Admin has no implicit access to another user's private conversations.
 
 **Message attachments.** One optional file may accompany an internal message.
 The body-size middleware raises the 1 MiB global limit only for the exact
@@ -59,15 +72,22 @@ attachment with `nosniff` and `no-store`; unrelated staff (including Admin) get
 `404`. There is no antivirus/content-disarm scanner, so downloaded files remain
 untrusted and must not be opened as active content.
 
-Deny by default. `nurse` is least-privilege clinical read with a **read-only
-clinic-wide appointment view** (`appointment:read` only; no writes, no
-availability management, no voice scheduling); `clinical_admin` (Admin) holds
-every permission. `analytics:read` is enforced by
-`GET /api/v1/analytics/summary` (wave U, 2026-10-27; expanded with validated ranges and operational metrics 2026-11-09). Appointment routes
-(2026-11-09) enforce doctor-own-calendar scoping server-side; the Admin/nurse
-reader must name a doctor for scoped availability/slot reads, and writes cannot
-be performed by a nurse or by a doctor targeting another doctor's calendar
-through a request body or AI output. There are now **17** permission keys.
+Deny by default. `nurse` is least-privilege clinical read with internal
+messaging, clinic-wide appointment scheduling (default `appointment:write`,
+admin-configurable) and explicit follow-ups (`followup:read` +
+`followup:write`, with `followup:write` admin-configurable), plus lab review
+triage (acknowledge/assign/linked follow-up; `labreview:triage` configurable);
+Nurses still lack `patient:write`, final clinical lab sign-off
+(`labreview:signoff`), availability management, export and all administrative
+permissions. `clinical_admin` (Admin) holds every permission.
+`analytics:read` is enforced by `GET /api/v1/analytics/summary` (wave U,
+2026-10-27; expanded with validated ranges and operational metrics 2026-11-09).
+Appointment routes enforce doctor-own-calendar scoping server-side; Admin and
+Nurse schedulers name a doctor for clinic-scoped creates/availability/slot
+reads/interpretation, while a Doctor cannot target another doctor's calendar
+through a request body or AI output. When the clinic disables
+`nurse:appointment:write`, Nurse writes return `403` again and the UI remains
+read-only. There are now **22** permission keys.
 
 ### Where checks live
 
@@ -79,8 +99,11 @@ through a request body or AI output. There are now **17** permission keys.
   control. Every protected endpoint and tool re-checks authorization on the server;
   unauthenticated requests get `401`, authenticated-but-unpermitted requests get `403`
   (concealed resources get `404` — see `docs/API.md`).
-- **Per-request evaluation.** Permissions are recomputed from the database per request,
-  so role changes take effect predictably for existing sessions.
+- **Per-request evaluation.** Effective permissions are recomputed from the
+  database on every request: the default role matrix plus any clinic overrides
+  in `admin.permission_policy`. Role and policy changes therefore take effect
+  predictably for existing sessions on their next request; nothing is cached in
+  the cookie or browser storage.
 
 ---
 
@@ -111,8 +134,10 @@ browser storage.
   forces every browser back to sign-in; sessions created after startup are unaffected.
 - Revocation: logout (`POST /api/v1/auth/logout`) invalidates the session server-side;
   deactivating a user (`PATCH /api/v1/staff/{user_id}` with `is_active: false`) prevents
-  further use because the session resolves to a user that is no longer active. A "revoke
-  all sessions for a user" admin UI is a backlog item (`docs/BACKLOG.md`).
+  further use because the session resolves to a user that is no longer active. The
+  Admin panel lists active sessions (metadata only, never tokens/hashes) and supports
+  revoking one session or all sessions for an account; both are audited
+  (`session.revoke` / `session.revoke_all`).
 - Client handling: any protected API `401` redirects to
   `index.html?expired=1`, which explains that the session ended or the application
   restarted. The login page keeps the uniform invalid-credentials message for a
@@ -242,11 +267,16 @@ production mode relaxes nothing and the docs UI is off.
 
 **Appointment scheduling controls.** The appointment calendar is scheduling
 metadata, not clinical data. Authorization is still enforced server-side:
-Doctors read/write only their own calendar; an Admin may act across doctors and
-must name `doctor_id` for scoped reads/writes; a Nurse has a **read-only**
-clinic-wide view and no write/availability/voice permissions. A Doctor naming
-another doctor is `403`; another doctor's appointment id is concealed as `404`
-and audited `appointment.denied`. Nurse write requests are `403`. Writes
+Doctors read/write only their own calendar; Admin and Nurse schedulers may act
+across doctors and must name `doctor_id` for scoped writes/reads; Nurses hold
+`appointment:write` by default but the clinic can disable it in Admin policy
+(returning Nurses to a read-only clinic-wide calendar), and Nurses never hold
+availability management or export. A Doctor naming another doctor is `403`;
+another doctor's appointment id is concealed as `404` and audited
+`appointment.denied`. A Nurse without `appointment:write` receives `403`.
+Follow-ups use dedicated `followup:read` / `followup:write` permissions rather
+than `patient:write`, so a policy-enabled Nurse can record follow-ups without
+gaining patient creation or diagnosis editing. Writes
 check patient access, working hours, time off, and both doctor/patient overlap.
 Concurrent bookings take PostgreSQL transaction advisory locks on the doctor
 and patient and re-check overlap inside the transaction, so two simultaneous
@@ -324,9 +354,15 @@ Recorded in `admin.audit_event` (readable via `GET /api/v1/audit` with `audit:re
 | Transcript patient suggestion (`patient.suggest`) | actor, resource type `patient`, outcome, timestamp, request id; **never** the transcript, suggested name/MRN or search text |
 | Patient creation (`patient.create`) | actor, new patient resource id, outcome, timestamp, request id; no clinical payload |
 | Patient removal (`patient.delete`) | actor, soft-deleted patient resource id, outcome, timestamp, request id; no clinical payload. The row is retained; child records and audit history are not erased |
-| Staff messages (`message.send`, `message.read`, `message.attachment.download`) | actor, message resource id, outcome, timestamp, request id; **never** subject, body, recipient address, filename or attachment bytes |
+| Staff messages (`message.send`, `message.read`, `message.attachment.download`) — including conversation bulk mark-read | actor, message resource id, outcome, timestamp, request id; **never** subject, body, recipient address, filename or attachment bytes |
 | MCP tool calls | tool name, actor, target resource reference, outcome, request id |
 | Staff / role changes (create, patch, activate/deactivate, role add/remove) | actor, target user, change summary, outcome, request id |
+| Session revocations (`session.revoke`, `session.revoke_all`) | actor, target session or staff account resource id, outcome, request id; never raw tokens or hashes |
+| Clinic permission policy (`permission.policy.grant`, `permission.policy.revoke`) | actor, resource type `permission_policy`, resource id `role:permission`, outcome, request id |
+| Explicit follow-ups (`followup.read`, `followup.create`, `followup.update`) | actor, patient or follow-up resource id, outcome, request id; never reason text or clinical payload |
+| Lab review workflow (`labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review`) | actor, lab result resource id, outcome, request id; never values, units or clinical text |
+| Patient timeline / notes (`patient.timeline.read`, `clinical_note.read`) | actor, patient or note resource id, outcome, request id; never note text or clinical values |
+| Waiting-room transitions (`appointment.check_in`, `appointment.room`) | actor, appointment resource id, outcome, request id; no clinical payload |
 | Appointment mutations (`appointment.create`, `appointment.update`, `appointment.reschedule`, `appointment.cancel`, `appointment.complete`, `appointment.no_show`, `appointment.remove_from_calendar`, `appointment.denied`, `appointment.availability.update`) | actor, appointment/doctor resource reference, outcome, request id; **no** patient clinical content, notes, or transcript |
 | Appointment history export (`appointment.history.export`) | actor, resource type `appointment_history`, outcome, request id; **never** filter values, patient names, notes or exported bytes |
 | Appointment AI proposal (`appointment.ai.propose`) | actor, proposal resource type, outcome, request id; **never** the transcript, patient name, or model output |
@@ -508,16 +544,25 @@ tracker with a private reporting option or a security email) before public deplo
 Until then, do not file public issues containing exploit details. We aim to acknowledge
 reports within a few working days; this demo has no formal SLA.
 
+**Messenger conversations.** Conversation lists and message pages are always
+scoped to the authenticated caller's sender/recipient pairs; `staff_id` in the
+route only selects the counterpart inside those pairs. `POST
+/messages/conversations/{staff_id}/read` is CSRF-protected and updates only
+messages whose sender is that colleague and whose recipient is the caller;
+deactivated colleagues remain readable but recipient validation still blocks
+sending. Admin receives no cross-mailbox access. Audit events stay metadata-only.
+
 **My Day dashboard scope.** `GET /api/v1/dashboard/my-day` requires a verified
 session and never accepts a caller-supplied user/doctor id. Doctors receive only
-their own calendar; Nurse/Admin retain the existing read-only clinic-wide
-appointment scope. Unread messages are counted only for the session user, AI
-jobs are filtered by their owner, and patient references inside appointment/AI
-entries follow the existing access checks. Structured clinician-approved
-follow-ups do not exist yet, so the endpoint returns an explicit unavailable
-state rather than deriving counts from visits, labs or AI. The aggregate
-response intentionally contains no notes, prompts, answers or full clinical
-records.
+their own calendar; Nurse/Admin get the clinic-wide read scope (Nurse scheduling
+writes remain separately permission-gated). Unread messages are counted only
+for the session user, AI jobs are filtered by their owner, and patient
+references inside appointment/AI entries follow the existing access checks.
+Follow-ups come only from explicit `patients.follow_up` records (active
+`due`/`booked` rows, personal scope for doctors and clinic scope for
+Nurse/Admin); the endpoint never derives tasks from visits, labs or AI. The
+aggregate response intentionally contains no notes, prompts, answers or full
+clinical records.
 
 ## 9. Related documents
 

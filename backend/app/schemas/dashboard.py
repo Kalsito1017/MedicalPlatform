@@ -73,10 +73,13 @@ class MyDayAiActivityOut(BaseModel):
 
 
 class MyDayFollowUpOut(BaseModel):
-    """Placeholder for a future clinician-approved structured follow-up."""
+    """One explicitly recorded clinician follow-up requirement."""
 
+    id: UUID | None = None
     patient_id: UUID
     patient_display_name: str
+    patient_mrn: str | None = None
+    reason: str | None = None
     due_date: str | None = None
     status: str | None = None
     overdue: bool = False
@@ -85,6 +88,8 @@ class MyDayFollowUpOut(BaseModel):
 class MyDayFollowUpsOut(BaseModel):
     available: bool
     reason: str | None = None
+    active_count: int = Field(default=0, ge=0)
+    overdue_count: int = Field(default=0, ge=0)
     items: list[MyDayFollowUpOut] = Field(default_factory=list)
 
 

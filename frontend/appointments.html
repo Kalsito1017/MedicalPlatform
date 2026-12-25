@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <script src="assets/js/theme-init.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css">
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261224j">
   <link rel="modulepreload" href="assets/js/ui.js">
   <link rel="modulepreload" href="assets/js/api.js">
   <link rel="modulepreload" href="assets/js/cache.js">
@@ -43,19 +43,10 @@
         <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
       </div>
       <nav class="site-nav" id="site-nav" aria-label="Main"></nav>
-      <div class="sidebar__foot">
-        <div class="help-card">
-          <p class="help-card__head">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.7-2.5 2-2.5 3.5"/><path d="M12 16.6v.2"/></svg>
-            Need help?
-          </p>
-          <p class="help-card__text">Open the About panel or review the privacy and terms information for this deployment.</p>
-          <ul class="help-card__links">
-            <li><button type="button" class="link-button" data-open-about>About</button></li>
-            <li><a href="privacy.html">Privacy</a></li>
-            <li><a href="terms.html">Terms</a></li>
-          </ul>
-        </div>
+      <div class="sidebar__legal">
+        <button type="button" class="link-button" data-open-about>About</button>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
       </div>
     </aside>
 
@@ -81,6 +72,7 @@
           <div class="page-header__actions">
             <div class="segmented appointments-mode" id="appointments-mode-switcher" role="group" aria-label="Appointments section">
               <button type="button" data-mode="calendar" class="is-active" aria-pressed="true">Calendar</button>
+              <button type="button" data-mode="waiting" aria-pressed="false">Waiting room</button>
               <button type="button" data-mode="history" aria-pressed="false">History</button>
             </div>
             <div class="field field--inline" id="doctor-picker" hidden>
@@ -128,6 +120,48 @@
           </div>
           <div id="appointments-calendar"></div>
           <div id="appointments-upcoming" hidden></div>
+        </section>
+
+        <section class="card appointments-waiting" id="appointments-waiting" hidden aria-labelledby="appointments-waiting-heading">
+          <div class="appointments-followups__head">
+            <div>
+              <h2 id="appointments-waiting-heading">Waiting room</h2>
+              <p class="text-muted">Today&rsquo;s check-in, waiting and in-room flow. Actions follow appointment:write; completed and cancelled visits remain recorded.</p>
+            </div>
+            <div class="field field--inline appointments-waiting__filter" id="waiting-doctor-picker" hidden>
+              <label for="waiting-doctor-filter">Doctor</label>
+              <select id="waiting-doctor-filter"></select>
+            </div>
+          </div>
+          <div id="appointments-waiting-status" class="status-region" role="status" aria-live="polite"></div>
+          <div id="appointments-waiting-counts" class="appointments-waiting__counts" aria-live="polite"></div>
+          <div id="appointments-waiting-region">
+            <div class="loading-block">
+              <div class="heart-loader heart-loader--md">
+                <img class="heart-loader__img" src="assets/images/heart-loader.png" alt="" aria-hidden="true">
+                <p class="heart-loader__label">Loading today&rsquo;s waiting room&hellip;</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card appointments-followups" id="appointments-followups" aria-labelledby="appointments-followups-heading">
+          <div class="appointments-followups__head">
+            <div>
+              <h2 id="appointments-followups-heading">Follow-ups due</h2>
+              <p class="text-muted">Clinician-recorded follow-up requirements. Booking an appointment marks the follow-up as booked.</p>
+            </div>
+            <a class="btn btn-secondary btn-sm" href="dashboard.html">Open My Day</a>
+          </div>
+          <div id="appointments-followups-status" class="status-region" role="status" aria-live="polite"></div>
+          <div id="appointments-followups-region">
+            <div class="loading-block">
+              <div class="heart-loader heart-loader--md">
+                <img class="heart-loader__img" src="assets/images/heart-loader.png" alt="" aria-hidden="true">
+                <p class="heart-loader__label">Loading follow-ups&hellip;</p>
+              </div>
+            </div>
+          </div>
         </section>
 
         <section class="card appointments-history" id="appointments-history" aria-labelledby="appointments-history-heading" hidden>
@@ -311,6 +345,6 @@
       </div>
     </dialog>
 
-  <script type="module" src="assets/js/appointments.js?v=20261209a"></script>
+  <script type="module" src="assets/js/appointments.js?v=20261224d"></script>
 </body>
 </html>

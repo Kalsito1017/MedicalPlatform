@@ -27,7 +27,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authorization.policy import Principal, has_permission
+from app.authorization.policy import Principal, principal_has_permission
 from app.db.base import get_session_factory
 from app.models.patient import Patient
 
@@ -47,7 +47,7 @@ async def check_patient_access(
     """
     if principal is None or not principal.is_active:
         return False
-    if not has_permission(principal.roles, "patient:read"):
+    if not principal_has_permission(principal, "patient:read"):
         return False
     try:
         patient_uuid = patient_id if isinstance(patient_id, uuid.UUID) else uuid.UUID(str(patient_id))

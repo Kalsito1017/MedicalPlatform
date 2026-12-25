@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Lab reviews — MediCore Clinical Platform</title>
+  <meta name="description" content="Review abnormal laboratory results and linked follow-up requirements.">
+  <meta name="theme-color" content="#06101e">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/images/favicon-16x16.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <script src="assets/js/theme-init.js"></script>
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261224j">
+  <link rel="modulepreload" href="assets/js/ui.js">
+  <link rel="modulepreload" href="assets/js/api.js">
+  <link rel="modulepreload" href="assets/js/cache.js">
+  <link rel="modulepreload" href="assets/js/auth.js">
+  <link rel="modulepreload" href="assets/js/command-menu.js?v=20261109j">
+  <script>
+    /* Deployment override — see assets/js/config.js. Example:
+       window.__APP_CONFIG__ = { API_BASE_URL: "https://<backend-host>/api/v1" }; */
+    window.__APP_CONFIG__ = window.__APP_CONFIG__ || {};
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar__head">
+        <a class="brand" href="dashboard.html">
+          <span class="brand__mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 32 32" focusable="false"><path d="M16 7v18M7 16h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>
+          </span>
+          <span class="brand__text">
+            <span class="brand__name">MediCore</span>
+            <span class="brand__tag">Clinical Platform</span>
+          </span>
+        </a>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      </div>
+      <nav class="site-nav" id="site-nav" aria-label="Main"></nav>
+      <div class="sidebar__legal">
+        <button type="button" class="link-button" data-open-about>About</button>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+      </div>
+    </aside>
+
+    <div class="app-column">
+      <header class="topbar">
+        <button class="btn btn-secondary btn-sm command-trigger" type="button" id="command-menu-button">
+          <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg>
+          Search &amp; commands
+          <kbd class="kbd" data-command-shortcut>Ctrl/&#8984; K</kbd>
+        </button>
+        <div class="user-area" id="user-area"></div>
+      </header>
+
+      <div id="global-status" class="global-status" role="status" aria-live="polite"></div>
+
+      <main id="main" class="container main">
+        <div class="page-header toolbar">
+          <div>
+            <h1>Lab reviews</h1>
+            <p class="lede">Review abnormal laboratory results, assign them to a doctor and create linked follow-ups.</p>
+            <p class="text-muted" id="lab-reviews-context">Workflow triage only — results are never interpreted automatically.</p>
+          </div>
+          <div class="page-header__actions">
+            <button class="btn btn-secondary" type="button" id="lab-reviews-refresh">
+              <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <div id="page-body">
+          <div class="loading-block" id="lab-reviews-loading">
+            <div class="heart-loader heart-loader--md">
+              <img class="heart-loader__img" src="assets/images/heart-loader.png" alt="" aria-hidden="true">
+              <p class="heart-loader__label">Loading lab reviews&hellip;</p>
+            </div>
+          </div>
+          <div id="lab-reviews-status" class="status-region" role="status" aria-live="polite" tabindex="-1"></div>
+
+          <section class="card analytics-filter lab-review-filters" aria-labelledby="lab-review-filters-heading">
+            <div class="analytics-filter__head">
+              <div>
+                <h2 id="lab-review-filters-heading">Find abnormal results</h2>
+                <p class="text-muted" id="lab-review-counts" aria-live="polite">Loading counts&hellip;</p>
+              </div>
+            </div>
+            <form id="lab-review-filter-form" class="lab-review-filter-form" role="search" novalidate>
+              <div class="field">
+                <label for="lab-review-status">Workflow status</label>
+                <select id="lab-review-status">
+                  <option value="active">Active (not reviewed)</option>
+                  <option value="open">Open</option>
+                  <option value="acknowledged">Acknowledged</option>
+                  <option value="followed_up">Follow-up linked</option>
+                  <option value="reviewed">Reviewed</option>
+                  <option value="all">All</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="lab-review-assigned">Assignee</label>
+                <select id="lab-review-assigned">
+                  <option value="">All assignees</option>
+                  <option value="me">Assigned to me</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="lab-review-flag">Flag</label>
+                <select id="lab-review-flag">
+                  <option value="">High or low</option>
+                  <option value="high">High</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="lab-review-test">Test code</label>
+                <input id="lab-review-test" type="text" maxlength="32" autocomplete="off" placeholder="e.g. K, GLU">
+              </div>
+              <div class="field">
+                <label for="lab-review-from">From</label>
+                <input id="lab-review-from" type="date">
+              </div>
+              <div class="field">
+                <label for="lab-review-to">To</label>
+                <input id="lab-review-to" type="date">
+              </div>
+              <div class="field lab-review-filter-form__search">
+                <label for="lab-review-q">Patient search</label>
+                <input id="lab-review-q" type="search" maxlength="100" autocomplete="off" placeholder="Name or MRN">
+              </div>
+              <div class="form-actions lab-review-filter-form__actions">
+                <button class="btn btn-secondary" type="button" id="lab-review-clear">Clear filters</button>
+                <button class="btn btn-primary" type="submit" id="lab-review-apply">Apply filters</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="section-block" aria-labelledby="lab-review-results-heading">
+            <h2 id="lab-review-results-heading">Abnormal lab worklist</h2>
+            <p class="text-muted">Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.</p>
+            <div id="lab-reviews-region">
+              <div class="loading-block">
+                <div class="heart-loader heart-loader--md">
+                  <img class="heart-loader__img" src="assets/images/heart-loader.png" alt="" aria-hidden="true">
+                  <p class="heart-loader__label">Loading lab reviews&hellip;</p>
+                </div>
+              </div>
+            </div>
+            <div id="lab-reviews-pagination"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script type="module" src="assets/js/lab-reviews.js?v=20261224a"></script>
+</body>
+</html>

@@ -21,7 +21,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import write_audit_event
-from app.authorization.policy import Principal, has_permission, permissions_for_roles
+from app.authorization.policy import Principal, principal_has_permission
 from app.db.base import get_session_factory
 from app.llm.guardrails import GUARDRAIL_BLOCK_MESSAGE, GuardrailBlocked
 from app.llm.loop import ToolLoopAbort, run_assistant
@@ -38,8 +38,9 @@ from app.mcp.server import mcp_server
 from app.models.admin import Role, StaffUser, UserRole
 from app.models.ai import AiJob
 from app.services import ai_history, ai_threads
-from app.services.ai_citations import enrich_citations
 from app.services.access import check_patient_access
+from app.services.ai_citations import enrich_citations
+from app.services.role_policy import effective_permissions_for_roles
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,49 @@ async def get_job(
     return await db.scalar(
         select(AiJob).where(AiJob.id == job_id, AiJob.user_id == user_id)
     )
+
+
+async def _locked_job(db: AsyncSession, job_id: uuid.UUID) -> AiJob | None:
+    """Load one job row under a row lock with fresh column values.
+
+    Cancellation and worker completion race on the same row. Both paths must
+    see the latest committed status so a stop request cannot be overwritten by
+    a late answer (and a completed answer is not relabelled as cancelled).
+    """
+    return await db.scalar(
+        select(AiJob)
+        .where(AiJob.id == job_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def cancel_job(
+    db: AsyncSession, *, user_id: uuid.UUID, job_id: uuid.UUID
+) -> AiJob | None:
+    """Owner-scoped stop: mark an active job failed/cancelled.
+
+    Terminal jobs are returned unchanged so a fast completion race stays
+    honest; another user's job is concealed as ``None``.
+    """
+    row = await db.scalar(
+        select(AiJob)
+        .where(AiJob.id == job_id, AiJob.user_id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        return None
+    if row.status in TERMINAL_STATUSES:
+        return row
+    await fail_job(
+        db,
+        job_id=job_id,
+        code="cancelled",
+        message=CANCELLED_MESSAGE,
+        outcome="error",
+    )
+    return row
 
 
 async def list_jobs(
@@ -254,7 +298,7 @@ async def load_principal(
         roles=clean_roles,
         is_active=True,
         email=user.email,
-        permissions=permissions_for_roles(clean_roles),
+        permissions=await effective_permissions_for_roles(db, clean_roles),
     )
 
 
@@ -314,7 +358,7 @@ async def fail_job(
     message: str,
     outcome: str = "error",
 ) -> None:
-    job = await db.get(AiJob, job_id)
+    job = await _locked_job(db, job_id)
     if job is None or job.status in TERMINAL_STATUSES:
         return
     now = _now()
@@ -347,7 +391,7 @@ async def complete_job(
     outcome,
     citations: list[dict[str, str | None]],
 ) -> None:
-    job = await db.get(AiJob, job_id)
+    job = await _locked_job(db, job_id)
     if job is None or job.status in TERMINAL_STATUSES:
         return
     conversation = None
@@ -409,7 +453,7 @@ class AiJobManager:
     def __init__(self, settings, *, max_concurrent: int = 2) -> None:
         self._settings = settings
         self._semaphore = asyncio.Semaphore(max(1, int(max_concurrent)))
-        self._tasks: set[asyncio.Task] = set()
+        self._tasks: dict[uuid.UUID, asyncio.Task] = {}
 
     async def recover_interrupted(self) -> int:
         async with get_session_factory()() as db:
@@ -419,11 +463,23 @@ class AiJobManager:
 
     async def enqueue(self, job_id: uuid.UUID) -> None:
         task = asyncio.create_task(self._run(job_id), name=f"ai-job-{job_id}")
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._tasks[job_id] = task
+        task.add_done_callback(lambda finished, key=job_id: self._forget(key, finished))
+
+    def _forget(self, job_id: uuid.UUID, task: asyncio.Task) -> None:
+        if self._tasks.get(job_id) is task:
+            self._tasks.pop(job_id, None)
+
+    async def cancel(self, job_id: uuid.UUID) -> bool:
+        """Best-effort task cancellation for one tracked in-process job."""
+        task = self._tasks.get(job_id)
+        if task is None or task.done():
+            return False
+        task.cancel()
+        return True
 
     async def shutdown(self) -> None:
-        tasks = list(self._tasks)
+        tasks = list(self._tasks.values())
         for task in tasks:
             task.cancel()
         if tasks:
@@ -433,7 +489,7 @@ class AiJobManager:
             await db.commit()
 
     async def wait_for_idle(self, timeout: float = 10.0) -> None:
-        tasks = list(self._tasks)
+        tasks = list(self._tasks.values())
         if not tasks:
             return
         await asyncio.wait_for(
@@ -454,8 +510,8 @@ class AiJobManager:
                     if job is None:
                         return
                     principal = await load_principal(db, user_id=job.user_id)
-                    if principal is None or not has_permission(
-                        principal.roles, "patient:read"
+                    if principal is None or not principal_has_permission(
+                        principal, "patient:read"
                     ):
                         await fail_job(
                             db,

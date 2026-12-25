@@ -46,19 +46,10 @@
         <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
       </div>
       <nav class="site-nav" id="site-nav" aria-label="Main"></nav>
-      <div class="sidebar__foot">
-        <div class="help-card">
-          <p class="help-card__head">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.7-2.5 2-2.5 3.5"/><path d="M12 16.6v.2"/></svg>
-            Need help?
-          </p>
-          <p class="help-card__text">Open the About panel or review the privacy and terms information for this deployment.</p>
-          <ul class="help-card__links">
-            <li><button type="button" class="link-button" data-open-about>About</button></li>
-            <li><a href="privacy.html">Privacy</a></li>
-            <li><a href="terms.html">Terms</a></li>
-          </ul>
-        </div>
+      <div class="sidebar__legal">
+        <button type="button" class="link-button" data-open-about>About</button>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
       </div>
     </aside>
 
@@ -87,45 +78,29 @@
           <div class="messages-workspace" id="messages-workspace">
             <section class="messages-panel" id="messages-list-panel" aria-labelledby="messages-heading">
               <header class="messages-panel__head">
-                <div>
-                  <h1 id="messages-heading">Messages</h1>
-                  <p class="messages-page-counts" aria-live="polite">
-                    <span id="messages-count">Loading messages…</span>
-                    <span id="messages-unread" class="messages-page-counts__unread"></span>
-                  </p>
-                </div>
-                <button class="btn btn-primary btn-sm messages-new" type="button" id="messages-new" hidden>
+                <h1 id="messages-heading">Chats</h1>
+                <button class="btn btn-primary btn-sm messages-new hit-slop" type="button" id="messages-new" hidden>
                   <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-                  New
+                  New chat
                 </button>
               </header>
-              <div class="message-tabs" role="tablist" aria-label="Message folders">
-                <button class="tab is-active" type="button" role="tab" id="messages-inbox-tab"
-                        aria-selected="true" aria-controls="messages-region">
-                  Inbox <span class="message-tab__count" id="messages-inbox-count"></span>
-                </button>
-                <button class="tab" type="button" role="tab" id="messages-sent-tab"
-                        aria-selected="false" aria-controls="messages-region">
-                  Sent <span class="message-tab__count" id="messages-sent-count"></span>
-                </button>
-              </div>
               <form class="message-search" id="messages-search-form" role="search">
-                <label class="visually-hidden" for="messages-search">Search messages</label>
+                <label class="visually-hidden" for="messages-search">Search chats</label>
                 <span class="message-search__icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg>
                 </span>
-                <input id="messages-search" type="search" autocomplete="off" maxlength="100" placeholder="Search messages…">
+                <input id="messages-search" type="search" autocomplete="off" maxlength="100" placeholder="Search chats…">
               </form>
-              <div id="messages-region" class="messages-list" aria-label="Message list"></div>
+              <div id="messages-region" class="messages-list" aria-label="Chat list"></div>
+              <div id="messages-list-pagination" class="messages-list__pagination"></div>
             </section>
-            <section id="messages-detail" class="messages-detail" aria-label="Message detail" aria-live="polite"></section>
-            <aside id="messages-profile" class="messages-profile" aria-label="Contact details"></aside>
+            <section id="messages-detail" class="messages-detail" aria-label="Conversation" aria-live="polite"></section>
           </div>
         </div>
       </main>
     </div>
   </div>
 
-  <script type="module" src="assets/js/messages.js?v=20261112a"></script>
+  <script type="module" src="assets/js/messages.js?v=20261225a"></script>
 </body>
 </html>

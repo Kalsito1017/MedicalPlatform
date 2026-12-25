@@ -178,9 +178,8 @@ Findings:
 - **Forced vs auto language:** forced `en`/`bg` is materially faster than
   `auto` (Q8_0 short 30-36 s vs 51 s; medium 34-43 s vs 52-55 s; long
   51-84 s vs 64-80 s). The AI Assistant defaults to the selected interface
-  language, which is explicit; **Auto** remains available for bilingual use.
-  The appointment scheduler and direct API clients may also select an explicit
-  language. Auto is convenient but pays the language-detection cost on every
+  language automatically, which is explicit; the appointment scheduler and
+  direct API clients may still choose `en`, `bg` or `auto`. Auto is convenient but pays the language-detection cost on every
   request and can misdetect short, accented English as Bulgarian.
 - **Fast English path (2026-12-03):** a second private speech service runs the
   small multilingual `base-q5_1` model. The app routes **short explicit-English**
@@ -394,16 +393,18 @@ and direct API clients. A long auto-language recording therefore does not hold
 one HTTP request open past a proxy deadline.
 
 - The microphone is shown only for accounts with `appointment:write`, matching
-  the voice endpoint's server-side permission. Nurses and read-only accounts
-  do not see an apparently functional control.
-- The AI Assistant and AI Patient composers use a **spoken-language selector**
-  that defaults to the selected interface language (EN/BG), with explicit
-  **Auto** and the other language available. The default skips auto-detection,
-  which is faster and avoids short English clips being misdetected as Bulgarian.
-  On AI Patient the transcript is appended to the editable question box and is
-  not submitted until the doctor presses **Send question**. The appointment
-  scheduler keeps its separate manual transcript-language selector, and direct
-  API clients may still send `en`, `bg` or `auto` explicitly.
+  the voice endpoint's server-side permission. Accounts without it (including
+  Nurses when the clinic disables `nurse:appointment:write`) do not see an
+  apparently functional control.
+- The AI Assistant and AI Patient composers do **not** show a spoken-language
+  selector: their voice transcription language automatically follows the active
+  interface language (English UI → `en`, Bulgarian UI → `bg`) and updates when
+  the interface language changes. This skips auto-detection, which is faster and
+  avoids short English clips being misdetected as Bulgarian. On AI Patient the
+  transcript is appended to the editable question box and is not submitted until
+  the doctor presses **Send question**. The appointment scheduler keeps its
+  separate manual transcript-language selector, and direct API clients may still
+  send `en`, `bg` or `auto` explicitly.
 - Recording reuses the shared `voice-recorder.js` MediaRecorder lifecycle:
   permission request, `dataavailable` collection, the final `stop` event,
   microphone-track release, a 60-second auto-stop, and in-memory-only audio.

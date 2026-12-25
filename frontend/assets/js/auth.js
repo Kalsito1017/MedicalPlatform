@@ -44,6 +44,9 @@ export function navItemsFor(user) {
   if (hasPermission(user, 'appointment:read')) {
     items.push({ key: 'appointments', label: 'Appointments', href: 'appointments.html' });
   }
+  if (hasPermission(user, 'labreview:read')) {
+    items.push({ key: 'lab-reviews', label: 'Lab reviews', href: 'lab-reviews.html' });
+  }
   if (hasPermission(user, 'patient:read')) {
     items.push({ key: 'ai', label: 'AI Assistant', href: 'ai.html' });
   }

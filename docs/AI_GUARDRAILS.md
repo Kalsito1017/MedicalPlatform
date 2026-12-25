@@ -173,8 +173,8 @@ and no independent penetration test. Tests use synthetic data only.
 **Partial.** Implemented and passing in this repo:
 
 - **Authorization/IDOR:** role×endpoint matrix, cross-doctor appointment
-  concealment, nurse read-only appointment access (writes denied),
-  patient-access concealment, self-escalation refusal.
+  concealment, configurable nurse appointment/follow-up writes (and read-only
+  denial when disabled), patient-access concealment, self-escalation refusal.
 - **Appointment concurrency:** doctor/patient advisory locks; one of two
   concurrent bookings wins.
 - **LLM/prompt injection:** cross-patient/tool-scope tampering, malicious/
