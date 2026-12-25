@@ -111,7 +111,7 @@ escalation is documented as absent/out of scope rather than implemented.
 | Environment separation | **Partial** | Local/Docker/test separation exists; no production/staging environment. |
 | Host/container hardening/image scan/SBOM | **Partial / Gap** | Non-root images, pinned deps, dependency audit, secret scan; no image scanner, SBOM, or IaC scan in this repo. |
 | Private networking/segmentation | **Partial** | Speech is private to the compose network; DB is published on localhost for development; production topology is documentation only. |
-| Backups/restore tests | **Gap** | Provider backups are documented as a requirement, not implemented/tested here. |
+| Backups/restore tests | **Partial** | Local encrypted logical backup + restore script and a fresh-database restore proof exist (`docs/DEPLOYMENT.md` §9a, 2026-12-26); hosted off-host scheduling, retention and PITR remain gaps. |
 | Admin/DB/debug endpoints not public | **Partial** | Docs UI is disabled in production; DB is exposed to localhost for dev; no production verification. |
 
 ## 8. Files, images, uploads, exports
