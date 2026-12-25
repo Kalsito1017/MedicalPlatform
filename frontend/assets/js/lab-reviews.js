@@ -185,9 +185,7 @@ function openFollowUpDialog(item) {
     id: 'lab-review-followup-due',
     type: 'date',
   });
-  const due = new Date();
-  due.setDate(due.getDate() + 7);
-  dueInput.value = due.toISOString().slice(0, 10);
+  dueInput.value = ui.isoCalendarDate(new Date(), { addDays: 7 });
   const errorNode = ui.el('p', { class: 'field-error', id: 'lab-review-followup-error', hidden: true });
   const context = ui.el('div', { class: 'lab-review-followup-context' },
     ui.el('p', { text: patient, 'data-no-i18n': '' }),

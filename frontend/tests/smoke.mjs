@@ -1771,11 +1771,67 @@ await check('DESIGN.md documents the responsive wave (phone / TV / reduced)', as
 
 const api = await import(path.join(jsDir, 'api.js'));
 const ui = await import(path.join(jsDir, 'ui.js'));
+const patientCreate = await import(path.join(jsDir, 'patient-create.js'));
 
 await check('ui.formatDate renders ISO-8601 UTC dates', () => {
   assertEqual(ui.formatDate('2026-10-26T13:00:00Z'), '26 Oct 2026', 'timestamp format');
   assertEqual(ui.formatDate('2026-10-26'), '26 Oct 2026', 'date-only format');
   assertEqual(ui.formatDate('not-a-date'), null, 'invalid input should be null');
+});
+
+await check('ui.isoCalendarDate uses clinic-local dates across midnight and DST', () => {
+  assertEqual(
+    ui.isoCalendarDate('2026-11-03T22:30:00Z'),
+    '2026-11-04',
+    'after midnight in Sofia winter time must be the next local date',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-11-03T21:30:00Z'),
+    '2026-11-03',
+    'before local midnight must remain the same date',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-07-14T21:15:00Z'),
+    '2026-07-15',
+    'after midnight in Sofia summer time must be the next local date',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-03-28T21:30:00Z', { addDays: 7 }),
+    '2026-04-04',
+    'seven calendar days across spring DST must not shift an extra day',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-10-23T21:30:00Z', { addDays: 7 }),
+    '2026-10-31',
+    'seven calendar days across autumn DST must not shift an extra day',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-11-03T22:30:00Z', { timeZone: 'UTC' }),
+    '2026-11-03',
+    'explicit UTC must preserve the UTC calendar date',
+  );
+  assertEqual(ui.isoCalendarDate('not-a-date'), '', 'invalid input should be empty');
+  assertEqual(patientCreate.todayIso(new Date('2026-11-03T22:30:00Z')), '2026-11-04',
+    'patient form maximum date must follow clinic-local today');
+});
+
+await check('calendar-date call sites use the shared clinic-local helper', async () => {
+  for (const file of ['lab-reviews.js', 'patient-create.js', 'analytics.js', 'system-logs.js']) {
+    const source = stripComments(await readFile(path.join(jsDir, file), 'utf8'));
+    assert(!/toISOString\(\)\.slice\(0,\s*10\)/.test(source),
+      `${file} must not derive calendar dates from UTC toISOString`);
+  }
+  const lab = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
+  assert(lab.includes('ui.isoCalendarDate(new Date(), { addDays: 7 })'),
+    'lab follow-up due date must use the shared clinic-local helper plus 7 calendar days');
+  const patient = stripComments(await readFile(path.join(jsDir, 'patient-create.js'), 'utf8'));
+  assert(patient.includes('ui.isoCalendarDate(now)'), 'patient birth-date max must use the shared clinic-local helper');
+  const analytics = stripComments(await readFile(path.join(jsDir, 'analytics.js'), 'utf8'));
+  assert(analytics.includes("ui.isoCalendarDate(date, { timeZone: 'UTC' })"),
+    'analytics reporting dates must remain explicit UTC calendar dates');
+  const logs = stripComments(await readFile(path.join(jsDir, 'system-logs.js'), 'utf8'));
+  assert(logs.includes('ui.isoCalendarDate(new Date(), { timeZone: state.timezone })'),
+    'system-log CSV date must use the displayed log timezone');
 });
 
 await check('ui.roleLabel maps contract role keys to friendly labels', () => {

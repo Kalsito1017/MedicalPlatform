@@ -1098,6 +1098,11 @@ most three chips plus a `+N more` control that switches to day view.
 calendar dates (UTC-noon objects) so month arithmetic is DST-safe. Form input
 wall time is converted to UTC with a round-trip offset check before it is sent;
 an impossible/ambiguous local time surfaces the backend's controlled error.
+Calendar-date defaults use `ui.isoCalendarDate`: the lab-review follow-up due
+date defaults to seven clinic-local calendar days (DST-safe), the patient
+birth-date maximum uses clinic-local today, and the System Logs CSV filename
+uses the displayed log timezone. Analytics range boundaries remain explicit UTC
+calendar dates because the API contracts those windows in UTC.
 
 **Cancelled entries.** Cancellation retains the scheduling row and audit
 record, but the calendar is a working view: a cancelled entry remains visible

@@ -98,7 +98,9 @@ function signedPercent(value) {
 /* ----------------------------------------------------------- date helpers */
 
 function isoDate(date) {
-  return date.toISOString().slice(0, 10);
+  // Analytics ranges and daily buckets are UTC calendar dates (docs/API.md);
+  // converting through the clinic timezone here would shift the window.
+  return ui.isoCalendarDate(date, { timeZone: 'UTC' });
 }
 
 function todayIso() {

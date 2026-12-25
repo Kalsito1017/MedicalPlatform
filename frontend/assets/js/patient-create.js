@@ -18,8 +18,8 @@ const SEX_OPTIONS = [
 ];
 const BLOOD_TYPE_OPTIONS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'unknown'];
 
-export function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+export function todayIso(now = new Date()) {
+  return ui.isoCalendarDate(now);
 }
 
 /** Build the shared fields without a nested <form> (dialogs already own one). */

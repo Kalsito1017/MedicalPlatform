@@ -159,4 +159,95 @@ await check('lab review inbox lists abnormal results and completes the linked fo
   assertContains(lastList.url, 'status=reviewed', 'status filter not sent');
 });
 
+await check('lab review follow-up due date defaults to clinic-local date across midnight', async () => {
+  const calls = [];
+  const item = {
+    lab_result_id: 'lab-1',
+    patient_id: 'p1',
+    patient_display_name: 'Ann Test',
+    patient_mrn: 'MRN-0001',
+    test_code: 'K',
+    test_name: 'Potassium',
+    value_num: '5.800',
+    value_text: null,
+    unit: 'mmol/L',
+    ref_low: '3.500',
+    ref_high: '5.100',
+    collected_at: '2026-10-10T08:00:00Z',
+    flag: 'high',
+    review_status: 'open',
+    assigned_to: null,
+    assigned_to_display_name: null,
+    acknowledged_at: null,
+    follow_up_id: null,
+    follow_up_status: null,
+    follow_up_due_date: null,
+    reviewed_at: null,
+  };
+  globalThis.fetch = makeFetch({
+    me: CLIN_ADMIN,
+    calls,
+    routes: [
+      {
+        method: 'GET',
+        match: '/api/v1/lab-reviews/doctors',
+        response: { items: [{ id: 'u1', display_name: 'Dr Ada Example' }] },
+      },
+      {
+        method: 'GET',
+        match: '/api/v1/lab-reviews',
+        response: {
+          items: [item],
+          total: 1,
+          limit: 20,
+          offset: 0,
+          counts: { open: 1, acknowledged: 0, followed_up: 0, reviewed: 0 },
+        },
+      },
+    ],
+  });
+  const document = bootDom([
+    ...CHROME_IDS,
+    'page-body',
+    'lab-reviews-loading',
+    'lab-reviews-status',
+    'lab-review-filter-form',
+    'lab-review-status',
+    'lab-review-assigned',
+    'lab-review-flag',
+    'lab-review-test',
+    'lab-review-from',
+    'lab-review-to',
+    'lab-review-q',
+    'lab-review-clear',
+    'lab-review-apply',
+    'lab-review-counts',
+    'lab-reviews-region',
+    'lab-reviews-pagination',
+  ]);
+  await freshPage('lab-reviews.js');
+  await settle();
+  const RealDate = globalThis.Date;
+  const fixedNow = new RealDate('2026-11-03T22:30:00.000Z'); // 00:30 on 4 Nov in Europe/Sofia
+  class FixedDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(fixedNow.getTime());
+      else super(...args);
+    }
+    static now() { return RealDate.now(); }
+  }
+  try {
+    globalThis.Date = FixedDate;
+    await clickButton(document.getElementById('lab-reviews-region'), 'Create linked follow-up');
+    assert(document.getElementById('app-dialog').open, 'linked follow-up dialog did not open');
+    assertEqualLocal(
+      document.getElementById('lab-review-followup-due').value,
+      '2026-11-11',
+      'default due date must be seven calendar days after the clinic-local today',
+    );
+  } finally {
+    globalThis.Date = RealDate;
+  }
+});
+
 report();
