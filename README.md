@@ -20,10 +20,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kalsito1017/MedicalPlatform/actions/workflows/ci.yml"><img src="https://github.com/Kalsito1017/MedicalPlatform/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-</p>
-
-<p align="center">
   <img src="./frontend/assets/images/og-medicore.png" alt="MediCore Clinical Platform: clinical intelligence, human care" width="720">
 </p>
 
