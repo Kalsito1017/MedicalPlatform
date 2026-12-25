@@ -135,7 +135,10 @@ User payload: `{ "id", "email", "display_name", "roles": ["doctor"], "permission
 
 **Contract reconciliation, 2026-11-04:** the dataset remains synthetic internally,
 but provenance is database-internal and is not serialized into clinical payloads.
-By product decision, the UI has no visible demo/synthetic/disclaimer/provenance copy.
+By product decision, the UI has no visible demo/synthetic/provenance copy. Every
+AI answer is labelled **AI-generated** with the short caution "AI answers may be
+incomplete or wrong." (AI Patient, AI Assistant, saved history and threads; see
+`frontend/DESIGN.md` §0); the appointment-proposal card is also labelled.
 
 ### Messages (all staff roles)
 

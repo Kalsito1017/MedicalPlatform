@@ -337,6 +337,8 @@ await check('AI Patient workspace labels and record counts are localized', async
     'Clinical notes',
     'Other records',
     'Sources consulted',
+    'AI-generated',
+    'AI answers may be incomplete or wrong.',
     'What recent encounters are recorded?',
     'Enter to send · Shift+Enter for a new line',
     'Voice transcript ready. Review and edit it, then press Send voice message.',
@@ -355,6 +357,22 @@ await check('AI Patient workspace labels and record counts are localized', async
   i18n.setLanguage('en');
   i18n.applyLanguage(host);
   assertContainsText(textOf(host), 'Records consulted · 5 records');
+});
+
+await check('AI answer badge and caution translate and restore', async () => {
+  installDom();
+  const i18n = await import('../assets/js/i18n.js');
+  const ui = await import('../assets/js/ui.js');
+  i18n.setLanguage('bg');
+  const head = ui.assistantTurnHead();
+  document.body.append(head);
+  i18n.applyLanguage(head);
+  assertContainsText(textOf(head), 'Генерирано от AI');
+  assertContainsText(textOf(head), BG['AI answers may be incomplete or wrong.']);
+  i18n.setLanguage('en');
+  i18n.applyLanguage(head);
+  assertContainsText(textOf(head), 'AI-generated');
+  assertContainsText(textOf(head), 'AI answers may be incomplete or wrong.');
 });
 
 await check('pagination summaries with item labels translate', async () => {

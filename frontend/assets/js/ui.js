@@ -551,6 +551,11 @@ export function assistantTurnHead() {
     { class: 'ai-turn__head' },
     assistantAvatar({ size: 'sm' }),
     el('span', { class: 'ai-turn__name', text: 'Assistant' }),
+    el('span', { class: 'badge badge--ai', text: 'AI-generated' }),
+    el('span', {
+      class: 'ai-turn__note',
+      text: 'AI answers may be incomplete or wrong.',
+    }),
   );
 }
 
