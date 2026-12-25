@@ -1083,9 +1083,9 @@ async def _ai_usage_block(db: AsyncSession, period: Period) -> dict[str, object]
         "voice": {
             "available": False,
             "reason": (
-                "Voice transcription requests are intentionally ephemeral and "
-                "never audited, so no volume, language, duration or latency "
-                "aggregate exists."
+                "Voice transcription requests are ephemeral and emit only a "
+                "metadata-only audit event; audio/transcript content and voice "
+                "volume, language, duration or latency aggregates are not persisted."
             ),
         },
         "timezone": "UTC",
@@ -1244,7 +1244,7 @@ async def _system_health_block() -> dict[str, object]:
         "voice": {
             "configured": settings.whisper_base_url is not None,
             "availability": "not_monitored",
-            "note": "Transcription requests are intentionally not audited or persisted.",
+            "note": "Transcription requests are audited metadata-only; audio/transcript content and voice metrics are not persisted.",
         },
     }
 

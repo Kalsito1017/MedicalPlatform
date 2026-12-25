@@ -88,9 +88,33 @@ router = APIRouter(tags=["ai"])
 
 # Audit resource reference for a general-lookup ask (no single patient subject).
 GENERAL_LOOKUP_RESOURCE_TYPE = "ai_lookup"
-# Audit resource references for conversation-history mutations.
+# Audit resource references for conversation-history mutations and reads.
 HISTORY_RESOURCE_TYPE = "ai_conversation"
 THREAD_RESOURCE_TYPE = "ai_thread"
+HISTORY_READ_RESOURCE_TYPE = "ai_history"
+
+
+async def _audit_history_read(
+    db,
+    *,
+    request: Request,
+    request_id: str,
+    principal: Principal,
+    resource_type: str = HISTORY_READ_RESOURCE_TYPE,
+    resource_id: str | None = None,
+) -> None:
+    """Metadata-only audit for a successful AI history/thread read."""
+    await write_audit_event(
+        db,
+        actor_user_id=principal.user_uuid,
+        action="ai.history.read",
+        resource_type=resource_type,
+        resource_id=resource_id,
+        outcome="success",
+        request_id=request_id,
+        ip=client_ip(request),
+    )
+    await db.commit()
 
 
 async def _audit_ask(
@@ -442,6 +466,8 @@ async def _check_thread_patient_access(
 async def list_ai_threads(
     db: DbSession,
     pagination: Pagination,
+    request: Request,
+    request_id: RequestId,
     pinned: bool | None = Query(default=None),
     scope: Literal["general", "patient"] | None = Query(default=None),
     patient_id: uuid.UUID | None = Query(default=None),
@@ -470,8 +496,17 @@ async def list_ai_threads(
         patient_id=patient_id,
         scope=scope,
     )
+    items = [_thread_out(thread, count) for thread, count in rows]
+    await _audit_history_read(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        resource_type=HISTORY_READ_RESOURCE_TYPE,
+        resource_id=None,
+    )
     return Page[ThreadOut](
-        items=[_thread_out(thread, count) for thread, count in rows],
+        items=items,
         total=total,
         limit=pagination.limit,
         offset=pagination.offset,
@@ -504,6 +539,8 @@ async def create_ai_thread(
 async def get_ai_thread(
     thread_id: uuid.UUID,
     db: DbSession,
+    request: Request,
+    request_id: RequestId,
     principal: Principal = Depends(require_permission("patient:read")),
 ) -> ThreadOut:
     user_id = _history_user(principal)
@@ -514,7 +551,16 @@ async def get_ai_thread(
     messages = await ai_threads.get_messages(
         db, user_id=user_id, thread_id=thread_id, limit=1, offset=0
     )
-    return _thread_out(thread, messages[1] if messages else 0)
+    payload = _thread_out(thread, messages[1] if messages else 0)
+    await _audit_history_read(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        resource_type=THREAD_RESOURCE_TYPE,
+        resource_id=str(thread_id),
+    )
+    return payload
 
 
 @router.get("/ai/threads/{thread_id}/messages", response_model=Page[ThreadMessageOut])
@@ -522,6 +568,8 @@ async def list_ai_thread_messages(
     thread_id: uuid.UUID,
     db: DbSession,
     pagination: Pagination,
+    request: Request,
+    request_id: RequestId,
     principal: Principal = Depends(require_permission("patient:read")),
 ) -> Page[ThreadMessageOut]:
     user_id = _history_user(principal)
@@ -539,8 +587,17 @@ async def list_ai_thread_messages(
     if result is None:
         raise NotFound()
     messages, total = result
+    items = [_message_out(message) for message in messages]
+    await _audit_history_read(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        resource_type=THREAD_RESOURCE_TYPE,
+        resource_id=str(thread_id),
+    )
     return Page[ThreadMessageOut](
-        items=[_message_out(message) for message in messages],
+        items=items,
         total=total,
         limit=pagination.limit,
         offset=pagination.offset,
@@ -648,6 +705,8 @@ async def clear_ai_threads(
 async def list_conversations(
     db: DbSession,
     pagination: Pagination,
+    request: Request,
+    request_id: RequestId,
     patient_id: uuid.UUID | None = Query(default=None),
     _unknown: None = Depends(reject_unknown_query("limit", "offset", "patient_id")),
     principal: Principal = Depends(require_permission("patient:read")),
@@ -683,6 +742,14 @@ async def list_conversations(
         )
         for row in rows
     ]
+    await _audit_history_read(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        resource_type=HISTORY_READ_RESOURCE_TYPE,
+        resource_id=None,
+    )
     return Page[ConversationOut](
         items=items,
         total=total,

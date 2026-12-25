@@ -273,7 +273,7 @@ const ANALYTICS_SUMMARY = {
     voice: {
       configured: true,
       availability: 'not_monitored',
-      note: 'Transcription requests are intentionally not audited or persisted.',
+      note: 'Transcription requests are audited metadata-only; audio/transcript content and voice metrics are not persisted.',
     },
   },
   staff: {

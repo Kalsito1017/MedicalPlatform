@@ -145,7 +145,7 @@ when access changes, and no documented deletion propagation for history/backups.
 | Requirement | Status | Evidence / limitation |
 |---|---|---|
 | Audit authenticated actor + minimized resource + outcome + request id | **Partial** | `admin.audit_event` records actor, action, resource ref, outcome, request id, IP, timestamp. No purpose/policy-version/source-system fields. |
-| Audit patient-data access | **Partial** | Patient/summary/labs/prescriptions reads, MCP calls, AI asks, appointment mutations/denials, and analytics reads are audited. **Not audited:** successful `GET /ai/conversations` history reads, successful appointment list/detail reads, voice transcription, and print/export as a distinct event. |
+| Audit patient-data access | **Partial** | Patient/summary/labs/prescriptions reads, MCP calls, AI asks, successful AI-history/thread reads (`ai.history.read`), appointment list/detail reads (`appointment.read`) and mutations/denials, successful voice transcription metadata (`voice.transcription`), and analytics reads are audited. **Still not audited:** print/export as a distinct event (B36/4.1), purpose/policy-version fields, and tamper-evident storage. |
 | Human approval audit | **Partial** | Appointment create/update/cancel are audited; AI answer approval does not exist. |
 | No full prompts/records/secrets in logs | **Yes** | Structured path-only request logging; audit metadata only; log-redaction integration tests; voice transcript was absent from app/speech logs in a live smoke. |
 | Restricted log access/retention | **Partial** | Audit endpoint requires `audit:read`; retention is demo-lifetime and documented as a backlog item. |
@@ -255,8 +255,8 @@ audit metadata for sensitive mutations, secret scanning, and dependency checks.
 2. Introduce a separate least-privilege AI DB identity/read-only views and RLS.
 3. Add MFA/step-up, production secrets/HSM, backup restoration, egress
    controls, image/SBOM scanning, and monitoring/alerting.
-4. Close audit gaps: successful AI-history reads, appointment reads, voice
-   transcription, and print/export events; add tamper-resistance.
+4. Close remaining audit gaps: print/export distinct events, purpose/policy-version
+   fields, and tamper-resistance.
 5. Define retention/deletion/correction propagation for AI history, audit,
    files/transcripts, caches, and backups.
 6. Add malware scanning/quarantine for uploads and a distinct export permission/

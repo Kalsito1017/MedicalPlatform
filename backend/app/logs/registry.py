@@ -83,8 +83,10 @@ AUDIT_EVENT_SPECS: dict[str, EventSpec] = {
     "message.attachment.download": EventSpec(
         "administration", "info", "Message attachment downloaded"
     ),
+    "ai.history.read": EventSpec("ai", "info", "AI history viewed"),
     "ai.history.clear": EventSpec("ai", "info", "AI history cleared"),
     "ai.history.delete": EventSpec("ai", "info", "AI history entry deleted"),
+    "appointment.read": EventSpec("appointments", "info", "Appointment records viewed"),
     "appointment.create": EventSpec("appointments", "success", "Appointment created"),
     "appointment.update": EventSpec("appointments", "info", "Appointment updated"),
     "appointment.reschedule": EventSpec("appointments", "info", "Appointment rescheduled"),
@@ -117,6 +119,7 @@ OPERATIONAL_EVENT_SPECS: dict[str, EventSpec] = {
     "ai.request.timeout": EventSpec("ai", "error", "AI request timed out"),
     "ai.request.unavailable": EventSpec("ai", "error", "AI provider unavailable"),
     "ai.request.rate_limited": EventSpec("ai", "warning", "AI request rate limited"),
+    "voice.transcription": EventSpec("voice", "info", "Voice transcription completed"),
     "voice.transcription.started": EventSpec("voice", "info", "Transcription started"),
     "voice.transcription.completed": EventSpec("voice", "success", "Transcription completed"),
     "voice.transcription.failed": EventSpec("voice", "error", "Transcription failed"),

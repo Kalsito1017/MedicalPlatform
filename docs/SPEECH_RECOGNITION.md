@@ -600,7 +600,7 @@ Audio never reaches the LLM. The interpreter receives text only.
 | Async job TTL | `VOICE_JOB_TTL_SECONDS` default 600 | transcript held in memory only; audio deleted at worker finish |
 | Async job storage | in-process dictionary + temp dir | single app replica only; no DB transcript history |
 | Speech call | `WHISPER_TIMEOUT_SECONDS` default 300 s | controlled `503` on timeout/unreachable/malformed |
-| Transcript/audio retention | **none** | not logged, not audited, not stored in PostgreSQL or web storage |
+| Transcript/audio retention | **none** | audio and transcript content never logged, written to audit rows, or stored in PostgreSQL or web storage; a metadata-only `voice.transcription` audit row records actor/outcome/request id on success |
 
 Accepted media types are `audio/*` plus the practical browser containers
 `video/webm`, `video/mp4`, `application/ogg`, and `application/octet-stream`.

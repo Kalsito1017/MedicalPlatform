@@ -24,7 +24,7 @@ from app.config import load_settings
 from app.errors import DependencyUnavailable, RateLimited, ValidationFailed
 from app.services import voice as voice_service
 from app.services.voice import transcribe_upload, voice_rate_limiter
-from conftest import csrf_headers
+from conftest import audit_rows, csrf_headers
 
 pytestmark = pytest.mark.postgres
 
@@ -108,6 +108,28 @@ async def test_transcription_returns_editable_text_and_cleans_up(
     assert 0.9 <= payload["duration_seconds"] <= 1.1
     assert observed
     assert created_dirs and not Path(created_dirs[0]).exists()
+    rows = await audit_rows(
+        action="voice.transcription",
+        request_id=response.headers["x-request-id"],
+    )
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.actor_user_id == doctor.id
+    assert row.outcome == "success"
+    assert row.resource_type == "voice_transcription"
+    assert row.resource_id is None
+    blob = " ".join(
+        str(value)
+        for value in (
+            row.action,
+            row.resource_type,
+            row.resource_id,
+            row.outcome,
+            row.request_id,
+        )
+    )
+    assert "Утре" not in blob
+    assert "recording.wav" not in blob
 
 
 
@@ -698,6 +720,28 @@ async def test_async_job_returns_202_polls_to_completed_and_cleans_audio(
         job = app.state.voice_jobs._jobs[job_id]
         assert not job.directory.exists()
         assert job.result.text == "Async editable transcript"
+        rows = await audit_rows(
+            action="voice.transcription",
+            request_id=created.headers["x-request-id"],
+        )
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.actor_user_id == doctor.id
+        assert row.outcome == "success"
+        assert row.resource_type == "voice_transcription"
+        assert row.resource_id is None
+        blob = " ".join(
+            str(value)
+            for value in (
+                row.action,
+                row.resource_type,
+                row.resource_id,
+                row.outcome,
+                row.request_id,
+            )
+        )
+        assert "Async editable transcript" not in blob
+        assert "recording.wav" not in blob
     finally:
         await app.state.voice_jobs.shutdown()
 

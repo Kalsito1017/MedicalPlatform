@@ -92,8 +92,9 @@ These are enforced in code and tests, not by convention:
 5. Deny by default: an unknown role or permission grants nothing.
 6. AI appointment proposals never write. Creation requires a separate explicit doctor
    confirmation and full server revalidation.
-7. Raw audio and full transcripts are never logged, audited, or persisted by the voice
-   feature.
+7. Raw audio and full transcripts are never logged, written to audit rows, or persisted
+   by the voice feature; successful transcription emits only a metadata-only
+   `voice.transcription` audit event.
 
 ### Main components
 

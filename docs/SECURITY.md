@@ -315,8 +315,10 @@ process-wide semaphore bounds inference concurrency; excess synchronous
 requests and job submissions get a controlled `429` instead of oversubscribing
 CPU/RAM. This in-memory store is valid for the current single app replica; a
 multi-replica deployment needs a shared job store/queue and shared capacity
-guard. Audio and transcripts are **never** logged, audited, stored in the
-database, or written to web storage. The private whisper.cpp service is reachable
+guard. Audio and full transcripts are **never** logged, written to audit rows, stored in the
+database, or written to web storage. Successful transcription writes only a
+metadata-only `voice.transcription` audit row (actor, outcome, request id; no
+audio, transcript or patient content). The private whisper.cpp service is reachable
 only on the compose network in the local stack and is called with an optional
 bearer token or a Cloud Run ID token (`WHISPER_AUTH_MODE`); failure is a
 controlled `503`/`429`.
@@ -365,9 +367,11 @@ Recorded in `admin.audit_event` (readable via `GET /api/v1/audit` with `audit:re
 | Waiting-room transitions (`appointment.check_in`, `appointment.room`) | actor, appointment resource id, outcome, request id; no clinical payload |
 | Appointment mutations (`appointment.create`, `appointment.update`, `appointment.reschedule`, `appointment.cancel`, `appointment.complete`, `appointment.no_show`, `appointment.remove_from_calendar`, `appointment.denied`, `appointment.availability.update`) | actor, appointment/doctor resource reference, outcome, request id; **no** patient clinical content, notes, or transcript |
 | Appointment history export (`appointment.history.export`) | actor, resource type `appointment_history`, outcome, request id; **never** filter values, patient names, notes or exported bytes |
+| Appointment list and detail reads (`appointment.read`) | actor, resource type `appointment`, resource id for a detail read or none for a list, outcome, timestamp, request id; **never** patient names/MRNs, notes or clinical payloads. Denied detail/list-patient access remains `appointment.denied` |
+| AI history/thread reads (`ai.history.read`) | actor, resource type `ai_history` for collections or `ai_thread` + thread id for a single thread/messages, outcome, timestamp, request id; **never** question, answer, thread title/message content, citations, prompts or patient data |
 | Appointment AI proposal (`appointment.ai.propose`) | actor, proposal resource type, outcome, request id; **never** the transcript, patient name, or model output |
 | Transcription correction analysis (`appointment.correction`) | actor, resource type `appointment_transcript`, outcome, request id; **never** the transcript, original/suggested phrases, patient names, MRNs, or model output. Safe counts/language/model/latency go to the operational log only |
-| Voice transcription | **not audited by design**: it is a transient audio-to-text operation with no clinical record, and the transcript/audio must not be retained. Safe outcome/latency metadata is written to the separate operational log (`voice.transcription.*`) and shown in System Logs. |
+| Voice transcription (`voice.transcription`) | actor, resource type `voice_transcription`, outcome, timestamp, request id; **never** audio, transcript, language/model details, patient data or raw speech payloads. Safe outcome/latency metadata also goes to the separate operational log (`voice.transcription.*`) and is shown in System Logs. |
 | Analytics reads (`analytics.read`) | actor, resource type `analytics`, outcome, timestamp, request id; **never** the selected range values, returned aggregates, patient identifiers or clinical payload |
 
 Analytics is a **read-only aggregate** surface enforced by `analytics:read`

@@ -64,6 +64,7 @@ KNOWN_ACTIONS = {
     # per-user ai_conversation table, see app.models.ai).
     "ai.history.clear",
     "ai.history.delete",
+    "ai.history.read",
     # Wave U: reading the admin analytics overview is audited as metadata only
     # (aggregates only; never a clinical payload or an individual record).
     "analytics.read",
@@ -78,6 +79,7 @@ KNOWN_ACTIONS = {
     # Appointments (2026-11-09): scheduling mutations and the AI proposal
     # attempt are metadata-only events (never notes, transcripts, or model text).
     "appointment.create",
+    "appointment.read",
     "appointment.update",
     "appointment.reschedule",
     "appointment.cancel",
@@ -89,6 +91,7 @@ KNOWN_ACTIONS = {
     "appointment.availability.update",
     "appointment.ai.propose",
     "appointment.correction",
+    "voice.transcription",
 }
 
 
