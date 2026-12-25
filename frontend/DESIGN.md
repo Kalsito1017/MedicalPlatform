@@ -560,15 +560,31 @@ Rules when editing any page:
 
 - Semantic heading order per page (`h1` → `h2` → `h3`); labelled inputs;
   `aria-live` status regions for async results; focus moves to mutation
-  outcomes (e.g. `#staff-status`); visible focus rings; skip link on every page.
+  outcomes (e.g. `#staff-status`); visible focus rings.
+- Every page starts with a translated **Skip to main content** link, hidden
+  until keyboard focus, that moves focus to `main#main` (`tabindex="-1"`). The
+  System Logs terminal keeps its focusable `role="log"` scroll region and is
+  named **MediCore Activity** (`aria-label`). Landing footer links stay light on
+  the dark brand canvas in both themes, and the Messages dark workspace
+  declares an explicit dark `background-color` fallback under its gradient so
+  status text remains readable.
 - Tabs implement the ARIA tabs pattern with keyboard support; dialogs use native
   `<dialog>` focus trapping.
 - `prefers-reduced-motion` disables all animation/transition.
 - Breakpoints: 960px (sidebar collapse + mobile nav), 620px (tables stack into
   cards), 480px (detail grids stack). The landing page stacks its hero and
-  sign-in card below 960px. Verified down to 360px by code review of the
-  grid/flex rules — pixel-level fidelity to the mockups is reviewed against the
-  PNGs, not screenshot-tested (no browser in the build environment).
+  sign-in card below 960px. Automated headless-browser checks cover 1440×900,
+  720×450 (200% zoom), 360×740 and 320×568 in light and dark themes; pixel-level
+  fidelity to the mockups is still reviewed manually against the PNGs.
+- **Automated audit scope (2026-12-25):** all 14 pages were checked for a
+  first-focusable skip link, keyboard activation to `main#main`, labelled
+  controls and focusable scroll/log regions, page-level horizontal overflow,
+  and computed contrast on the visible light/dark surfaces. The issues found
+  (Messages light-theme status contrast, Login light-theme footer-link contrast,
+  unnamed System Logs terminal) were fixed and re-verified. This is an
+  automated audit, **not** a WCAG conformance claim: manual screen-reader
+  passes (NVDA/VoiceOver/TalkBack), physical keyboard/remote testing and
+  real-device touch testing remain required (tracked as B22).
 
 ## 6. UI/UX pattern library (owner list items 1–20)
 

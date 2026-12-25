@@ -1109,6 +1109,7 @@ export const BG = {
   "Sex": "Пол",
   "Shift": "Смяна",
   "Show fewer suggestions": "Покажете по-малко предложения",
+  "Skip to main content": "Към основното съдържание",
   "Show password": "Покажи паролата",
   "Showing the most recent points for each test; older points are outside the chart window.": "Показани са най-новите точки за всяко изследване; по-старите точки са извън прозореца на графиката.",
   "Sign in": "Вход",

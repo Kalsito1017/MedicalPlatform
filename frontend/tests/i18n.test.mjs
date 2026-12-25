@@ -405,6 +405,11 @@ await check('lab review triage labels and bulk messages are localized', () => {
   }
 });
 
+await check('skip link and log region labels are localized', () => {
+  equal(BG['Skip to main content'], 'Към основното съдържание', 'skip link translation');
+  equal(BG['MediCore Activity'], 'Активност в MediCore', 'log region translation');
+});
+
 await check('pagination summaries with item labels translate', async () => {
   installDom();
   const i18n = await import('../assets/js/i18n.js');

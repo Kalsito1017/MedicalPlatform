@@ -199,8 +199,10 @@ Every authenticated page shares the same shell:
   state, and a retryable error state.
 - **Responsive layout** — tables become stacked cards on narrow screens; the sidebar
   becomes a drawer; dialogs and charts remain keyboard accessible.
-- **Accessibility** — skip links, ARIA labels, focus management, `aria-live` status
-  regions, keyboard-operable dialogs, and reduced-motion support.
+- **Accessibility** — translated skip links on every page target a focusable
+  `main#main`; ARIA labels on controls and focusable scroll/log regions, focus
+  management, `aria-live` status regions, keyboard-operable dialogs, and
+  reduced-motion support.
 
 ---
 

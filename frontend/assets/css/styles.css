@@ -362,6 +362,32 @@ html {
   overflow-x: clip;
 }
 
+.skip-link {
+  position: fixed;
+  top: var(--space-3);
+  left: var(--space-3);
+  z-index: 1000;
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-primary);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 650;
+  text-decoration: underline;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+#main:focus {
+  outline: none;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -2443,11 +2469,11 @@ a.patient-card:hover {
 }
 
 :root[data-theme='light'] .landing-footer__link {
-  color: var(--color-text-body);
+  color: #b8c4d4;
 }
 
 :root[data-theme='light'] .landing-footer__link:hover {
-  color: var(--color-text);
+  color: #ffffff;
 }
 
 @media (max-width: 960px) {
@@ -8613,6 +8639,7 @@ h2,
   --messages-muted: #9fb2c9;
   --messages-soft: #142b45;
   --messages-accent: #3b82f6;
+  background-color: var(--messages-bg);
   background-image:
     var(--voice-contour-image),
     radial-gradient(ellipse at 50% -10%, rgba(34, 211, 238, 0.1), transparent 55%),

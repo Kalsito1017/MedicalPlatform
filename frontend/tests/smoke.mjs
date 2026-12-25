@@ -854,6 +854,44 @@ await check('page metadata is unique and public pages are indexable', async () =
   }
 });
 
+await check('every page provides a first-focusable skip link and focusable main', async () => {
+  for (const file of htmlFiles) {
+    const source = await readFile(path.join(frontendRoot, file), 'utf8');
+    const skip = source.indexOf('class="skip-link"');
+    assert(skip >= 0, `${file}: missing skip link`);
+    assert(source.includes('href="#main"'), `${file}: skip link must target #main`);
+    assert(source.indexOf('<main id="main"') >= 0, `${file}: missing main#main`);
+    assert(/<main id="main"[^>]*\btabindex="-1"/.test(source), `${file}: main must be programmatically focusable`);
+    assert(skip < source.indexOf('<main'), `${file}: skip link must precede main content`);
+    assert(source.includes('Skip to main content'), `${file}: skip link text missing`);
+  }
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(css.includes('.skip-link:focus'), 'skip link must become visible on focus');
+  assert(css.includes('#main:focus'), 'main focus outline must be handled');
+});
+
+await check('accessibility fixes cover log naming and theme contrast pairs', async () => {
+  const logs = await readFile(path.join(frontendRoot, 'system-logs.html'), 'utf8');
+  assert(
+    /id="logs-terminal"[^>]*role="log"[^>]*aria-label="MediCore Activity"/.test(logs),
+    'logs terminal must expose a translated accessible name',
+  );
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  const messages = cssBlock(css, '.messages-page {');
+  assert(/background-color:\s*var\(--messages-bg\)/.test(messages), 'messages card needs an explicit dark background fallback');
+  const messageBg = messages.match(/--messages-bg:\s*(#[0-9a-fA-F]{6})/)?.[1];
+  const messageText = messages.match(/--messages-text:\s*(#[0-9a-fA-F]{6})/)?.[1];
+  assert(messageBg && messageText, 'messages theme colors missing');
+  assert(contrastRatio(messageText, messageBg) >= 7, 'messages status text must stay readable on the dark card');
+  const footer = cssBlock(css, ":root[data-theme='light'] .landing-footer__link {");
+  const footerColor = footer.match(/color:\s*(#[0-9a-fA-F]{6})/)?.[1];
+  assert(footerColor, 'light landing footer link color missing');
+  assert(
+    contrastRatio(footerColor, '#06101e') >= 4.5,
+    `light landing footer link must stay readable on the dark brand canvas (got ${footerColor})`,
+  );
+});
+
 await check('edge headers mark authenticated pages and APIs noindex', async () => {
   const headers = await readFile(path.join(frontendRoot, '_headers'), 'utf8');
   for (const file of [...SHELL_PAGES, '404.html']) {

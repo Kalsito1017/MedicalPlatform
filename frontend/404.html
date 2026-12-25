@@ -24,6 +24,7 @@
   <link rel="modulepreload" href="/assets/js/theme.js">
 </head>
 <body class="error-page">
+  <a class="skip-link" href="#main">Skip to main content</a>
   <div class="error-shell">
     <header class="error-header">
       <a class="brand brand--lg" href="/dashboard.html" aria-label="MediCore Clinical Platform">
@@ -38,7 +39,7 @@
       <div class="error-header__actions"></div>
     </header>
 
-    <main id="main" class="error-main">
+    <main id="main" tabindex="-1" class="error-main">
       <section class="error-card" aria-labelledby="error-heading">
         <img class="error-card__art" src="/assets/images/error-404.svg" alt="" aria-hidden="true">
         <p class="error-card__code">404</p>
