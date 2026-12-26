@@ -3,7 +3,7 @@
 #
 # WHISPER_MODEL selects the checksum-verified ggml model baked into the image.
 # Supported values: large-v3-turbo-q8_0 (default), large-v3, large-v3-turbo,
-# large-v3-q5_0, large-v3-turbo-q5_0, base, base-q5_1. Large models need
+# large-v3-q5_0, large-v3-turbo-q5_0, base. Large models need
 # substantially more RAM and CPU; see docs/SPEECH_RECOGNITION.md.
 #
 # Pinned release and checksums: the source tarball and the model are both
@@ -83,13 +83,9 @@ RUN set -eux; \
             MODEL_FILE="ggml-base.bin"; \
             MODEL_SHA256="60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe" \
             ;; \
-        base-q5_1) \
-            MODEL_FILE="ggml-base-q5_1.bin"; \
-            MODEL_SHA256="422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898" \
-            ;; \
         *) \
             echo "Unsupported WHISPER_MODEL: ${WHISPER_MODEL}" >&2; \
-            echo "Use large-v3-turbo-q8_0, large-v3, large-v3-turbo, large-v3-q5_0, large-v3-turbo-q5_0, base, or base-q5_1." >&2; \
+            echo "Use large-v3-turbo-q8_0, large-v3, large-v3-turbo, large-v3-q5_0, large-v3-turbo-q5_0, or base." >&2; \
             exit 1 \
             ;; \
     esac; \

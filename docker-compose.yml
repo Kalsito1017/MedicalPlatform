@@ -63,11 +63,6 @@ services:
       # with 503 and manual scheduling keeps working. Override in repo-root
       # .env when pointing at a different private speech origin.
       WHISPER_BASE_URL: ${WHISPER_BASE_URL:-http://speech:8080}
-      # Optional fast English-only service; set it to an empty value to
-      # disable the fast path and keep every recording on the large model.
-      WHISPER_FAST_BASE_URL: ${WHISPER_FAST_BASE_URL-http://speech-fast:8080}
-      WHISPER_FAST_MODEL_NAME: ${WHISPER_FAST_MODEL_NAME:-base-q5_1}
-      VOICE_FAST_MAX_DURATION_SECONDS: ${VOICE_FAST_MAX_DURATION_SECONDS:-15}
       # The API reports this label; it must match the speech image build arg.
       WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo-q8_0}
       WHISPER_MODEL_NAME: ${WHISPER_MODEL_NAME:-${WHISPER_MODEL:-large-v3-turbo-q8_0}}
@@ -122,32 +117,6 @@ services:
     mem_limit: ${WHISPER_MEM_LIMIT:-2g}
     environment:
       WHISPER_THREADS: ${WHISPER_THREADS:-8}
-      WHISPER_PORT: "8080"
-    expose:
-      - "8080"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/ >/dev/null || exit 1"]
-      interval: 20s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-
-  # Optional fast English path. The base-q5_1 multilingual model is used only for
-  # short explicit-English recordings; Bulgarian/Auto/longer audio stays on
-  # the large model. Keep both services private on the compose network.
-  speech-fast:
-    profiles: ["speech"]
-    build:
-      context: .
-      dockerfile: speech/Dockerfile
-      args:
-        WHISPER_MODEL: base-q5_1
-        WHISPER_NATIVE: ${WHISPER_NATIVE:-ON}
-    restart: unless-stopped
-    cpus: ${WHISPER_FAST_CPUS:-12}
-    mem_limit: ${WHISPER_FAST_MEM_LIMIT:-1g}
-    environment:
-      WHISPER_THREADS: ${WHISPER_FAST_THREADS:-12}
       WHISPER_PORT: "8080"
     expose:
       - "8080"

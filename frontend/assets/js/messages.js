@@ -1033,7 +1033,6 @@ async function submitDraft() {
       });
     }
     state.draft = freshDraft();
-    toast.showToast({ message: 'Message sent.', tone: 'success' });
     if (isNew) {
       state.newChat = false;
       state.q = '';

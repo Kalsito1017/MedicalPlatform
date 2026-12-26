@@ -27,9 +27,12 @@ small realistic drift, plus BP/HR/temperature/SpO2), 1-3 diagnoses coherent with
 SOAP-style clinical notes per encounter (symptoms / assessment / proposed plan
 text), and care-team assignments. Lab visits get a lab_order plus a specimen;
 prescriptions get line items and an audit trail (lifecycle events in
-prescription_history, field-level diffs in prescription_change). The 17-entry
-lab test catalog, its reference ranges, and the 22 permission keys are seeded as
-reference data.
+prescription_history, field-level diffs in prescription_change). The 17-entry lab test catalog, its reference ranges, and
+the 22 permission keys are seeded as reference data. The staff cohort has seven
+synthetic accounts: one Admin, three Doctors and three Nurses; the seed also
+adds 20 explicit follow-up / recall records across patients (due, booked,
+completed and cancelled, with run-day-relative dates and creators spanning the
+six clinical staff accounts).
 
 Every encounter is attributed to a seeded clinician (encounter.practitioner_id):
 the seeded doctor for the majority of visits, the seeded nurse for roughly a
@@ -123,6 +126,7 @@ from app.models import (
     PatientAssignment,
     Permission,
     Prescription,
+    FollowUp,
     PrescriptionChange,
     PrescriptionHistory,
     PrescriptionItem,
@@ -170,6 +174,7 @@ ROLE_DESCRIPTIONS = {
 
 @dataclass(frozen=True)
 class StaffSpec:
+    key: str
     role_key: str
     display_name: str
     default_email: str
@@ -180,13 +185,61 @@ class StaffSpec:
 
 # Display names are realistic Bulgarian names with professional titles where
 # natural; emails stay ASCII (they are machine identifiers + login handles).
+# The first entry per role keeps the original role key so existing data and
+# callers stay stable; the extra accounts use suffixed keys.
 STAFF_SPECS: tuple[StaffSpec, ...] = (
-    StaffSpec("clinical_admin", "Системен Администратор", "admin@example.com",
+    StaffSpec("clinical_admin", "clinical_admin", "Системен Администратор", "admin@example.com",
               "demo_admin_email", "demo_admin_password", "DEMO_ADMIN_PASSWORD"),
-    StaffSpec("doctor", "Д-р Георги Иванов", "doctor@example.com",
+    StaffSpec("doctor", "doctor", "Д-р Георги Иванов", "doctor@example.com",
               "demo_doctor_email", "demo_doctor_password", "DEMO_DOCTOR_PASSWORD"),
-    StaffSpec("nurse", "Мария Николова", "nurse@example.com",
+    StaffSpec("nurse", "nurse", "Мария Николова", "nurse@example.com",
               "demo_nurse_email", "demo_nurse_password", "DEMO_NURSE_PASSWORD"),
+    StaffSpec("doctor2", "doctor", "Д-р Петя Костадинова", "doctor2@example.com",
+              "demo_doctor2_email", "demo_doctor2_password", "DEMO_DOCTOR2_PASSWORD"),
+    StaffSpec("doctor3", "doctor", "Д-р Владимир Радев", "doctor3@example.com",
+              "demo_doctor3_email", "demo_doctor3_password", "DEMO_DOCTOR3_PASSWORD"),
+    StaffSpec("nurse2", "nurse", "Галина Терзиева", "nurse2@example.com",
+              "demo_nurse2_email", "demo_nurse2_password", "DEMO_NURSE2_PASSWORD"),
+    StaffSpec("nurse3", "nurse", "Румяна Асенова", "nurse3@example.com",
+              "demo_nurse3_email", "demo_nurse3_password", "DEMO_NURSE3_PASSWORD"),
+)
+
+
+@dataclass(frozen=True)
+class FollowUpSpec:
+    patient_index: int
+    reason: str
+    due_offset_days: int
+    status: str
+    creator_key: str
+
+
+# 20 explicit synthetic follow-up / recall records across the cohort. The
+# order is stable (the deterministic per-row UUID derives from the index and
+# patient key); due offsets are relative to the seed run day. Status mix: 10
+# due (5 already overdue), 4 booked, 3 completed, 3 cancelled. Creators cover
+# all six clinical staff accounts (three doctors and three nurses).
+FOLLOW_UP_SPECS: tuple[FollowUpSpec, ...] = (
+    FollowUpSpec(0, "Контрол на артериалното налягане", -7, "due", "doctor"),
+    FollowUpSpec(1, "Контрол на кръвната захар и HbA1c", 5, "booked", "doctor"),
+    FollowUpSpec(3, "Повторно изследване на калий", -2, "due", "nurse"),
+    FollowUpSpec(4, "Проследяване на астма – контрол на симптомите", 14, "due", "doctor"),
+    FollowUpSpec(5, "Проверка на витамин D и калций", 21, "due", "nurse"),
+    FollowUpSpec(6, "Проверка на хемоглобин и феритин", -14, "completed", "doctor"),
+    FollowUpSpec(7, "Контрол на кръвната захар", 3, "booked", "doctor2"),
+    FollowUpSpec(9, "Преглед на щитовидната жлеза и TSH", -4, "due", "nurse2"),
+    FollowUpSpec(10, "Контрол на липидния профил", 10, "due", "doctor"),
+    FollowUpSpec(11, "Оценка на бъбречната функция и креатинин", -10, "completed", "doctor"),
+    FollowUpSpec(12, "Комплексен контрол на диабет и налягане", 30, "due", "doctor3"),
+    FollowUpSpec(13, "Контрол на чернодробните ензими", -21, "due", "doctor"),
+    FollowUpSpec(14, "Контрол на кръвното налягане в кабинет", 7, "booked", "nurse"),
+    FollowUpSpec(15, "Планов профилактичен преглед", 45, "due", "doctor3"),
+    FollowUpSpec(16, "Контрол на инхалаторната терапия", -5, "due", "nurse3"),
+    FollowUpSpec(17, "Проверка на бъбречна функция и кръвна картина", -5, "completed", "doctor2"),
+    FollowUpSpec(18, "Контрол на кръвната захар и липидния профил", 12, "booked", "doctor"),
+    FollowUpSpec(19, "Контрол на дозата инсулин и чернодробни ензими", -6, "cancelled", "nurse"),
+    FollowUpSpec(20, "Повторно изследване на калий и креатинин", 18, "cancelled", "nurse3"),
+    FollowUpSpec(22, "Контрол на TSH и дозировка на левотироксин", 6, "cancelled", "nurse2"),
 )
 
 # (mrn, given_name, family_name, display_name, date_of_birth, sex, profiles)
@@ -831,8 +884,16 @@ async def seed_staff(
             session.add(user)
             summary.bump("staff_users", created=True)
         else:
+            # A data migration may create accounts before the seed has env
+            # passwords; backfill only a NULL hash (never overwrite a set one).
+            if user.password_hash is None:
+                if plain_password is None:
+                    plain_password = secrets.token_urlsafe(12)
+                    summary.generated_passwords[spec.env_password_name] = plain_password
+                user.password_hash = hasher.hash(plain_password)
+                summary.backfilled["staff_passwords"] = summary.backfilled.get("staff_passwords", 0) + 1
             summary.bump("staff_users", created=False)
-        staff_ids[spec.role_key] = user.id
+        staff_ids[spec.key] = user.id
 
         role_id = role_ids[spec.role_key]
         grant = await session.get(UserRole, {"user_id": user.id, "role_id": role_id})
@@ -2361,6 +2422,56 @@ async def seed_patients(
         )
 
 
+async def seed_follow_ups(
+    session: AsyncSession,
+    summary: Summary,
+    staff_ids: dict[str, uuid.UUID],
+    run_day: date,
+) -> None:
+    """Create the deterministic synthetic follow-up / recall demo rows.
+
+    Ids derive from the stable patient key + spec index (matching the
+    production data migration), so existing rows are detected without
+    rewriting. Due dates and completion/creation timestamps are pure
+    functions of the seed run day.
+    """
+    patient_rows = await session.execute(select(Patient.mrn, Patient.id))
+    patient_id_by_mrn = {mrn: patient_id for mrn, patient_id in patient_rows.all()}
+    for index, spec in enumerate(FOLLOW_UP_SPECS):
+        mrn = PATIENT_SPECS[spec.patient_index][0]
+        patient_id = patient_id_by_mrn.get(mrn)
+        if patient_id is None:
+            continue
+        pkey = patient_key(spec.patient_index)
+        follow_up_id = demo_id("follow_up", pkey, str(index))
+        if await session.get(FollowUp, follow_up_id) is not None:
+            summary.bump("follow_ups", created=False)
+            continue
+        due_day = run_day + timedelta(days=spec.due_offset_days)
+        created_day = min(run_day, due_day) - timedelta(days=3 + (index % 10))
+        created_at = datetime.combine(
+            created_day, time(8 + (index % 8), (index * 7) % 60, tzinfo=timezone.utc)
+        )
+        completed_at = None
+        if spec.status == "completed":
+            completed_at = datetime.combine(due_day, time(11, 30, tzinfo=timezone.utc))
+        session.add(
+            FollowUp(
+                id=follow_up_id,
+                patient_id=patient_id,
+                reason=spec.reason,
+                due_date=due_day,
+                status=spec.status,
+                created_by=staff_ids[spec.creator_key],
+                completed_at=completed_at,
+                completed_by=staff_ids[spec.creator_key] if completed_at is not None else None,
+                created_at=created_at,
+                updated_at=completed_at or created_at,
+            )
+        )
+        summary.bump("follow_ups", created=True)
+
+
 async def run_seed(
     *,
     future_appointments: int = 0,
@@ -2379,8 +2490,10 @@ async def run_seed(
             await seed_test_catalog(session, summary)
             await seed_reference_ranges(session, summary)
             prescriber_ids = [staff_ids["doctor"]]
-            await seed_patients(session, summary, med_ids, prescriber_ids, staff_ids, run_day_utc())
-            await seed_scheduling(session, summary, staff_ids, settings, run_day_utc())
+            run_day = run_day_utc()
+            await seed_patients(session, summary, med_ids, prescriber_ids, staff_ids, run_day)
+            await seed_follow_ups(session, summary, staff_ids, run_day)
+            await seed_scheduling(session, summary, staff_ids, settings, run_day)
             await seed_future_appointments(
                 session,
                 summary,

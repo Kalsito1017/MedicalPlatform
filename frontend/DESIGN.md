@@ -191,16 +191,18 @@ headings 700 weight, tight leading.
     summary prompt.
   - reading size/focus: assistant prose uses a fluid 17–19px scale at 1.68
     line-height, with proportionally larger headings and 15–17px table text.
-    The normal conversation/composer column is 66rem (~1,056px) on desktop,
-    uses the available width on tablets and compact side padding on phones.
-    The **Expand view** / **Collapse view** control sits at the right edge of
-    the context strip and toggles a focused reading mode: page header, patient
+    The normal conversation column is 66rem (~1,056px) on desktop, uses the
+    available width on tablets and compact side padding on phones. The
+    question composer stays compact: a centered 45rem (~720px) input field
+    (full width on narrower screens), not the full reading-column width. The
+    **Expand view** / **Collapse view** control sits at the right edge of the
+    context strip and toggles a focused reading mode: page header, patient
     header and tab strip step aside, the card uses the viewport below the
-    sticky topbar, and the column widens to 68rem. The composer
-    remains the final flex sibling and only the conversation scrolls. Changing
-    patient tabs or collapsing restores the normal patient page. The control is
-    icon-only on phones, keyboard focusable, carries
-    `aria-pressed`/`aria-controls`, and is localized.
+    sticky topbar, and the reading column widens to 68rem while the composer
+    keeps its compact cap. The composer remains the final flex sibling and only
+    the conversation scrolls. Changing patient tabs or collapsing restores the
+    normal patient page. The control is icon-only on phones, keyboard
+    focusable, carries `aria-pressed`/`aria-controls`, and is localized.
   - answers: body text is one comfortable reading scale (no dense tiny type),
     with clear headings, spacing, lists, and tables that keep exact values and
     units in a horizontally scrollable, keyboard-focusable region. The duplicate
@@ -242,10 +244,10 @@ headings 700 weight, tight leading.
     that was sent from the field clears immediately once the job/request is
     accepted, so it cannot be mistaken for an unsent draft. Override actions such
     as **Summarize this patient** leave an unrelated draft alone. It is a compact
-    single row (~90px on desktop): one-line textarea that auto-grows to 7rem and
-    the controls aligned at the end. Long drafts scroll inside the textarea only after it
-    reaches its maximum height; the conversation shrinks and the composer stays
-    visible. Voice transcription appends to the editable draft, the microphone
+    single row (~60px form / ~48px input box on desktop): one-line textarea
+    that auto-grows up to a 6.5rem cap and the controls aligned at the end. Long
+    drafts scroll inside the textarea only after it reaches its maximum height;
+    the conversation shrinks and the composer stays visible. Voice transcription appends to the editable draft, the microphone
     returns to idle for another recording, and the doctor must confirm with
     **Send voice message**; editing the transcript changes the action to **Send
     as text**. Enter sends, Shift+Enter inserts a newline, and the send control
@@ -337,20 +339,22 @@ headings 700 weight, tight leading.
     is the **only** vertical scroller in the chat, and a composer that is a
     separate `flex: 0 0 auto` sibling after it. The outer card has no padding;
     its sections own their spacing. The transcript/reading column maxes at
-    960px and the composer at 1008px, both centered inside the full-width card.
-    Assistant turns stretch to the reading column; user turns stay bounded.
-    The idle desktop composer is ~94px high (17px text, 44px textarea,
-    microphone/language/send in one action row); it grows to ~175px for a long
-    draft and caps the textarea at 8.5rem. Chat bottom padding and
+    960px and the compact composer form is centered at a 768px cap (720px input
+    field). Assistant turns stretch to the reading column; user turns stay
+    bounded. The idle desktop composer is ~94px high including the disclaimer
+    (16px text, ~35px textarea, ~38px attach/microphone/send controls in one
+    action row; input box ~50px); it grows for long drafts and caps the
+    textarea at 8.5rem. Chat bottom padding and
     `scroll-padding-bottom` keep the last paragraph clear of the composer. The
     standard sidebar and the conversation rail have their own overflow
     scrolling. Each thread's in-memory scroll position is saved when switching
     away and restored when returning; the transcript scrolls to bottom for new
     answers.
   - expanded reading view: the topbar **Expand view** icon control collapses
-    the rail, hides the suggestions, widens the transcript to
-    1080px and the composer to match, and leaves the global nav/topbar/composer
-    intact. **Collapse view** restores the previous rail state. The control uses
+    the rail, hides the suggestions, widens the transcript to 1080px, and
+    leaves the compact composer centered at its 720px cap; the global
+    nav/topbar/composer remain intact. **Collapse view** restores the previous
+    rail state. **Collapse view** restores the previous rail state. The control uses
     `aria-pressed` and a translated accessibility label.
   - below 1180px the history rail becomes an off-canvas drawer opened from the
     topbar **Conversations** icon, with backdrop, Escape close, focus
@@ -781,8 +785,9 @@ opacity/filter animation — class toggles only, never a style write.
 
 **Visual (2026-10-27; simplified 2026-11-09):** the placeholder is the
 **heart loader** alone (item 1) — md heart for `hero`/`welcome`, lg heart for
-the `answer` variant. The assistant avatar/favicon (the blue plus mark) is
-deliberately not shown beside the heart in any loading state. The former
+the `answer` variant. The assistant avatar/favicon (the gradient medical cross
+with ECG pulse mark) is deliberately not shown beside the heart in any loading
+state. The former
 blurred gradient slabs (`.blur-block*`) are deleted as superseded dead code.
 
 **Naming decision (documented per owner instruction):** the `blur*` function
@@ -1253,18 +1258,20 @@ speech service and tests FFmpeg conversion separately. The modal shell, focus,
 Escape/backdrop close, transcript guard, themes and responsive widths were
 exercised in Chromium; a physical-microphone recording remains a manual check.
 
-## 12. Staff portraits and footer placement (2026-11-09; portraits updated 2026-11-11)
+## 12. Staff portraits and footer placement (2026-11-09; portraits updated 2026-12-25)
 
-- The three canonical demo accounts (Admin, Doctor, Nurse) have dedicated
-  synthetic demo portraits in `assets/images/staff/` (`admin-1.jpg`,
-  `doctor-1.jpg`, `nurse-1.jpg`), mapped by seeded email or display name.
-  The top-bar identity, dashboard session card, Staff Management rows, System
-  Logs sender avatars, Messages and appointment detail views use the portrait
-  through `ui.avatarForUser` / `ui.doctorAvatar`. Other doctors fall back to the
-  four local demo portraits in `assets/images/doctors/`; unknown nurses and
-  admins keep the initials avatar. The new files are AI-generated, demo-only
-  placeholders (provenance in `assets/images/staff/README.md`); replace them
-  with approved staff photos before real use.
+- The seven canonical demo accounts (Admin, three Doctors, three Nurses) have
+  dedicated demo portraits in `assets/images/staff/` (`admin-1.jpg`,
+  `doctor-1.jpg` … `doctor-3.jpg`, `nurse-1.jpg` … `nurse-3.jpg`), mapped by
+  seeded email or display name. The top-bar identity, dashboard session card,
+  Staff Management rows, System Logs sender avatars, Messages and appointment
+  detail views use the portrait through `ui.avatarForUser` / `ui.doctorAvatar`.
+  Other doctors fall back to the four local demo portraits in
+  `assets/images/doctors/`; unknown nurses and admins keep the initials avatar.
+  The original three files are AI-generated placeholders; the four added
+  portraits are randomuser.me demo placeholders (provenance in
+  `assets/images/staff/README.md`). All are demo-only; replace them with
+  approved staff photos before real use.
 - The repeated full-width `.site-footer` bar was removed from every page. The
   About / Report an issue links remain in the bottom-left sidebar help card;
   the landing page keeps a compact, left-aligned footer outside the hero card
@@ -1483,7 +1490,7 @@ With JavaScript, the stored/system choice wins and updates live.
   while disconnected. Counters are backend values for the whole selected
   filtered period, not the visible rows; the note above the chat says so.
 - **Message:** incoming chat bubble with a local sender avatar (the dedicated
-  seeded staff portrait for the three canonical demo accounts, a doctor portrait
+  seeded staff portrait for the seven canonical demo accounts, a doctor portrait
   for other doctors when available, otherwise colored initials), sender name and
   role, event type, description, timestamp with milliseconds in
   `CLINIC_TIMEZONE`, severity badge, and safe metadata chips. INFO is
@@ -1639,7 +1646,113 @@ controls require `staff:manage`.
 
 ## 22. Lab review inbox, patient timeline and waiting room (2026-12-24)
 
-- **Lab review inbox** (`lab-reviews.html`, `lab-reviews.js`): a mobile-first worklist of abnormal numeric results with workflow status marks (`Open`, `Acknowledged`, `Follow-up linked`, `Reviewed`), High/Low flags, previous delta, assignee and linked-follow-up state. Triage actions (`labreview:triage`: acknowledge, assign to active doctor, create linked follow-up) are available to Doctor/Admin and policy-enabled Nurse; final sign-off (`labreview:signoff`) is Doctor/Admin only and requires a current non-cancelled linked follow-up. Follow-up creation links both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) in one transaction; a cancelled linked follow-up blocks sign-off until a new follow-up is linked.
+- **Lab review inbox** (`lab-reviews.html`, `lab-reviews.js`): a compact triage table of abnormal numeric results (page size 20, API order newest-collected first). Header keeps
+  the **Lab reviews** heading, the single workflow caveat line and **Refresh**; the
+  longer lede and workflow-order explanation paragraph are gone (the **Abnormal lab
+  worklist** heading remains visually hidden). Status tabs replace the old dropdown
+  and counts text: **Active** (default), **Open**, **Acknowledged**, **Follow-up
+  linked**, **Reviewed** and **All**, with counts from the list response (`Active` =
+  open + acknowledged + followed_up; `All` = all four). Tabs expose `role="tab"` /
+  `aria-selected`, roving tabindex and Arrow/Home/End navigation; selecting a tab
+  sends its `status`, resets `offset` to 0 and clears selection/details. One compact
+  filter bar carries patient search, Flag, free-text Test code, Assignee
+  (All / Assigned to me), From, To, Apply and Clear; local dynamic refresh
+  (change / 250ms debounced typing) remains alongside explicit Apply, and Clear resets
+  all fields and returns to Active. The table reuses `.table` / `.table-scroll` /
+  `.table-stack` with columns Select (only for `labreview:triage`), Patient (name link
+  + MRN), Test (name + code), Result (value + unit + arrow/word High or Low flag),
+  Reference range, Collected, Assignee, Status (workflow chip visually distinct from
+  the flag, never amber-on-amber; no invented severity) and Details. Patient, MRN and
+  clinical names are marked `data-no-i18n`. Selected rows show a bulk bar (**N
+  selected**, Acknowledge, doctor picker + Assign, Clear selection); checkboxes exist
+  only for triage users, select-all covers the current page, and selection clears on
+  tab/filter/page changes. There is no bulk API: bulk actions confirm counts of
+  results and patients, skip reviewed rows (and already-acknowledged rows for
+  Acknowledge), disable controls while running, call the existing per-result
+  endpoints sequentially, stop on 401/403, reload once, report succeeded/failed counts
+  and keep failed rows selected. Row Details is a keyboard-operable button with
+  `aria-expanded`/`aria-controls` that expands a row directly beneath the result,
+  preserving the expanded state after an action reload. It contains previous value/
+  change, collected, assignee, follow-up status/due date link, reviewed date and all
+  existing actions (`labreview:triage`: acknowledge, assign to active doctor, create/
+  link follow-up; `labreview:signoff`: Mark reviewed) with the same permission and
+  linked follow-up rules. The cancelled-follow-up warning is marked on the collapsed
+  row and in the expanded details; when Mark reviewed is disabled its reason is
+  visible text (not tooltip-only). Loading, empty, error and permission-denied states
+  remain; at ≤620px rows stack with column labels and targets are ≥44px. Live
+  synthetic data shows 8 full rows at 1440×900 in EN and BG, light and dark, with zero
+  horizontal overflow. Triage actions (`labreview:triage`: acknowledge, assign to
+  active doctor, create linked follow-up) are available to Doctor/Admin and
+  policy-enabled Nurse; final sign-off (`labreview:signoff`) is Doctor/Admin only and
+  requires a current non-cancelled linked follow-up. Follow-up creation links both
+  directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) in one
+  transaction; a cancelled linked follow-up blocks sign-off until a new follow-up is
+  linked.
 - **Patient timeline** (`patient.html` `Timeline` tab, lazy-loaded): merges encounters, labs, prescriptions, follow-ups, appointments and read-only clinical notes in descending chronological order with type/date filters, pagination and date-only precision for prescriptions. Notes open in a read-only dialog fetched from `GET /patients/{id}/notes/{note_id}`. Each source requires its domain read permission; events are omitted when the caller lacks it.
 - **Waiting room** (`appointments.html` `Waiting room` mode): adds `arrived` and `in_room` statuses with `arrived_at`/`roomed_at`, `POST /appointments/{id}/check-in`, `POST /appointments/{id}/room` and `GET /appointments/waiting-room`. Doctors see only their calendar; Admin/Nurse default to clinic-wide all-doctors with an optional doctor filter. Arrived/in-room visits stay visible past `end_at` until completed or cancelled.
 - **Mobile and accessibility**: new list/cards use touch targets ≥44px at mobile widths, visible focus states, unique accessible action names, live-region announcements, semantic headings/lists and screen-reader-friendly empty/error states. Every chart now includes a **Show data table** disclosure that reveals the exact data inside a labelled focusable responsive scroll region while keeping the table screen-reader accessible when collapsed.
+
+## 23. AI Assistant — calm dark clinical workspace (2026-12-25)
+
+This refinement supersedes the earlier AI Assistant layout details above for
+the current page while preserving every backend contract, thread feature,
+voice workflow, citation rendering and permission boundary.
+
+- **Visual direction:** `body.ai-viewport-page` scopes a flat deep-navy clinical
+  palette (`#070d19` canvas, `#091221` conversation rail, restrained blue
+  accent, subtle 1px separators, no contour/thermal background images, no
+  glows or heavy gradients). The workspace stays dark in Light/Dark/System
+  themes like the Messages workspace; the theme preference still persists and
+  applies to the rest of MediCore. Typography uses a single readable scale
+  (16px assistant prose, 28px turn gaps, 820px reading column) with generous
+  whitespace.
+- **Navigation:** Dashboard, Patients, Appointments, **Laboratory Results**,
+  AI Assistant and Messages keep their permission-aware icons and order. The
+  active item uses a restrained blue surface with a 2px accent inset; no
+  contour background or gradient glow.
+- **Toolbar:** one compact row keeps global search, conversation history
+  toggle, notifications, language, theme and the user profile. Secondary
+  workspace layout controls live in a kebab **Workspace options** menu:
+  Expand/Collapse view (`#ai-reading-toggle`). At ≤620px the language and
+  theme switchers move into that same menu so the topbar stays one row with no
+  horizontal scrolling; global search stays visible as a compact icon button.
+  The menu closes on Escape/outside click and restores focus to its trigger.
+- **Conversation sidebar:** compact **New conversation** action, icon search
+  field, Pinned section when populated, and time groups **Today**,
+  **Yesterday**, **Older**. Rows are minimal (title, relative last activity and
+  subtle message count); the selected row has a clear blue-tinted state and
+  inset accent. Rename/delete/pin actions are revealed on hover/keyboard focus
+  (subtle tap affordance on touch). **Clear history** moved from the footer to
+  a kebab **Conversation options** secondary menu and still requires the
+  destructive confirmation dialog.
+- **Empty state:** centered mark, **“How can I help?”** /
+  **„Как мога да помогна?“**, subtitle **“Ask about patient records,
+  laboratory results, or medical information.”** / exact Bulgarian copy, and
+  the four approved starter questions as a clean two-column grid inside
+  `#ai-empty-state` / `#ai-suggestions` (one column on phones). Suggestions
+  only fill the composer; they never auto-send. The welcome state hides as
+  soon as a conversation starts and returns with New conversation.
+- **Conversation state:** the transcript remains the single vertical scroller
+  inside the full-height card and opens at the newest message, preserving
+  per-thread in-memory scroll position. User messages are right-aligned blue
+  bubbles; assistant turns are flat readable text with a small identity mark,
+  clear heading/list/code/table hierarchy and timestamps. Processing/pending
+  states use the existing subtle state panel and Stop flow. Background jobs,
+  citations, sources, copy action, error/429/503 handling and title grouping
+  remain unchanged.
+- **Composer:** a compact centered 720px input field (768px outer composer at
+  desktop widths; full width on narrow screens) contains an auto-growing
+  textarea, attachment affordance, microphone orb, Send and Stop. Enter sends,
+  Shift+Enter adds a newline and IME input is respected. The attachment button
+  is deliberately disabled with an explanatory accessible label because the AI
+  endpoints have no attachment upload contract; existing staff-message
+  attachment validation is untouched. A restrained disclaimer below the composer reads “AI responses
+  may be incomplete or inaccurate. Verify against source records before
+  clinical use.” (localized). Microphone/voice preview still uses the reusable
+  voice component and authenticated job workflow; voice mode is restyled flat
+  inside the same composer surface without changing recording/transcription.
+- **Responsive:** below 1180px the conversation rail becomes the existing
+  off-canvas drawer with backdrop, Escape close, inert background and focus
+  restoration; at ≤620px empty suggestions stack to one column and toolbar
+  language/theme controls live in the workspace menu. Verified with zero
+  horizontal overflow at 1440, 820, 390, 360 and 320px.

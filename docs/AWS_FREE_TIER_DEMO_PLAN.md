@@ -142,10 +142,8 @@ flowchart LR
 | `m7i-flex.large` | 8 GB | Comfortable app + Postgres + speech; costs credits faster |
 
 Do **not** add a large swap file to pretend a 2 GB host meets the 4 GB
-requirement. If the 4 GB candidate is unstable, disable `speech-fast` first,
-keep one inference, then disable self-hosted speech; do not silently downgrade
-the Bulgarian model. The `speech-fast` container is optional and is the first
-service to remove on a constrained host.
+requirement. If the 4 GB candidate is unstable, keep one inference, then disable
+self-hosted speech; do not silently downgrade the Bulgarian model.
 
 ## 5. Runbook — Docker Compose on one EC2
 
@@ -216,8 +214,16 @@ DEMO_ADMIN_EMAIL=admin@example.com
 DEMO_ADMIN_PASSWORD=<generated>
 DEMO_DOCTOR_EMAIL=doctor@example.com
 DEMO_DOCTOR_PASSWORD=<generated>
+DEMO_DOCTOR2_EMAIL=doctor2@example.com
+DEMO_DOCTOR2_PASSWORD=<generated>
+DEMO_DOCTOR3_EMAIL=doctor3@example.com
+DEMO_DOCTOR3_PASSWORD=<generated>
 DEMO_NURSE_EMAIL=nurse@example.com
 DEMO_NURSE_PASSWORD=<generated>
+DEMO_NURSE2_EMAIL=nurse2@example.com
+DEMO_NURSE2_PASSWORD=<generated>
+DEMO_NURSE3_EMAIL=nurse3@example.com
+DEMO_NURSE3_PASSWORD=<generated>
 ```
 
 - `APP_ENV=production` only behind real HTTPS. On plain HTTP, use
@@ -305,9 +311,9 @@ deterministic suggestions with `analysis_available: false` instead of failing
 the endpoint. Login, patients, appointments, print/PDF and speech-to-text still
 work. A non-empty key auto-enables AI unless `LLM_ENABLED=false` is set.
 
-What does **not** need the key: the private `speech`/`speech-fast` whisper.cpp
-containers (they need CPU/RAM and their model only) and the in-process MCP tools
-(part of the backend). Do not give either an LLM key.
+What does **not** need the key: the private `speech` whisper.cpp container
+(it needs CPU/RAM and its model only) and the in-process MCP tools (part of the
+backend). Do not give either an LLM key.
 
 ### 5.4 Start and verify
 
@@ -470,17 +476,13 @@ VOICE_MAX_CONCURRENT_INFERENCES=1
 - Do **not** add a large swap file to disguise inadequate RAM.
 - Do **not** silently substitute Base/Q5_0; that changes Bulgarian clinical
   accuracy. Use the README's measured model guidance.
-- Start without `speech-fast`; enable it only after measuring memory and CPU.
-  If either is unstable, disable `speech-fast` first, then lower concurrency,
-  then disable self-hosted speech.
 - Build the app and speech images **serially** on the instance, not in parallel.
-- Do not run `--profile speech up` without a service name on the 2-vCPU host:
-  it also starts `speech-fast` with the desktop 12-thread default. Target
-  `speech`, or set `WHISPER_FAST_THREADS=2` / `WHISPER_FAST_CPUS=2` first.
+- Measure memory and CPU before leaving self-hosted speech running; lower
+  concurrency or disable speech if the host is unstable.
 - Stop the speech container when not demonstrating.
 
-The speech containers never receive `LLM_API_KEY`; they only need their model,
-CPU and RAM. The MCP tools are in-process backend code and also need no separate
+The speech container never receives `LLM_API_KEY`; it only needs its model, CPU
+and RAM. The MCP tools are in-process backend code and also need no separate
 key.
 
 ## 6. Kubernetes bonus — excluded from this deployment
@@ -710,7 +712,7 @@ CI logs.
 2. Add **Cloudflare Tunnel** for HTTPS (Caddy only as a fallback).
 3. Keep PostgreSQL in Docker; skip RDS for the demo.
 4. Run the approved Q8_0 speech model only when demonstrating and only after a
-   measured memory test; disable `speech-fast` first if the host is tight.
+   measured memory test; stop it if the host is tight.
 5. **Do not add k3s, EKS or any Kubernetes layer** for this deployment.
 6. Keep **EKS as a separately approved future plan** only if a later task
    explicitly requires it; it is not part of this deployment.

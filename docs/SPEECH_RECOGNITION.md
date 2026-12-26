@@ -25,7 +25,6 @@ Supported `WHISPER_MODEL` values:
 | `large-v3-turbo` | `ggml-large-v3-turbo.bin` | 1.5 GiB | Higher-memory alternative; slower than Q8_0 here |
 | `large-v3-q5_0` | `ggml-large-v3-q5_0.bin` | 1.0 GiB | Quantized full large model |
 | `large-v3` | `ggml-large-v3.bin` | 2.9 GiB | Original baseline; high memory and latency |
-| `base-q5_1` | `ggml-base-q5_1.bin` | 57 MiB | Very fast fallback; not acceptable for Bulgarian clinical text |
 | `base` | `ggml-base.bin` | 142 MiB | Original low-resource fallback |
 
 Keep `WHISPER_MODEL_NAME` in the app environment equal to the selected
@@ -181,28 +180,10 @@ Findings:
   language automatically, which is explicit; the appointment scheduler and
   direct API clients may still choose `en`, `bg` or `auto`. Auto is convenient but pays the language-detection cost on every
   request and can misdetect short, accented English as Bulgarian.
-- **Fast English path (2026-12-03):** a second private speech service runs the
-  small multilingual `base-q5_1` model. The app routes **short explicit-English**
-  recordings (≤ `VOICE_FAST_MAX_DURATION_SECONDS`, default 15 s) to it and keeps
-  Bulgarian, Auto-detect and longer recordings on the large model. On synthetic
-  English clinical questions the base-q5_1 service measured **1.1–2.3 s** versus
-  **12.9–17.2 s** for large; a 10.2 s English question took **~3.1 s** on base-q5_1
-  (fast path skips the medical prompt; it measured slower and did not fix drug spellings) versus **22.61 s** on large. On the same six English prompts the base-q5_1 transcript
-  was semantically exact (capitalization/punctuation came from the model); one
-  long summary misspelled “lisinopril” and formatted “HbA1c” oddly, so transcript
-  review remains mandatory. On six Bulgarian clinical prompts the base-q5_1 model
-  produced materially garbled terms, which is why it is never used for Bulgarian
-  or Auto. The fast service has no published port and is optional; without it all
-  requests use the large service. English recordings longer than 15 s stay on
-  large to avoid the observed base-q5_1 degradation on longer summaries.
-  The fast container uses 12 whisper threads on this 16-logical-CPU host (12
-  CPUs allocated); on the same 10.2 s clip this reduced inference from 3.67 s
-  (8 threads) to 1.26 s. End-to-end browser previews (including the 250 ms job poll) measured
-  **1.5–3.4 s**, typically under 2.5 s; the 3.4 s run occurred while the full
-  backend test suite was loading the host. A dedicated 8 s English AI Assistant
-  recording produced its transcript in **2.33 s** (server `total_ms 1493.79`,
-  `speech_ms 1213.81`, `model=base-q5_1`) with an exact transcript. Match
-  `WHISPER_FAST_CPUS`/`WHISPER_FAST_THREADS` to the host; use 8/8 on an 8-vCPU host.
+- **Single speech service (2026-12-25):** all requests use the single
+  configured `WHISPER_BASE_URL` and `WHISPER_MODEL_NAME`; explicit language
+  selection remains recommended for latency, while Auto pays the
+  language-detection cost on each request.
 - **No timestamps in the application response:** the backend uses
   `verbose_json` only for the language field and text; no fabricated progress or
   token counts are exposed.
@@ -641,9 +622,9 @@ Enable it locally:
 #        docker compose --profile speech up --build
 docker compose --profile speech up --build
 
-# 2. Compose starts both private services and points the app at
-#    http://speech:8080 (large) and http://speech-fast:8080 (base-q5_1 fast
-#    English). Override the origins in the repo-root .env only when needed.
+# 2. Compose starts the private speech service and points the app at
+#    http://speech:8080. Override WHISPER_BASE_URL in the repo-root .env
+#    only when using another private speech origin.
 ```
 
 The backend must be restarted after changing `WHISPER_BASE_URL`. Without the

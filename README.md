@@ -116,7 +116,7 @@ docker compose run --rm app python /app/scripts/seed_demo_data.py
 
 Open **http://localhost:8000**.
 
-Migrations run automatically on app start. The seed is idempotent and loads 45 fictional patients, their clinical history, appointments and the three demo staff accounts.
+Migrations run automatically on app start. The seed is idempotent and loads 45 fictional patients, their clinical history, appointments, 20 follow-ups and the seven demo staff accounts (Admin, three Doctors, three Nurses). On an existing seeded deployment the data migration `f5a6b7c8d9e0` adds the two extra Doctors, two extra Nurses and 20 synthetic follow-ups; set the new `DEMO_DOCTOR2_*` / `DEMO_DOCTOR3_*` / `DEMO_NURSE2_*` / `DEMO_NURSE3_*` values before upgrading.
 
 ```bash
 docker compose ps
@@ -155,7 +155,11 @@ Credentials are never committed. They are seeded from the `DEMO_*` variables in 
 | Account | Environment variables | Role | Scope |
 |---|---|---|---|
 | Doctor | `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | `doctor` | Clinical reads/writes, own calendar, messaging, AI |
+| Doctor 2 | `DEMO_DOCTOR2_EMAIL` / `DEMO_DOCTOR2_PASSWORD` | `doctor` | Clinical reads/writes, own calendar, messaging, AI |
+| Doctor 3 | `DEMO_DOCTOR3_EMAIL` / `DEMO_DOCTOR3_PASSWORD` | `doctor` | Clinical reads/writes, own calendar, messaging, AI |
 | Nurse | `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | `nurse` | Clinical reads, clinic scheduling and follow-ups (Admin-configurable), staff messaging; no patient creation or availability/export administration |
+| Nurse 2 | `DEMO_NURSE2_EMAIL` / `DEMO_NURSE2_PASSWORD` | `nurse` | Clinical reads, clinic scheduling and follow-ups (Admin-configurable), staff messaging; no patient creation or availability/export administration |
+| Nurse 3 | `DEMO_NURSE3_EMAIL` / `DEMO_NURSE3_PASSWORD` | `nurse` | Clinical reads, clinic scheduling and follow-ups (Admin-configurable), staff messaging; no patient creation or availability/export administration |
 | Admin | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | `clinical_admin` | All permissions, including staff, audit, logs and analytics |
 
 Nobody can assign roles to themselves. The full matrix is in `docs/SECURITY.md`.
@@ -201,7 +205,7 @@ Full detail: `docs/ARCHITECTURE.md`.
 - AI answers are rendered as sanitized Markdown and carry source/citation metadata.
 - Patient data, prompts, answers, transcripts and audio are excluded from audit/log payloads.
 - Voice transcripts require explicit doctor confirmation before `POST /ai/ask`.
-- The speech containers have no published host port.
+- The private speech container has no published host port.
 - The repository security scan checks tracked files for secrets, forbidden files, frontend hygiene and database credentials.
 - This is a synthetic-data demo, not a production clinical system.
 

@@ -242,8 +242,8 @@ sudo usermod -aG docker "$USER"
 
 The approved speech model needs a 4 GiB-class host. Do not create a large swap
 file to make a 2 GB instance appear sufficient: it degrades latency and can
-still OOM. If the 4 GB candidate is unstable, disable `speech-fast` first, keep
-one inference, then disable self-hosted speech. Manual scheduling still works.
+still OOM. If the 4 GB candidate is unstable, disable self-hosted speech while
+keeping one inference. Manual scheduling still works.
 
 ---
 
@@ -273,7 +273,11 @@ APP_SECRET_KEY=$(openssl rand -base64 48)
 POSTGRES_PASSWORD=$(openssl rand -hex 24) # security-check-allow: generated at deploy time, not a literal secret
 ADMIN_PASSWORD=$(openssl rand -hex 16)
 DOCTOR_PASSWORD=$(openssl rand -hex 16)
+DOCTOR2_PASSWORD=$(openssl rand -hex 16)
+DOCTOR3_PASSWORD=$(openssl rand -hex 16)
 NURSE_PASSWORD=$(openssl rand -hex 16)
+NURSE2_PASSWORD=$(openssl rand -hex 16)
+NURSE3_PASSWORD=$(openssl rand -hex 16)
 
 cat > .env <<EOF
 APP_ENV=development
@@ -320,8 +324,16 @@ DEMO_ADMIN_EMAIL=admin@example.com
 DEMO_ADMIN_PASSWORD=${ADMIN_PASSWORD}
 DEMO_DOCTOR_EMAIL=doctor@example.com
 DEMO_DOCTOR_PASSWORD=${DOCTOR_PASSWORD}
+DEMO_DOCTOR2_EMAIL=doctor2@example.com
+DEMO_DOCTOR2_PASSWORD=${DOCTOR2_PASSWORD}
+DEMO_DOCTOR3_EMAIL=doctor3@example.com
+DEMO_DOCTOR3_PASSWORD=${DOCTOR3_PASSWORD}
 DEMO_NURSE_EMAIL=nurse@example.com
 DEMO_NURSE_PASSWORD=${NURSE_PASSWORD}
+DEMO_NURSE2_EMAIL=nurse2@example.com
+DEMO_NURSE2_PASSWORD=${NURSE2_PASSWORD}
+DEMO_NURSE3_EMAIL=nurse3@example.com
+DEMO_NURSE3_PASSWORD=${NURSE3_PASSWORD}
 
 CLOUDFLARE_TUNNEL_TOKEN=
 EOF
@@ -364,8 +376,7 @@ logs, user-data, the AMI, or a committed `.env`.
 
 Without the key, AI ask/interpret endpoints return `503
 dependency_unavailable`; the rest of the app works. The private whisper.cpp
-`speech`/`speech-fast` containers and the in-process MCP tools do **not** need
-an LLM key. Full IAM and injection commands:
+`speech` container and the in-process MCP tools do **not** need an LLM key. Full IAM and injection commands:
 `docs/AWS_FREE_TIER_DEMO_PLAN.md` §5.3.1.
 
 ---
@@ -390,8 +401,12 @@ docker compose run --rm app python /app/scripts/seed_demo_data.py
 ```
 
 The seed is idempotent. It creates the synthetic patients, encounters, labs,
-prescriptions, appointments, and the three demo staff accounts using the
-`DEMO_*` values from `.env`.
+prescriptions, appointments, 20 follow-ups, and the seven demo staff accounts
+(Admin, three Doctors, three Nurses) using the `DEMO_*` values from `.env`.
+On an already-seeded deployment, restarting at the new revision applies data
+migration `f5a6b7c8d9e0` to add the four extra clinical accounts and follow-ups;
+keep the new `DEMO_DOCTOR2_*` / `DEMO_DOCTOR3_*` / `DEMO_NURSE2_*` /
+`DEMO_NURSE3_*` values in `.env` beforehand.
 
 ### 7.2 Verify locally
 
@@ -576,9 +591,8 @@ file or silently switch to Base/Q5_0; the README documents Q5_0 only as a
 2 GB memory fallback with the same large-class family.
 
 Build and start the model selected in `.env` **serially** (do not build app and
-speech in parallel on a 2-vCPU instance). Always name the `speech` service:
-`--profile speech up` without a service name also starts `speech-fast` with
-desktop-sized thread defaults.
+speech in parallel on a 2-vCPU instance). Name the `speech` service explicitly
+so the app and database are not unexpectedly (re)created.
 
 ```bash
 cd ~/MedicalPlatform
@@ -600,9 +614,9 @@ The app's Compose configuration points `WHISPER_BASE_URL` at
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d app
 ```
 
-Measure memory before enabling the optional `speech-fast` container. If the
-host is unstable, disable `speech-fast` first, then lower concurrency, then
-disable self-hosted speech. Manual scheduling remains available.
+Measure memory before enabling the optional `speech` container. If the host is
+unstable, lower concurrency or disable self-hosted speech. Manual scheduling
+remains available.
 
 Behind Cloudflare's free proxy, keep voice recordings short (about 30 seconds or
 less). The proxy times out around 100 seconds, and CPU inference is slower than
@@ -793,7 +807,7 @@ anything you need before then.
 | 403 CSRF | Cookies from a different hostname or a stale session | Use one hostname consistently; sign out/in; clear cookies |
 | Database unhealthy | Wrong password, DB not ready, or volume problem | `docker compose logs db`; check `POSTGRES_*`; wait for health |
 | App container restarts | Missing `APP_SECRET_KEY`, DB unavailable, or migration failure | `docker compose logs app`; fix `.env`; wait for DB |
-| Out of memory | Q8_0 Whisper plus app/Postgres on 4 GB is tight | Disable `speech-fast` first, keep one inference; if still unstable, disable speech and use manual scheduling. Do not add swap or silently downgrade the model. A larger instance needs explicit owner approval |
+| Out of memory | Q8_0 Whisper plus app/Postgres on 4 GB is tight | Keep one inference; if still unstable, disable speech and use manual scheduling. Do not add swap or silently downgrade the model. A larger instance needs explicit owner approval |
 | `docker: permission denied` | User not in the docker group | Log out/in or `newgrp docker` |
 | Port 8000 already in use | Another process or stack | Change `APP_PORT` or stop the other process |
 | Cloudflare serves stale JS/CSS | Edge cache | Purge cache; bypass `/api/*` and HTML |

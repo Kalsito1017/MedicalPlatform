@@ -47,7 +47,7 @@ from app.models import (
     UserRole,
     WorkingHours,
 )
-from conftest import REPO_ROOT, run_seed
+from conftest import REPO_ROOT, run_alembic, run_seed
 
 
 def _load_seed_spec():
@@ -76,10 +76,15 @@ DEMO_PASSWORDS = {
     "DEMO_ADMIN_PASSWORD": "test-only-admin-pw",
     "DEMO_DOCTOR_PASSWORD": "test-only-doctor-pw",
     "DEMO_NURSE_PASSWORD": "test-only-nurse-pw",
+    "DEMO_DOCTOR2_PASSWORD": "test-only-doctor2-pw",
+    "DEMO_DOCTOR3_PASSWORD": "test-only-doctor3-pw",
+    "DEMO_NURSE2_PASSWORD": "test-only-nurse2-pw",
+    "DEMO_NURSE3_PASSWORD": "test-only-nurse3-pw",
 }
 
 ENTITIES = {
     "appointment_events": AppointmentEvent,
+    "follow_ups": FollowUp,
     "roles": Role,
     "staff_users": StaffUser,
     "role_grants": UserRole,
@@ -185,8 +190,9 @@ async def test_seed_is_idempotent(db_engine) -> None:
 
     assert first == second, "second seed run must create nothing"
     assert second["roles"] == 3
-    assert second["staff_users"] == 3
-    assert second["role_grants"] == 3
+    assert second["staff_users"] == 7
+    assert second["role_grants"] == 7
+    assert second["follow_ups"] == len(SEED_SPEC.FOLLOW_UP_SPECS) == 20
     assert second["patients"] == PATIENT_COUNT
     assert second["medications"] == MEDICATION_COUNT
     assert second["permissions"] == PERMISSION_COUNT
@@ -204,6 +210,190 @@ async def test_seed_is_idempotent(db_engine) -> None:
     assert 16 * PATIENT_COUNT <= second["lab_results"] <= 40 * PATIENT_COUNT
     assert 0 < second["prescriptions"] <= 5 * PATIENT_COUNT
     assert "0 created" in stdout
+
+
+@pytest.mark.postgres
+async def test_seed_extra_staff_and_follow_ups(db_engine) -> None:
+    """Two extra doctors/two extra nurses and 20 coherent follow-ups seed."""
+    await _clear_all(db_engine)
+    _ensure_seeded()
+    expected_staff = {spec.key: spec for spec in SEED_SPEC.STAFF_SPECS}
+    assert set(expected_staff) == {
+        "clinical_admin", "doctor", "nurse", "doctor2", "doctor3", "nurse2", "nurse3",
+    }
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        staff = (await session.scalars(sa.select(StaffUser))).all()
+        by_email = {row.email: row for row in staff}
+        assert len(staff) == 7
+        for spec in SEED_SPEC.STAFF_SPECS:
+            row = by_email[spec.default_email]
+            assert row.display_name == spec.display_name
+            assert row.password_hash and row.password_hash.startswith("$argon2id$")
+
+        role_rows = (
+            await session.execute(
+                sa.select(StaffUser.email, Role.key)
+                .join(UserRole, UserRole.user_id == StaffUser.id)
+                .join(Role, Role.id == UserRole.role_id)
+            )
+        ).all()
+        role_map = {email: role for email, role in role_rows}
+        assert len(role_rows) == 7
+        assert role_map["admin@example.com"] == "clinical_admin"
+        assert [role_map[email] for email in (
+            "doctor@example.com", "doctor2@example.com", "doctor3@example.com",
+        )] == ["doctor", "doctor", "doctor"]
+        assert [role_map[email] for email in (
+            "nurse@example.com", "nurse2@example.com", "nurse3@example.com",
+        )] == ["nurse", "nurse", "nurse"]
+
+        follow_ups = (await session.scalars(sa.select(FollowUp))).all()
+        assert len(follow_ups) == len(SEED_SPEC.FOLLOW_UP_SPECS) == 20
+        status_counts: dict[str, int] = {}
+        for row in follow_ups:
+            status_counts[row.status] = status_counts.get(row.status, 0) + 1
+        assert status_counts == {"due": 10, "booked": 4, "completed": 3, "cancelled": 3}
+        expected_ids = {
+            SEED_SPEC.demo_id(
+                "follow_up",
+                SEED_SPEC.patient_key(spec.patient_index),
+                str(index),
+            )
+            for index, spec in enumerate(SEED_SPEC.FOLLOW_UP_SPECS)
+        }
+        assert {row.id for row in follow_ups} == expected_ids
+        assert all(row.created_by is not None for row in follow_ups)
+        creator_ids = {row.created_by for row in follow_ups}
+        assert len(creator_ids) == 6, "all six clinical staff should create follow-ups"
+        assert all(row.reason.strip() for row in follow_ups)
+        assert all(0 < len(row.reason) <= 500 for row in follow_ups)
+        for row in follow_ups:
+            if row.status == "completed":
+                assert row.completed_at is not None and row.completed_by is not None
+            else:
+                assert row.completed_at is None and row.completed_by is None
+
+        run_day = SEED_SPEC.run_day_utc()
+        active_due = [row for row in follow_ups if row.status == "due"]
+        assert sum(1 for row in active_due if row.due_date < run_day) == 5
+        assert sum(1 for row in active_due if row.due_date > run_day) == 5
+
+
+@pytest.mark.postgres
+async def test_data_migration_adds_extra_staff_and_follow_ups(db_engine, monkeypatch) -> None:
+    """Existing seeded production DB gains 4 staff + 20 follow-ups via Alembic."""
+    from app.auth.passwords import verify_password
+
+    await _clear_all(db_engine)
+    try:
+        down = run_alembic("downgrade", "d5e6f7a8b9c0")
+        assert down.returncode == 0, down.stderr
+        # Simulate the pre-feature seeded production database: original 3
+        # staff only and no follow-up rows.
+        _ensure_seeded()
+        new_emails = {
+            spec.default_email
+            for spec in SEED_SPEC.STAFF_SPECS
+            if spec.key in {"doctor2", "doctor3", "nurse2", "nurse3"}
+        }
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            await session.execute(sa.delete(FollowUp))
+            new_ids = list(
+                (
+                    await session.scalars(
+                        sa.select(StaffUser.id).where(StaffUser.email.in_(new_emails))
+                    )
+                ).all()
+            )
+            await session.execute(
+                sa.delete(UserRole).where(UserRole.user_id.in_(new_ids))
+            )
+            await session.execute(sa.delete(StaffUser).where(StaffUser.id.in_(new_ids)))
+            await session.commit()
+            assert await session.scalar(sa.select(sa.func.count()).select_from(StaffUser)) == 3
+            assert await session.scalar(sa.select(sa.func.count()).select_from(FollowUp)) == 0
+
+        migration_passwords = {
+            "DEMO_DOCTOR2_PASSWORD": "migration-doctor2-secret",
+            "DEMO_DOCTOR3_PASSWORD": "migration-doctor3-secret",
+            "DEMO_NURSE2_PASSWORD": "migration-nurse2-secret",
+            "DEMO_NURSE3_PASSWORD": "migration-nurse3-secret",
+        }
+        for key, value in migration_passwords.items():
+            monkeypatch.setenv(key, value)
+
+        up = run_alembic("upgrade", "head")
+        assert up.returncode == 0, up.stderr
+
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            staff = (await session.scalars(sa.select(StaffUser))).all()
+            by_email = {row.email: row for row in staff}
+            assert len(staff) == 7
+            for email in new_emails:
+                assert email in by_email
+                assert verify_password(
+                    by_email[email].password_hash,
+                    migration_passwords[
+                        "DEMO_DOCTOR2_PASSWORD" if "doctor2" in email else
+                        "DEMO_DOCTOR3_PASSWORD" if "doctor3" in email else
+                        "DEMO_NURSE2_PASSWORD" if "nurse2" in email else
+                        "DEMO_NURSE3_PASSWORD"
+                    ],
+                )
+            assert by_email["doctor2@example.com"].display_name == "Д-р Петя Костадинова"
+            assert by_email["doctor3@example.com"].display_name == "Д-р Владимир Радев"
+            assert by_email["nurse2@example.com"].display_name == "Галина Терзиева"
+            assert by_email["nurse3@example.com"].display_name == "Румяна Асенова"
+
+            roles = dict(
+                (
+                    await session.execute(
+                        sa.select(StaffUser.email, Role.key)
+                        .join(UserRole, UserRole.user_id == StaffUser.id)
+                        .join(Role, Role.id == UserRole.role_id)
+                        .where(StaffUser.email.in_(new_emails))
+                    )
+                ).all()
+            )
+            assert roles == {
+                "doctor2@example.com": "doctor",
+                "doctor3@example.com": "doctor",
+                "nurse2@example.com": "nurse",
+                "nurse3@example.com": "nurse",
+            }
+
+            follow_ups = (await session.scalars(sa.select(FollowUp))).all()
+            assert len(follow_ups) == 20
+            expected_ids = {
+                SEED_SPEC.demo_id(
+                    "follow_up",
+                    SEED_SPEC.patient_key(spec.patient_index),
+                    str(index),
+                )
+                for index, spec in enumerate(SEED_SPEC.FOLLOW_UP_SPECS)
+            }
+            assert {row.id for row in follow_ups} == expected_ids
+            assert len({row.created_by for row in follow_ups}) == 6
+
+        # After the data migration, the normal seed run creates zero rows.
+        seeded = run_seed(extra_env=DEMO_PASSWORDS)
+        assert seeded.returncode == 0, seeded.stderr
+        assert "0 created" in seeded.stdout
+
+        # Downgrade removes the data rows cleanly, then upgrade restores them.
+        down_data = run_alembic("downgrade", "d5e6f7a8b9c0")
+        assert down_data.returncode == 0, down_data.stderr
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            assert await session.scalar(sa.select(sa.func.count()).select_from(StaffUser)) == 3
+            assert await session.scalar(sa.select(sa.func.count()).select_from(FollowUp)) == 0
+        up_again = run_alembic("upgrade", "head")
+        assert up_again.returncode == 0, up_again.stderr
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            assert await session.scalar(sa.select(sa.func.count()).select_from(StaffUser)) == 7
+            assert await session.scalar(sa.select(sa.func.count()).select_from(FollowUp)) == 20
+    finally:
+        run_alembic("upgrade", "head")
+        await _clear_all(db_engine)
 
 
 @pytest.mark.postgres

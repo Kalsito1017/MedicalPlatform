@@ -256,7 +256,7 @@ const DOCTOR_PORTRAITS = [
   'assets/images/doctors/doctor-4.jpg',
 ];
 
-// The three canonical demo accounts have their own AI-generated demo portraits.
+// The seven canonical demo accounts have their own dedicated demo portraits.
 // Look them up by the seeded email first (stable even if the display name is
 // edited) and by display name as a fallback when the demo email is overridden.
 // Other accounts keep the existing behavior: doctors draw from the local demo
@@ -268,6 +268,14 @@ const SEEDED_STAFF_PORTRAITS = new Map([
   ['д-р георги иванов', 'assets/images/staff/doctor-1.jpg'],
   ['nurse@example.com', 'assets/images/staff/nurse-1.jpg'],
   ['мария николова', 'assets/images/staff/nurse-1.jpg'],
+  ['doctor2@example.com', 'assets/images/staff/doctor-2.jpg'],
+  ['д-р петя костадинова', 'assets/images/staff/doctor-2.jpg'],
+  ['doctor3@example.com', 'assets/images/staff/doctor-3.jpg'],
+  ['д-р владимир радев', 'assets/images/staff/doctor-3.jpg'],
+  ['nurse2@example.com', 'assets/images/staff/nurse-2.jpg'],
+  ['галина терзиева', 'assets/images/staff/nurse-2.jpg'],
+  ['nurse3@example.com', 'assets/images/staff/nurse-3.jpg'],
+  ['румяна асенова', 'assets/images/staff/nurse-3.jpg'],
 ]);
 
 function seededStaffPortrait(user) {
@@ -293,16 +301,22 @@ function stablePortraitIndex(seed) {
 /** A stable local demo portrait for a doctor identity. */
 export function doctorPortrait(seed) {
   const text = String(seed || '').toLowerCase();
-  // Keep the seeded demo doctor's portrait aligned with the seeded persona.
+  // Keep the seeded demo doctors' portraits aligned with their personas.
   if (text.includes('георги иванов') || text.includes('georgi ivanov')) {
     return SEEDED_STAFF_PORTRAITS.get('doctor@example.com');
+  }
+  if (text.includes('петя костадинова') || text.includes('petya kostadinova')) {
+    return SEEDED_STAFF_PORTRAITS.get('doctor2@example.com');
+  }
+  if (text.includes('владимир радев') || text.includes('vladimir radev')) {
+    return SEEDED_STAFF_PORTRAITS.get('doctor3@example.com');
   }
   return DOCTOR_PORTRAITS[stablePortraitIndex(seed)];
 }
 
 /**
- * Avatar for a staff/user identity. The seeded Admin, Doctor and Nurse each
- * have a dedicated AI-generated demo portrait; other doctors draw from the
+ * Avatar for a staff/user identity. The seven seeded Admin/Doctor/Nurse
+ * accounts each have a dedicated demo portrait; other doctors draw from the
  * local portrait pool, and unknown nurses/admins keep the initials circle.
  */
 export function avatarForUser(user, { size = '', label = '' } = {}) {

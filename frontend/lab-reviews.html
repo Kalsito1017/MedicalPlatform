@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <script src="assets/js/theme-init.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=20261224j">
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261225g">
   <link rel="modulepreload" href="assets/js/ui.js">
   <link rel="modulepreload" href="assets/js/api.js">
   <link rel="modulepreload" href="assets/js/cache.js">
@@ -31,9 +31,7 @@
     <aside class="sidebar">
       <div class="sidebar__head">
         <a class="brand" href="dashboard.html">
-          <span class="brand__mark" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 32 32" focusable="false"><path d="M16 7v18M7 16h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>
-          </span>
+          <span class="brand__mark" aria-hidden="true"><img class="brand__mark-img" src="/assets/images/favicon.svg" alt="" width="24" height="24"></span>
           <span class="brand__text">
             <span class="brand__name">MediCore</span>
             <span class="brand__tag">Clinical Platform</span>
@@ -65,7 +63,6 @@
         <div class="page-header toolbar">
           <div>
             <h1>Lab reviews</h1>
-            <p class="lede">Review abnormal laboratory results, assign them to a doctor and create linked follow-ups.</p>
             <p class="text-muted" id="lab-reviews-context">Workflow triage only — results are never interpreted automatically.</p>
           </div>
           <div class="page-header__actions">
@@ -85,66 +82,94 @@
           </div>
           <div id="lab-reviews-status" class="status-region" role="status" aria-live="polite" tabindex="-1"></div>
 
-          <section class="card analytics-filter lab-review-filters" aria-labelledby="lab-review-filters-heading">
-            <div class="analytics-filter__head">
-              <div>
-                <h2 id="lab-review-filters-heading">Find abnormal results</h2>
-                <p class="text-muted" id="lab-review-counts" aria-live="polite">Loading counts&hellip;</p>
-              </div>
+          <div class="tabs lab-review-tabs" id="lab-review-status-tabs" role="tablist" aria-label="Workflow status">
+            <button class="tab lab-review-tab is-active" type="button" role="tab" id="lab-review-tab-active"
+                    data-status="active" aria-selected="true" aria-controls="lab-review-results-panel" tabindex="0">
+              <span class="lab-review-tab__label" id="lab-review-tab-label-active" data-no-i18n>Active</span>
+              <span class="lab-review-tab__count" id="lab-review-count-active"></span>
+            </button>
+            <button class="tab lab-review-tab" type="button" role="tab" id="lab-review-tab-open"
+                    data-status="open" aria-selected="false" aria-controls="lab-review-results-panel" tabindex="-1">
+              <span class="lab-review-tab__label" id="lab-review-tab-label-open" data-no-i18n>Open</span>
+              <span class="lab-review-tab__count" id="lab-review-count-open"></span>
+            </button>
+            <button class="tab lab-review-tab" type="button" role="tab" id="lab-review-tab-acknowledged"
+                    data-status="acknowledged" aria-selected="false" aria-controls="lab-review-results-panel" tabindex="-1">
+              <span class="lab-review-tab__label" id="lab-review-tab-label-acknowledged" data-no-i18n>Acknowledged</span>
+              <span class="lab-review-tab__count" id="lab-review-count-acknowledged"></span>
+            </button>
+            <button class="tab lab-review-tab" type="button" role="tab" id="lab-review-tab-followed-up"
+                    data-status="followed_up" aria-selected="false" aria-controls="lab-review-results-panel" tabindex="-1">
+              <span class="lab-review-tab__label" id="lab-review-tab-label-followed-up" data-no-i18n>Follow-up linked</span>
+              <span class="lab-review-tab__count" id="lab-review-count-followed-up"></span>
+            </button>
+            <button class="tab lab-review-tab" type="button" role="tab" id="lab-review-tab-reviewed"
+                    data-status="reviewed" aria-selected="false" aria-controls="lab-review-results-panel" tabindex="-1">
+              <span class="lab-review-tab__label" id="lab-review-tab-label-reviewed" data-no-i18n>Reviewed</span>
+              <span class="lab-review-tab__count" id="lab-review-count-reviewed"></span>
+            </button>
+            <button class="tab lab-review-tab" type="button" role="tab" id="lab-review-tab-all"
+                    data-status="all" aria-selected="false" aria-controls="lab-review-results-panel" tabindex="-1">
+              <span class="lab-review-tab__label" id="lab-review-tab-label-all" data-no-i18n>All</span>
+              <span class="lab-review-tab__count" id="lab-review-count-all"></span>
+            </button>
+          </div>
+
+          <form id="lab-review-filter-form" class="lab-review-filter-bar" role="search" aria-label="Filter lab reviews" novalidate>
+            <div class="field lab-review-filter-bar__field--search">
+              <label for="lab-review-q">Patient search</label>
+              <input id="lab-review-q" type="search" maxlength="100" autocomplete="off" placeholder="Name or MRN">
             </div>
-            <form id="lab-review-filter-form" class="lab-review-filter-form" role="search" novalidate>
-              <div class="field">
-                <label for="lab-review-status">Workflow status</label>
-                <select id="lab-review-status">
-                  <option value="active">Active (not reviewed)</option>
-                  <option value="open">Open</option>
-                  <option value="acknowledged">Acknowledged</option>
-                  <option value="followed_up">Follow-up linked</option>
-                  <option value="reviewed">Reviewed</option>
-                  <option value="all">All</option>
+            <div class="field">
+              <label for="lab-review-flag">Flag</label>
+              <select id="lab-review-flag">
+                <option value="">High or low</option>
+                <option value="high">High</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lab-review-test">Test code</label>
+              <input id="lab-review-test" type="text" maxlength="32" autocomplete="off" placeholder="e.g. K, GLU">
+            </div>
+            <div class="field">
+              <label for="lab-review-assigned">Assignee</label>
+              <select id="lab-review-assigned">
+                <option value="">All</option>
+                <option value="me">Assigned to me</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lab-review-from">From</label>
+              <input id="lab-review-from" type="date">
+            </div>
+            <div class="field">
+              <label for="lab-review-to">To</label>
+              <input id="lab-review-to" type="date">
+            </div>
+            <div class="lab-review-filter-bar__actions">
+              <button class="btn btn-primary btn-sm" type="submit" id="lab-review-apply">Apply</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="lab-review-clear">Clear</button>
+            </div>
+          </form>
+
+          <section class="lab-review-bulk" id="lab-review-bulk" aria-label="Bulk actions" hidden>
+            <p class="lab-review-bulk__count" id="lab-review-bulk-count" aria-live="polite">0 selected</p>
+            <div class="lab-review-bulk__actions">
+              <button class="btn btn-secondary btn-sm" type="button" id="lab-review-bulk-ack">Acknowledge</button>
+              <div class="lab-review-bulk__assign">
+                <label class="visually-hidden" for="lab-review-bulk-doctor">Choose doctor</label>
+                <select id="lab-review-bulk-doctor" aria-label="Choose doctor">
+                  <option value="">Choose doctor</option>
                 </select>
+                <button class="btn btn-secondary btn-sm" type="button" id="lab-review-bulk-assign">Assign</button>
               </div>
-              <div class="field">
-                <label for="lab-review-assigned">Assignee</label>
-                <select id="lab-review-assigned">
-                  <option value="">All assignees</option>
-                  <option value="me">Assigned to me</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="lab-review-flag">Flag</label>
-                <select id="lab-review-flag">
-                  <option value="">High or low</option>
-                  <option value="high">High</option>
-                  <option value="low">Low</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="lab-review-test">Test code</label>
-                <input id="lab-review-test" type="text" maxlength="32" autocomplete="off" placeholder="e.g. K, GLU">
-              </div>
-              <div class="field">
-                <label for="lab-review-from">From</label>
-                <input id="lab-review-from" type="date">
-              </div>
-              <div class="field">
-                <label for="lab-review-to">To</label>
-                <input id="lab-review-to" type="date">
-              </div>
-              <div class="field lab-review-filter-form__search">
-                <label for="lab-review-q">Patient search</label>
-                <input id="lab-review-q" type="search" maxlength="100" autocomplete="off" placeholder="Name or MRN">
-              </div>
-              <div class="form-actions lab-review-filter-form__actions">
-                <button class="btn btn-secondary" type="button" id="lab-review-clear">Clear filters</button>
-                <button class="btn btn-primary" type="submit" id="lab-review-apply">Apply filters</button>
-              </div>
-            </form>
+              <button class="btn btn-ghost btn-sm" type="button" id="lab-review-bulk-clear">Clear selection</button>
+            </div>
           </section>
 
-          <section class="section-block" aria-labelledby="lab-review-results-heading">
-            <h2 id="lab-review-results-heading">Abnormal lab worklist</h2>
-            <p class="text-muted">Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.</p>
+          <section id="lab-review-results-panel" class="section-block" role="tabpanel" aria-labelledby="lab-review-results-heading">
+            <h2 id="lab-review-results-heading" class="visually-hidden">Abnormal lab worklist</h2>
             <div id="lab-reviews-region">
               <div class="loading-block">
                 <div class="heart-loader heart-loader--md">
@@ -160,6 +185,6 @@
     </div>
   </div>
 
-  <script type="module" src="assets/js/lab-reviews.js?v=20261224a"></script>
+  <script type="module" src="assets/js/lab-reviews.js?v=20261225d"></script>
 </body>
 </html>

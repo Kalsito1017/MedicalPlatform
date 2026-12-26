@@ -274,6 +274,23 @@ function assertContainsText(text, expected) {
   }
 }
 
+await check('AI Assistant workspace copy and suggested questions are localized', async () => {
+  for (const [key, expected] of Object.entries({
+    'How can I help?': 'Как мога да помогна?',
+    'Ask about patient records, laboratory results, or medical information.': 'Попитайте за пациентски записи, лабораторни резултати или медицинска информация.',
+    'AI responses may be incomplete or inaccurate. Verify against source records before clinical use.': 'AI отговорите може да са непълни или неточни. Проверявайте срещу източниците преди клинична употреба.',
+    'Which patients have abnormal potassium results?': 'Кои пациенти имат резултати за калий извън нормата?',
+    'Which patients are on metformin?': 'Кои пациенти приемат метформин?',
+    'Which patients have the most recent lab results?': 'Кои пациенти имат най-новите лабораторни резултати?',
+    'Which patients went through me in the last 7 days?': 'Кои пациенти са преминали през мен през последните 7 дни?',
+    'Conversation options': 'Опции за разговора',
+    'Workspace options': 'Опции на работното пространство',
+    'Attachments are not available in AI Assistant': 'Прикачените файлове не са налични в AI асистента',
+  })) {
+    equal(BG[key], expected, `AI Assistant translation: ${key}`);
+  }
+});
+
 await check('messages chat labels are localized', async () => {
   for (const key of [
     'Chats',

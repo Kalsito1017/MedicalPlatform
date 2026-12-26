@@ -75,26 +75,6 @@ class WhisperResult:
     model: str = ""
 
 
-def _whisper_endpoint(
-    settings: Settings, *, language: str, duration_seconds: float
-) -> tuple[str | None, str]:
-    """Select the private speech service and model label for this request.
-
-    Short explicit-English clips use the small multilingual model, which is
-    measured at 1-3 s instead of 13-20 s. Bulgarian, Auto and longer recordings
-    stay on the large model because the small model degraded Bulgarian clinical
-    terms in the benchmark.
-    """
-    fast = (
-        bool(settings.whisper_fast_base_url)
-        and language == "en"
-        and duration_seconds <= settings.voice_fast_max_duration_seconds
-    )
-    if fast:
-        return settings.whisper_fast_base_url, settings.whisper_fast_model_name
-    return settings.whisper_base_url, settings.whisper_model_name
-
-
 @dataclass(frozen=True)
 class TranscriptionResult:
     text: str
@@ -528,9 +508,8 @@ async def _call_whisper(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> WhisperResult:
     duration_seconds = _wav_duration_seconds(wav_path)
-    base_url, model_name = _whisper_endpoint(
-        settings, language=language, duration_seconds=duration_seconds
-    )
+    base_url = settings.whisper_base_url
+    model_name = settings.whisper_model_name
     if not base_url:
         raise DependencyUnavailable(
             "Speech recognition is not configured on this server. Type the appointment details instead."
@@ -553,17 +532,7 @@ async def _call_whisper(
         "no_language_probabilities": "true",
         **_vad_form(settings),
     }
-    fast_selected = bool(
-        settings.whisper_fast_base_url
-        and base_url == settings.whisper_fast_base_url
-        and base_url != settings.whisper_base_url
-    )
-    # The fast base model is used only for short English clips where the
-    # language is already explicit. The medical prompt measured slower and did
-    # not fix its drug-name spelling, so skip it on this path.
-    prompt = None if fast_selected else _prompt_for(
-        settings, language, duration_seconds
-    )
+    prompt = _prompt_for(settings, language, duration_seconds)
     if prompt:
         form["prompt"] = prompt
 
@@ -582,61 +551,16 @@ async def _call_whisper(
 
     try:
         response = await send(base_url)
-    except (httpx.TimeoutException, httpx.HTTPError) as exc:
-        if not fast_selected or not settings.whisper_base_url:
-            if isinstance(exc, httpx.TimeoutException):
-                logger.warning("speech service timed out")
-                raise SpeechTimeout(
-                    "Speech recognition did not respond in time. Please try again."
-                ) from None
-            logger.warning("speech service unreachable")
-            raise DependencyUnavailable(
-                "Speech recognition is temporarily unavailable. Type the appointment details instead."
-            ) from None
-        logger.warning("fast speech service unavailable; falling back to large")
-        fast_selected = False
-        base_url = settings.whisper_base_url
-        model_name = settings.whisper_model_name
-        fallback_prompt = _prompt_for(settings, language, duration_seconds)
-        if fallback_prompt:
-            form["prompt"] = fallback_prompt
-        try:
-            response = await send(base_url)
-        except httpx.TimeoutException:
-            logger.warning("speech service timed out")
-            raise SpeechTimeout(
-                "Speech recognition did not respond in time. Please try again."
-            ) from None
-        except httpx.HTTPError:
-            logger.warning("speech service unreachable")
-            raise DependencyUnavailable(
-                "Speech recognition is temporarily unavailable. Type the appointment details instead."
-            ) from None
-
-    if (
-        fast_selected
-        and settings.whisper_base_url
-        and response.status_code in {404, 500, 502, 503, 504}
-    ):
-        logger.warning("fast speech service rejected the request; falling back to large")
-        fast_selected = False
-        base_url = settings.whisper_base_url or base_url
-        model_name = settings.whisper_model_name
-        fallback_prompt = _prompt_for(settings, language, duration_seconds)
-        if fallback_prompt:
-            form["prompt"] = fallback_prompt
-        try:
-            response = await send(base_url)
-        except httpx.TimeoutException:
-            logger.warning("speech service timed out")
-            raise SpeechTimeout(
-                "Speech recognition did not respond in time. Please try again."
-            ) from None
-        except httpx.HTTPError:
-            logger.warning("speech service unreachable")
-            raise DependencyUnavailable(
-                "Speech recognition is temporarily unavailable. Type the appointment details instead."
-            ) from None
+    except httpx.TimeoutException:
+        logger.warning("speech service timed out")
+        raise SpeechTimeout(
+            "Speech recognition did not respond in time. Please try again."
+        ) from None
+    except httpx.HTTPError:
+        logger.warning("speech service unreachable")
+        raise DependencyUnavailable(
+            "Speech recognition is temporarily unavailable. Type the appointment details instead."
+        ) from None
 
     if response.status_code == 429:
         raise RateLimited(
@@ -663,12 +587,6 @@ async def _call_whisper(
     if not isinstance(text, str):
         raise DependencyUnavailable("Speech recognition returned an unusable response.")
     cleaned = text.strip()
-    if fast_selected and cleaned:
-        # The small model frequently drops sentence casing/punctuation. Keep the
-        # text untouched otherwise; this is presentation, not a rewrite.
-        cleaned = cleaned[0].upper() + cleaned[1:]
-        if cleaned[-1] not in ".!?":
-            cleaned += "."
     return WhisperResult(
         text=cleaned,
         language=_detected_language(payload, requested=language, text=cleaned),

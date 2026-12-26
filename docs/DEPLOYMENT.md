@@ -163,10 +163,6 @@ real values.**
 | `AI_JOB_MAX_CONCURRENT` | bounded in-process background AI jobs (1–4); status is durable, execution is not | Render (optional) | `2` |
 | `CLINIC_TIMEZONE` | IANA clinic timezone for working hours/display | Render | `Europe/Sofia` |
 | `WHISPER_BASE_URL` | private large-model speech origin; empty disables voice | Render (optional) | `http://speech:8080` locally; private URL in a hosted setup |
-| `WHISPER_FAST_BASE_URL` | optional private base-q5_1 origin for short explicit-English clips; empty disables the fast path | Render (optional) | `http://speech-fast:8080` locally |
-| `WHISPER_FAST_MODEL_NAME` | model label used in API responses/log timing for the fast path | app (optional) | `base-q5_1` |
-| `WHISPER_FAST_CPUS` / `WHISPER_FAST_THREADS` | fast container CPU quota and whisper worker threads; match the host (12 measured on 16 logical CPUs) | speech-fast (optional) | `12` / `12` on this host; `8` / `8` on 8 vCPU |
-| `VOICE_FAST_MAX_DURATION_SECONDS` | maximum English recording length that uses the fast model; longer clips use large | app (optional) | `15` |
 | `WHISPER_MODEL` / `WHISPER_MODEL_NAME` | build-time model and matching API label; values must match | speech build / app (optional) | `large-v3-turbo-q8_0` (or `large-v3-turbo-q5_0` on 2 GB) |
 | `WHISPER_THREADS` | whisper worker threads; match the vCPU quota | speech (optional) | `8` on 8+ vCPU; `2`-`4` on a 2 vCPU fallback |
 | `WHISPER_NATIVE` | compile CPU kernels for the build host (`ON`) or portable baseline (`OFF`) | speech build (optional) | `ON` self-hosted; `OFF` for heterogeneous image moves |
@@ -179,12 +175,23 @@ real values.**
 | `VOICE_MAX_DURATION_SECONDS` | maximum recording duration | Render (optional) | `60` |
 | `MESSAGE_ATTACHMENT_MAX_BYTES` | one staff-message attachment (64 KiB–8 MiB) | Render (optional) | `5242880` |
 | `ALLOWED_ORIGINS` | CORS allowlist (single frontend origin) | Render | `https://<frontend-pages-domain>` |
-| `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | seeds the Admin demo account (`clinical_admin`, all permissions) | seed-time env only | `admin@example.com` / `replace-me-at-seed-time` |
-| `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | seeds the doctor demo account | seed-time env only | `doctor@example.com` / `replace-me-at-seed-time` |
-| `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | seeds the nurse demo account | seed-time env only | `nurse@example.com` / `replace-me-at-seed-time` |
+| `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | seeds the Admin demo account (`clinical_admin`, all permissions) | seed/migration env only | `admin@example.com` / `replace-me-at-seed-time` |
+| `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | seeds the Doctor demo account | seed/migration env only | `doctor@example.com` / `replace-me-at-seed-time` |
+| `DEMO_DOCTOR2_EMAIL` / `DEMO_DOCTOR2_PASSWORD` | seeds/migrates Doctor 2 demo account | seed/migration env only | `doctor2@example.com` / `replace-me-at-seed-time` |
+| `DEMO_DOCTOR3_EMAIL` / `DEMO_DOCTOR3_PASSWORD` | seeds/migrates Doctor 3 demo account | seed/migration env only | `doctor3@example.com` / `replace-me-at-seed-time` |
+| `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | seeds the Nurse demo account | seed/migration env only | `nurse@example.com` / `replace-me-at-seed-time` |
+| `DEMO_NURSE2_EMAIL` / `DEMO_NURSE2_PASSWORD` | seeds/migrates Nurse 2 demo account | seed/migration env only | `nurse2@example.com` / `replace-me-at-seed-time` |
+| `DEMO_NURSE3_EMAIL` / `DEMO_NURSE3_PASSWORD` | seeds/migrates Nurse 3 demo account | seed/migration env only | `nurse3@example.com` / `replace-me-at-seed-time` |
 
 Rules: never commit populated values; generate strong `APP_SECRET_KEY`, DB passwords,
-and demo passwords per environment; `DEMO_*` values are set only when running the seed.
+and demo passwords per environment; `DEMO_*` values are set only when running the seed
+or applying the data migration.
+
+Upgrading an existing seeded database applies data migration `f5a6b7c8d9e0`,
+which adds the four new clinical accounts and 20 synthetic follow-ups. Set the
+new `DEMO_*` values before restarting so those accounts get hashes at migration
+time; if a password is omitted, the account has a NULL hash (login fails closed)
+until the seed runs with the configured password to backfill only that NULL hash.
 
 ### Optional speech service
 
@@ -196,18 +203,13 @@ Local Docker:
 
 ```bash
 docker compose --profile speech up --build
-# compose points the app at http://speech:8080 and the fast English path at
-# http://speech-fast:8080 by default; override in the repo-root .env only when
-# using other private speech origins.
+# compose points the app at http://speech:8080 by default; override in the
+# repo-root .env only when using another private speech origin.
 ```
 
-Both `speech` and `speech-fast` have **no published host port**; they are
-reachable only on the compose network. The fast service uses the small base-q5_1
-model for short explicit-English recordings and routes Bulgarian, Auto-detect,
-and longer clips to the large service. It adds roughly 0.2–0.5 GiB of
-private-memory use; on a 2 GB host run only the large service and set
-`WHISPER_FAST_BASE_URL` to an empty value. Without the speech profile the app still starts and the voice
-endpoint fails closed with `503`; manual scheduling remains available. The image
+The `speech` service has **no published host port**; it is reachable only on
+the compose network. Without the speech profile the app still starts and the
+voice endpoint fails closed with `503`; manual scheduling remains available. The image
 builds whisper.cpp v1.9.5 (checksum-pinned) and bakes the model selected by
 `WHISPER_MODEL` (default `large-v3-turbo-q8_0`; about 834 MiB on disk, measured
 peak container RSS ~1.0-1.4 GiB). The first build downloads the model and

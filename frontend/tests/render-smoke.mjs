@@ -970,6 +970,9 @@ const AI_PAGE_IDS = [
   'page-body',
   'ai-workspace',
   'ai-rail-backdrop',
+  'ai-empty-state',
+  { id: 'ai-empty-title', tag: 'h2', text: 'How can I help?' },
+  { id: 'ai-empty-subtitle', tag: 'p', class: 'ai-empty-state__subtitle', text: 'Ask about patient records, laboratory results, or medical information.' },
   'ai-suggestions',
   'ai-response-region',
   'ai-question-form',
@@ -979,6 +982,7 @@ const AI_PAGE_IDS = [
   'ai-stop',
   'ai-composer-box',
   'ai-composer-actions',
+  { id: 'ai-attach', tag: 'button', disabled: true },
   'ai-pinned-section',
   'ai-pinned-list',
   'ai-recent-heading',
@@ -992,12 +996,17 @@ const AI_PAGE_IDS = [
   'ai-status',
   'ai-history',
   'ai-history-list',
-  'ai-history-clear',
+  { id: 'ai-history-menu-button', tag: 'button', attrs: { 'aria-expanded': 'false' } },
+  { id: 'ai-history-menu', hidden: true },
+  { id: 'ai-history-clear', tag: 'button', attrs: { role: 'menuitem' } },
   'ai-history-search',
   'ai-history-status',
   'ai-history-toggle',
   { id: 'ai-rail-collapse', tag: 'button' },
+  { id: 'ai-toolbar-menu-button', tag: 'button', attrs: { 'aria-expanded': 'false' } },
+  { id: 'ai-toolbar-menu', hidden: true },
   { id: 'ai-reading-toggle', tag: 'button', attrs: { 'aria-pressed': 'false' }, children: [{ tag: 'span', class: 'ai-reading-toggle__label', text: 'Expand view' }] },
+  { id: 'ai-disclaimer', tag: 'p', text: 'AI responses may be incomplete or inaccurate. Verify against source records before clinical use.' },
   'ai-history-close',
   'ai-new-conversation',
 ];
@@ -2522,6 +2531,77 @@ await check('clinical display vocabulary localizes only in English', async () =>
 
 /* ------------------------------------------------- AI Assistant page (general) */
 
+await check('AI Assistant shows the calm welcome state, 2-column suggestions, and secondary menus', async () => {
+  globalThis.fetch = makeFetch({ me: DOCTOR, ai: AI_GENERAL_ANSWER });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const empty = document.getElementById('ai-empty-state');
+  const suggestions = document.getElementById('ai-suggestions');
+  assertEqualLocal(empty.hidden, false, 'welcome state must show for a new conversation');
+  assertContains(textOf(document.getElementById('ai-empty-title')), 'How can I help?', 'welcome heading missing');
+  assertContains(
+    textOf(document.getElementById('ai-empty-subtitle')),
+    'Ask about patient records, laboratory results, or medical information.',
+    'welcome subtitle missing',
+  );
+  assertEqualLocal(suggestions.hidden, false, 'suggested questions must show in the welcome state');
+  assertEqualLocal(suggestions.querySelectorAll('button').length, 4, 'four starter questions expected');
+  assertContains(textOf(suggestions), 'Which patients have abnormal potassium results?', 'potassium suggestion missing');
+  assertContains(textOf(suggestions), 'Which patients went through me in the last 7 days?', 'recent patient suggestion missing');
+  assertEqualLocal(document.getElementById('ai-attach').disabled, true, 'unavailable attachment control must be disabled');
+  assertContains(textOf(document.getElementById('ai-disclaimer')), 'Verify against source records', 'clinical AI disclaimer missing');
+
+  // Secondary workspace controls live in a menu rather than cluttering the topbar.
+  const toolbarTrigger = document.getElementById('ai-toolbar-menu-button');
+  const toolbarMenu = document.getElementById('ai-toolbar-menu');
+  const reading = document.getElementById('ai-reading-toggle');
+  assertEqualLocal(toolbarMenu.hidden, true, 'workspace options menu must start closed');
+  toolbarTrigger.focus();
+  await toolbarTrigger.dispatch('click');
+  assertEqualLocal(toolbarMenu.hidden, false, 'workspace options menu must open');
+  assertEqualLocal(toolbarTrigger.getAttribute('aria-expanded'), 'true', 'toolbar menu must expose aria-expanded');
+  assertEqualLocal(document.activeElement, reading, 'opening toolbar menu must focus its first action');
+  await document.dispatch('keydown', { key: 'Escape', preventDefault() {} });
+  assertEqualLocal(toolbarMenu.hidden, true, 'Escape must close the toolbar menu');
+  assertEqualLocal(document.activeElement, toolbarTrigger, 'Escape must restore toolbar focus');
+
+  // Clear history is in the conversation overflow menu, not a permanent footer button.
+  const historyTrigger = document.getElementById('ai-history-menu-button');
+  const historyMenu = document.getElementById('ai-history-menu');
+  assertEqualLocal(historyMenu.hidden, true, 'conversation options menu must start closed');
+  await historyTrigger.dispatch('click');
+  assertEqualLocal(historyMenu.hidden, false, 'conversation options menu must open');
+  assertEqualLocal(historyTrigger.getAttribute('aria-expanded'), 'true', 'history menu must expose aria-expanded');
+  assertEqualLocal(document.activeElement, document.getElementById('ai-history-clear'), 'history menu must focus Clear history');
+  await historyTrigger.dispatch('click');
+  assertEqualLocal(historyMenu.hidden, true, 'history menu trigger must toggle closed');
+});
+
+await check('AI Assistant moves language and theme controls into the workspace menu on phones', async () => {
+  const previousMatchMedia = globalThis.matchMedia;
+  globalThis.fetch = makeFetch({ me: DOCTOR, ai: AI_GENERAL_ANSWER });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  globalThis.matchMedia = (query) => ({
+    matches: query === '(max-width: 620px)',
+    media: String(query),
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  try {
+    await freshPage('ai-assistant.js');
+    await settle();
+    const menu = document.getElementById('ai-toolbar-menu');
+    assert(menu.querySelector('.language-switcher'), 'language selector must be reachable in the compact toolbar menu');
+    assert(menu.querySelector('.theme-switcher'), 'theme selector must be reachable in the compact toolbar menu');
+    assertEqualLocal(document.getElementById('user-area').querySelector('.user-chip') !== null, true, 'user profile must stay in the toolbar');
+  } finally {
+    if (previousMatchMedia === undefined) delete globalThis.matchMedia;
+    else globalThis.matchMedia = previousMatchMedia;
+  }
+});
+
 await check('AI page sends a general question and renders bubbles, chips, and linked citations', async () => {
   const calls = [];
   globalThis.fetch = makeFetch({ calls, me: DOCTOR, ai: AI_GENERAL_ANSWER });
@@ -2545,6 +2625,7 @@ await check('AI page sends a general question and renders bubbles, chips, and li
   assert(!('patient_id' in body), 'general lookup must not send patient_id');
   assertEqualLocal(body.question, 'Which patients are on metformin?', 'question missing from the request');
 
+  assertEqualLocal(document.getElementById('ai-empty-state').hidden, true, 'welcome state must hide once the conversation starts');
   const region = textOf(document.getElementById('ai-response-region'));
   assertContains(region, 'Which patients are on metformin?', 'user question bubble missing');
   assertContains(region, 'One patient is on metformin.', 'answer text missing');
@@ -3836,7 +3917,7 @@ await check('AI Assistant no-speech error can be dismissed and typed into again'
     status: () => ({
       job_id: 'job-no-speech',
       status: 'completed',
-      transcript: { text: '', language: 'en', model: 'base-q5_1', duration_seconds: 1.1 },
+      transcript: { text: '', language: 'en', model: 'large-v3-turbo-q8_0', duration_seconds: 1.1 },
       error: null,
     }),
   });
@@ -4616,6 +4697,9 @@ await check('AI page thread rail selects saved answers, filters, and clears behi
 
   await list.querySelectorAll('.ai-thread__select')[0].dispatch('click');
   await settle();
+  assertEqualLocal(document.getElementById('ai-history-menu').hidden, true, 'clear history must live in a secondary menu');
+  await document.getElementById('ai-history-menu-button').dispatch('click');
+  assertEqualLocal(document.getElementById('ai-history-menu').hidden, false, 'conversation options menu must open');
   await document.getElementById('ai-history-clear').dispatch('click');
   const dialog = document.getElementById('app-dialog');
   assert(dialog, 'the confirm dialog must open');
@@ -4704,7 +4788,7 @@ await check('AI page groups conversations by time and requests a server title hi
 
   const list = document.getElementById('ai-history-list');
   const labels = list.querySelectorAll('.ai-thread-group-label').map((node) => node.textContent);
-  assertEqualLocal(JSON.stringify(labels), JSON.stringify(['Today', 'Yesterday', 'Previous 7 days', 'Older']), 'time groups missing or out of order');
+  assertEqualLocal(JSON.stringify(labels), JSON.stringify(['Today', 'Yesterday', 'Older']), 'time groups missing or out of order');
   assertEqualLocal(list.querySelectorAll('.ai-thread').length, 4, 'grouped list lost conversations');
 
   // A new chat sends the first question as title_hint; the server persists the concise title.
@@ -4881,12 +4965,20 @@ await check('AI page desktop rail collapses and expanded reading view restores i
   assert(workspace.classList.contains('is-rail-collapsed'), 'rail collapse control must collapse the rail');
   assertEqualLocal(document.activeElement, toggle, 'collapsing the rail must focus the reopen control');
 
+  const menuTrigger = document.getElementById('ai-toolbar-menu-button');
+  const toolbarMenu = document.getElementById('ai-toolbar-menu');
+  assertEqualLocal(toolbarMenu.hidden, true, 'workspace options must start collapsed');
+  await menuTrigger.dispatch('click');
+  assertEqualLocal(toolbarMenu.hidden, false, 'workspace options menu must open');
   await reading.dispatch('click');
   assert(workspace.classList.contains('is-reading-expanded'), 'Expand view must enter reading mode');
   assertEqualLocal(reading.getAttribute('aria-pressed'), 'true', 'reading mode must expose aria-pressed');
   assertContains(textOf(reading), 'Collapse view', 'reading toggle label must switch');
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'reading mode must keep the rail closed');
+  assertEqualLocal(toolbarMenu.hidden, true, 'choosing a workspace menu item must close the menu');
+  assertEqualLocal(document.activeElement, menuTrigger, 'closing the workspace menu must restore trigger focus');
 
+  await menuTrigger.dispatch('click');
   await reading.dispatch('click');
   assert(!workspace.classList.contains('is-reading-expanded'), 'Collapse view must leave reading mode');
   assert(workspace.classList.contains('is-rail-collapsed'), 'leaving reading mode must restore the previous collapsed rail');
@@ -5580,8 +5672,32 @@ await check('admin staff table renders the Page shape with roles, status, and pa
           email: 'nurse@example.com',
           roles: ['nurse'],
         }),
+        staffUser({
+          id: 'u-2d',
+          display_name: 'Д-р Петя Костадинова',
+          email: 'doctor2@example.com',
+          roles: ['doctor'],
+        }),
+        staffUser({
+          id: 'u-2e',
+          display_name: 'Д-р Владимир Радев',
+          email: 'doctor3@example.com',
+          roles: ['doctor'],
+        }),
+        staffUser({
+          id: 'u-2f',
+          display_name: 'Галина Терзиева',
+          email: 'nurse2@example.com',
+          roles: ['nurse'],
+        }),
+        staffUser({
+          id: 'u-2g',
+          display_name: 'Румяна Асенова',
+          email: 'nurse3@example.com',
+          roles: ['nurse'],
+        }),
       ],
-      total: 25,
+      total: 29,
       limit: 20,
       offset: 0,
     },
@@ -5596,7 +5712,7 @@ await check('admin staff table renders the Page shape with roles, status, and pa
   assertContains(region, 'ann@example.com', 'email missing');
   assertContains(region, 'Admin', 'role label missing');
   assertContains(region, ui.displayDate('2026-10-20T09:00:00Z'), 'created date missing');
-  assertContains(region, 'Showing 1\u20133 of 25 staff accounts', 'pagination summary wrong');
+  assertContains(region, 'Showing 1\u20137 of 29 staff accounts', 'pagination summary wrong');
   const staffRows = document.getElementById('staff-region').querySelector('tbody').querySelectorAll('tr');
   const doctorAvatar = staffRows[0].querySelector('.avatar--photo');
   assert(doctorAvatar, 'doctor row must render a demo profile picture');
@@ -5609,6 +5725,17 @@ await check('admin staff table renders the Page shape with roles, status, and pa
   const nurseAvatar = staffRows[2].querySelector('.avatar--photo');
   assert(nurseAvatar, 'seeded nurse row must render the dedicated demo portrait');
   assertContains(nurseAvatar.querySelector('img').getAttribute('src'), 'assets/images/staff/nurse-1.jpg', 'nurse portrait must be the seeded staff image');
+  const newStaffPortraits = [
+    'assets/images/staff/doctor-2.jpg',
+    'assets/images/staff/doctor-3.jpg',
+    'assets/images/staff/nurse-2.jpg',
+    'assets/images/staff/nurse-3.jpg',
+  ];
+  newStaffPortraits.forEach((expected, index) => {
+    const avatar = staffRows[index + 3].querySelector('.avatar--photo');
+    assert(avatar, `new seeded staff row ${index + 1} must render a dedicated demo portrait`);
+    assertContains(avatar.querySelector('img').getAttribute('src'), expected, 'new seeded staff portrait wrong');
+  });
   const badges = badgeTexts(firstRow(document.getElementById('staff-region')));
   assert(badges.includes('Doctor') && badges.includes('Active'), `role/status badges wrong: ${badges}`);
   const secondBadges = badgeTexts(document.getElementById('staff-region').querySelector('tbody').querySelectorAll('tr')[1]);
@@ -6725,6 +6852,11 @@ await check('messages page renders two-column chat, marks read, and sends inline
   assertEqualLocal(sentMessages[0].subject, null, 'new messages must send an empty subject');
   assertEqualLocal(sentMessages[0].body, 'Thanks for the update.', 'message body missing');
   assertContains(textOf(document.getElementById('messages-detail')), 'Thanks for the update.', 'sent bubble missing');
+  assert(
+    !document.getElementById('toast-region')
+      || !textOf(document.getElementById('toast-region')).includes('Message sent.'),
+    'sending a message must not show a success toast',
+  );
 
   // Attachments stay multipart, bounded and subject-free.
   const fileInput = document.getElementById('message-file');
@@ -11016,9 +11148,8 @@ await check('Admin permission policy renders and toggles nurse permissions with 
 });
 
 
-await check('lab review inbox lists abnormal results and completes the linked follow-up flow', async () => {
-  const calls = [];
-  let item = {
+function labReviewItem(overrides = {}) {
+  return {
     lab_result_id: 'lab-1',
     patient_id: 'p1',
     patient_display_name: 'Ann Test',
@@ -11047,7 +11178,66 @@ await check('lab review inbox lists abnormal results and completes the linked fo
     reviewed_at: null,
     reviewed_by: null,
     reviewed_by_display_name: null,
+    ...overrides,
   };
+}
+
+function labReviewCounts(items) {
+  const counts = { open: 0, acknowledged: 0, followed_up: 0, reviewed: 0 };
+  for (const item of items) {
+    const status = item.review_status || 'open';
+    if (status in counts) counts[status] += 1;
+  }
+  return counts;
+}
+
+const LAB_REVIEW_FIXTURE_IDS = [
+  'page-body',
+  'lab-reviews-loading',
+  'lab-reviews-status',
+  'lab-review-status-tabs',
+  { id: 'lab-review-tab-active', tag: 'button', class: 'tab lab-review-tab is-active', attrs: { role: 'tab', 'aria-selected': 'true' } },
+  { id: 'lab-review-tab-open', tag: 'button', class: 'tab lab-review-tab', attrs: { role: 'tab', 'aria-selected': 'false' } },
+  { id: 'lab-review-tab-acknowledged', tag: 'button', class: 'tab lab-review-tab', attrs: { role: 'tab', 'aria-selected': 'false' } },
+  { id: 'lab-review-tab-followed-up', tag: 'button', class: 'tab lab-review-tab', attrs: { role: 'tab', 'aria-selected': 'false' } },
+  { id: 'lab-review-tab-reviewed', tag: 'button', class: 'tab lab-review-tab', attrs: { role: 'tab', 'aria-selected': 'false' } },
+  { id: 'lab-review-tab-all', tag: 'button', class: 'tab lab-review-tab', attrs: { role: 'tab', 'aria-selected': 'false' } },
+  { id: 'lab-review-count-active', tag: 'span' },
+  { id: 'lab-review-count-open', tag: 'span' },
+  { id: 'lab-review-count-acknowledged', tag: 'span' },
+  { id: 'lab-review-count-followed-up', tag: 'span' },
+  { id: 'lab-review-count-reviewed', tag: 'span' },
+  { id: 'lab-review-count-all', tag: 'span' },
+  { id: 'lab-review-filter-form', tag: 'form' },
+  { id: 'lab-review-q', tag: 'input' },
+  { id: 'lab-review-flag', tag: 'select' },
+  { id: 'lab-review-test', tag: 'input' },
+  { id: 'lab-review-assigned', tag: 'select' },
+  { id: 'lab-review-from', tag: 'input' },
+  { id: 'lab-review-to', tag: 'input' },
+  { id: 'lab-review-apply', tag: 'button' },
+  { id: 'lab-review-clear', tag: 'button' },
+  { id: 'lab-review-bulk', tag: 'section', hidden: true },
+  { id: 'lab-review-bulk-count', tag: 'p' },
+  { id: 'lab-review-bulk-ack', tag: 'button' },
+  { id: 'lab-review-bulk-doctor', tag: 'select' },
+  { id: 'lab-review-bulk-assign', tag: 'button' },
+  { id: 'lab-review-bulk-clear', tag: 'button' },
+  'lab-reviews-region',
+  'lab-reviews-pagination',
+];
+
+function labReviewDom(extra = []) {
+  return bootDom([...CHROME_IDS, ...LAB_REVIEW_FIXTURE_IDS, ...extra]);
+}
+
+function labReviewListCall(calls) {
+  return calls.filter((call) => call.url.startsWith('/api/v1/lab-reviews?') || call.url.endsWith('/api/v1/lab-reviews')).at(-1);
+}
+
+await check('lab review triage table expands row details and completes linked actions', async () => {
+  const calls = [];
+  let item = labReviewItem();
   const routes = [
     {
       method: 'GET',
@@ -11062,12 +11252,7 @@ await check('lab review inbox lists abnormal results and completes the linked fo
         total: 1,
         limit: 20,
         offset: 0,
-        counts: {
-          open: item.review_status === 'open' ? 1 : 0,
-          acknowledged: item.review_status === 'acknowledged' ? 1 : 0,
-          followed_up: item.review_status === 'followed_up' ? 1 : 0,
-          reviewed: item.review_status === 'reviewed' ? 1 : 0,
-        },
+        counts: labReviewCounts([item]),
       }),
     },
     {
@@ -11075,21 +11260,29 @@ await check('lab review inbox lists abnormal results and completes the linked fo
       match: '/api/v1/lab-reviews/lab-1/acknowledge',
       response: () => {
         item = { ...item, review_status: 'acknowledged', acknowledged_at: '2026-10-11T08:00:00Z' };
-        return item;
+        return { ...item };
+      },
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/lab-reviews/lab-1/assign',
+      response: ({ body }) => {
+        item = { ...item, assigned_to: body.doctor_id, assigned_to_display_name: 'Dr Ada Example' };
+        return { ...item };
       },
     },
     {
       method: 'POST',
       match: '/api/v1/lab-reviews/lab-1/follow-up',
-      response: () => {
+      response: ({ body }) => {
         item = {
           ...item,
           review_status: 'followed_up',
           follow_up_id: 'fu-1',
           follow_up_status: 'due',
-          follow_up_due_date: '2026-10-20',
+          follow_up_due_date: body.due_date,
         };
-        return item;
+        return { ...item };
       },
     },
     {
@@ -11097,77 +11290,460 @@ await check('lab review inbox lists abnormal results and completes the linked fo
       match: '/api/v1/lab-reviews/lab-1/review',
       response: () => {
         item = { ...item, review_status: 'reviewed', reviewed_at: '2026-10-11T09:00:00Z' };
-        return item;
+        return { ...item };
       },
     },
   ];
   globalThis.fetch = makeFetch({ me: CLIN_ADMIN, calls, routes });
-  const document = bootDom([
-    ...CHROME_IDS,
-    'page-body',
-    'lab-reviews-loading',
-    'lab-reviews-status',
-    'lab-review-filter-form',
-    'lab-review-status',
-    'lab-review-assigned',
-    'lab-review-flag',
-    'lab-review-test',
-    'lab-review-from',
-    'lab-review-to',
-    'lab-review-q',
-    'lab-review-clear',
-    'lab-review-apply',
-    'lab-review-counts',
-    'lab-reviews-region',
-    'lab-reviews-pagination',
-  ]);
-  await freshPage('lab-reviews.js');
-  await settle();
+  const document = labReviewDom();
+  const labReviews = await freshPage('lab-reviews.js');
+  await settle(30);
+
+  assertEqualLocal(
+    labReviews.defaultFollowUpDueDate(new Date('2026-12-24T22:30:00Z')),
+    '2027-01-01',
+    'default follow-up due date must use the Sofia calendar day just after midnight',
+  );
+  assertEqualLocal(
+    labReviews.defaultFollowUpDueDate(new Date('2026-12-24T21:59:00Z')),
+    '2026-12-31',
+    'default follow-up due date before midnight in Sofia must stay on the previous clinic day',
+  );
+  assertEqualLocal(
+    labReviews.defaultFollowUpDueDate(new Date('2026-07-05T21:30:00Z')),
+    '2026-07-13',
+    'default follow-up due date must respect Sofia summer time',
+  );
+
   const region = document.getElementById('lab-reviews-region');
   let text = textOf(region);
-  assertContains(text, 'Ann Test', 'patient missing from lab inbox');
-  assertContains(text, 'Potassium (K)', 'lab test missing from lab inbox');
-  assertContains(text, '5.800', 'lab value missing');
-  assertContains(text, 'High', 'flag mark missing');
-  assertContains(text, 'Open', 'workflow status missing');
-  assertContains(textOf(document.getElementById('lab-review-counts')), 'Open: 1', 'counts missing');
+  for (const expected of [
+    'Ann Test', 'MRN-0001', 'Potassium', 'K', '5.800', 'mmol/L', '↑', 'High', 'Open',
+    'Reference range', 'Collected', 'Assignee', 'Status', 'Details',
+  ]) {
+    assertContains(text, expected, `triage table missing ${expected}`);
+  }
+  const table = region.querySelector('.lab-review-table');
+  assert(table && table.getAttribute('class').includes('table-stack'), 'triage table must reuse .table/.table-stack');
+  assert(region.querySelector('.table-scroll'), 'triage table must use .table-scroll');
 
-  await clickButton(region, 'Acknowledge');
-  await settle();
-  assert(
-    calls.some((call) => call.url.endsWith('/lab-reviews/lab-1/acknowledge') && call.init.method === 'POST'),
-    'acknowledge POST missing',
+  assertEqualLocal(document.getElementById('lab-review-count-active').textContent, '1', 'Active count wrong');
+  assertEqualLocal(document.getElementById('lab-review-count-open').textContent, '1', 'Open count wrong');
+  assertEqualLocal(document.getElementById('lab-review-count-acknowledged').textContent, '0', 'Acknowledged count wrong');
+  assertEqualLocal(document.getElementById('lab-review-count-all').textContent, '1', 'All count wrong');
+  assertEqualLocal(document.getElementById('lab-review-tab-active').getAttribute('aria-selected'), 'true', 'Active tab must be selected');
+  assertEqualLocal(document.getElementById('lab-review-tab-open').getAttribute('aria-selected'), 'false', 'unselected tab must report false');
+
+  const rowCheck = region.querySelectorAll('.lab-review-checkbox').find(
+    (box) => box.getAttribute('data-lab-result-id') === 'lab-1',
   );
-  text = textOf(region);
-  assertContains(text, 'Acknowledged', 'acknowledged mark missing');
-
-  await clickButton(region, 'Create linked follow-up');
-  assert(document.getElementById('app-dialog').open, 'linked follow-up dialog did not open');
-  assertContains(document.getElementById('lab-review-followup-reason').value, 'Potassium', 'follow-up reason not prefilled');
-  document.getElementById('lab-review-followup-due').value = '2026-10-20';
-  await document.getElementById('lab-review-followup-create').dispatch('click');
+  assert(rowCheck, 'triage user must see a row checkbox');
+  rowCheck.checked = true;
+  await rowCheck.dispatch('change');
   await settle();
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, false, 'bulk bar must appear when a row is selected');
+  assertContains(textOf(document.getElementById('lab-review-bulk-count')), '1 selected', 'selected count missing');
+
+  await document.getElementById('lab-review-tab-open').dispatch('click');
+  await settle();
+  let lastList = labReviewListCall(calls);
+  assertContains(lastList.url, 'status=open', 'selected tab must send its status');
+  assertContains(lastList.url, 'offset=0', 'tab selection must reset offset');
+  assertEqualLocal(document.getElementById('lab-review-tab-open').getAttribute('aria-selected'), 'true', 'Open tab must be selected');
+  assertEqualLocal(document.getElementById('lab-review-tab-active').getAttribute('aria-selected'), 'false', 'Active tab must be deselected');
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, true, 'tab change must clear selection');
+  const resetCheck = region.querySelectorAll('.lab-review-checkbox').find(
+    (box) => box.getAttribute('data-lab-result-id') === 'lab-1',
+  );
+  assert(resetCheck && !resetCheck.checked, 'tab change must reset row checkbox');
+
+  await document.getElementById('lab-review-tab-active').dispatch('click');
+  await settle();
+  assertEqualLocal(document.getElementById('lab-review-tab-active').getAttribute('aria-selected'), 'true', 'Active tab must return selected');
+
+  let toggle = region.querySelectorAll('button').find((button) => button.textContent.trim() === 'Details');
+  assert(toggle, 'details toggle missing');
+  let detailsRow = document.getElementById('lab-review-details-lab-1');
+  assert(detailsRow && detailsRow.hidden, 'details row must start collapsed');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'collapsed toggle aria-expanded wrong');
+  await toggle.dispatch('click');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'expanded toggle aria-expanded wrong');
+  assertEqualLocal(detailsRow.hidden, false, 'details row must expand');
+
+  let detailsText = textOf(detailsRow);
+  for (const expected of ['Previous:', '4.200', '1.600', '38.10%', 'Collected', 'Assigned to', 'Unassigned']) {
+    assertContains(detailsText, expected, `expanded details missing ${expected}`);
+  }
+  let review = buttonByText(detailsRow, 'Mark reviewed');
+  assert(review && review.disabled, 'Mark reviewed must be disabled before a linked follow-up');
+  assertContains(detailsText, 'Create a linked follow-up before marking reviewed.', 'disabled reason must be visible text');
+  assert(buttonByText(detailsRow, 'Acknowledge'), 'row Ack must be visible');
+  assert(buttonByText(detailsRow, 'Create linked follow-up'), 'row follow-up action missing');
+  const assignSelect = detailsRow.querySelector('.lab-review-assign-select');
+  assert(assignSelect, 'row assign doctor select missing');
+  const openPatient = detailsRow.querySelectorAll('a').find((link) => link.textContent.trim() === 'Open patient');
+  assert(openPatient && openPatient.getAttribute('href') === 'patient.html?id=p1#tab-labs', 'Open patient link missing');
+
+  await clickButton(detailsRow, 'Acknowledge');
+  await settle(30);
+  assert(calls.some((call) => call.url.endsWith('/lab-reviews/lab-1/acknowledge') && call.init.method === 'POST'), 'acknowledge POST missing');
+  assertContains(textOf(region), 'Acknowledged', 'acknowledged mark missing');
+  detailsRow = document.getElementById('lab-review-details-lab-1');
+  assert(detailsRow && !detailsRow.hidden, 'row must stay expanded after acknowledge reload');
+  toggle = region.querySelectorAll('.lab-review-details-toggle')[0];
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'expanded row toggle must survive reload');
+  assert(!buttonByText(detailsRow, 'Acknowledge'), 'already acknowledged row must not show Acknowledge');
+
+  const rowSelect = detailsRow.querySelector('.lab-review-assign-select');
+  rowSelect.value = 'u1';
+  await clickButton(detailsRow, 'Assign');
+  await settle(30);
+  const assignCall = calls.find((call) => call.url.endsWith('/lab-reviews/lab-1/assign') && call.init.method === 'POST');
+  assert(assignCall, 'row assign POST missing');
+  assertEqualLocal(JSON.parse(assignCall.init.body).doctor_id, 'u1', 'row assign doctor body wrong');
+  assertContains(textOf(region), 'Dr Ada Example', 'assignee update missing');
+  detailsRow = document.getElementById('lab-review-details-lab-1');
+  assert(detailsRow && !detailsRow.hidden, 'row must stay expanded after assign reload');
+
+  await clickButton(detailsRow, 'Create linked follow-up');
+  await settle();
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'linked follow-up dialog did not open');
+  assertContains(document.getElementById('lab-review-followup-reason').value, 'Potassium', 'follow-up reason not prefilled');
+  const followUpDueInput = document.getElementById('lab-review-followup-due');
+  assertEqualLocal(
+    followUpDueInput.value,
+    labReviews.defaultFollowUpDueDate(),
+    'follow-up due date must default to the clinic calendar date plus 7 days',
+  );
+  followUpDueInput.value = '2026-10-20';
+  await document.getElementById('lab-review-followup-create').dispatch('click');
+  await settle(30);
   const followUpCall = calls.find((call) => call.url.endsWith('/lab-reviews/lab-1/follow-up') && call.init.method === 'POST');
   assert(followUpCall, 'linked follow-up POST missing');
   assertEqualLocal(JSON.parse(followUpCall.init.body).due_date, '2026-10-20', 'follow-up due date wrong');
   assertContains(textOf(region), 'Follow-up linked', 'follow-up linked mark missing');
-  const reviewButton = buttonByText(region, 'Mark reviewed');
-  assert(reviewButton && !reviewButton.disabled, 'Mark reviewed must enable once follow-up is linked');
+  detailsRow = document.getElementById('lab-review-details-lab-1');
+  assert(detailsRow && !detailsRow.hidden, 'row must stay expanded after follow-up reload');
+  detailsText = textOf(detailsRow);
+  assertContains(detailsText, 'Due', 'follow-up status missing from details');
+  assertContains(detailsText, ui.formatDate('2026-10-20'), 'follow-up due date missing from details');
+  review = buttonByText(detailsRow, 'Mark reviewed');
+  assert(review && !review.disabled, 'Mark reviewed must enable once follow-up is linked');
+  assert(!detailsText.includes('Create a linked follow-up before marking reviewed.'), 'disabled reason must clear when review enables');
 
-  await reviewButton.dispatch('click');
-  await settle();
-  assert(
-    calls.some((call) => call.url.endsWith('/lab-reviews/lab-1/review') && call.init.method === 'POST'),
-    'review POST missing',
-  );
+  await review.dispatch('click');
+  await settle(30);
+  assert(calls.some((call) => call.url.endsWith('/lab-reviews/lab-1/review') && call.init.method === 'POST'), 'review POST missing');
   assertContains(textOf(region), 'Reviewed', 'reviewed mark missing');
+  detailsRow = document.getElementById('lab-review-details-lab-1');
+  assert(detailsRow && !detailsRow.hidden, 'row must stay expanded after review reload');
 
-  const filtered = document.getElementById('lab-review-status');
-  filtered.value = 'reviewed';
-  await document.getElementById('lab-review-filter-form').dispatch('submit');
+  const testCode = document.getElementById('lab-review-test');
+  testCode.value = 'K';
+  await testCode.dispatch('input');
+  await settle(300);
+  lastList = labReviewListCall(calls);
+  assertContains(lastList.url, 'test_code=K', 'typing test code must refresh with filter');
+  assertContains(lastList.url, 'status=active', 'dynamic filter must keep active status');
+
+  document.getElementById('lab-review-q').value = 'Ann';
+  document.getElementById('lab-review-flag').value = 'high';
+  document.getElementById('lab-review-assigned').value = 'me';
+  document.getElementById('lab-review-from').value = '2026-10-01';
+  document.getElementById('lab-review-to').value = '2026-10-31';
+  await document.getElementById('lab-review-apply').dispatch('click');
   await settle();
-  const lastList = calls.filter((call) => call.url.startsWith('/api/v1/lab-reviews?') || call.url === '/api/v1/lab-reviews').at(-1);
-  assertContains(lastList.url, 'status=reviewed', 'status filter not sent');
+  lastList = labReviewListCall(calls);
+  for (const expected of [
+    'q=Ann', 'flag=high', 'assigned_to=u2', 'from_date=2026-10-01',
+    'to_date=2026-10-31', 'test_code=K', 'offset=0',
+  ]) {
+    assertContains(lastList.url, expected, `Apply filters missing ${expected}`);
+  }
+
+  await document.getElementById('lab-review-tab-reviewed').dispatch('click');
+  await settle();
+  lastList = labReviewListCall(calls);
+  assertContains(lastList.url, 'status=reviewed', 'Reviewed tab must send status=reviewed');
+  assertContains(lastList.url, 'offset=0', 'Reviewed tab must reset offset');
+  assertEqualLocal(document.getElementById('lab-review-tab-reviewed').getAttribute('aria-selected'), 'true', 'Reviewed tab must be selected');
+
+  await document.getElementById('lab-review-clear').dispatch('click');
+  await settle();
+  lastList = labReviewListCall(calls);
+  assertContains(lastList.url, 'status=active', 'Clear must restore Active tab');
+  assert(!lastList.url.includes('test_code=K'), 'Clear must drop test code');
+  assertEqualLocal(testCode.value, '', 'Clear must reset test code field');
+  assertEqualLocal(document.getElementById('lab-review-q').value, '', 'Clear must reset patient search');
+  assertEqualLocal(document.getElementById('lab-review-tab-active').getAttribute('aria-selected'), 'true', 'Clear must select Active tab');
+});
+
+await check('lab review row details respect permissions and show visible disabled reasons', async () => {
+  const cancelled = labReviewItem({
+    review_status: 'followed_up',
+    acknowledged_at: '2026-10-11T08:00:00Z',
+    assigned_to: 'u1',
+    assigned_to_display_name: 'Dr Ada Example',
+    follow_up_id: 'fu-1',
+    follow_up_status: 'cancelled',
+    follow_up_due_date: '2026-10-20',
+  });
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/lab-reviews/doctors',
+      response: { items: [{ id: 'u1', display_name: 'Dr Ada Example' }] },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/lab-reviews',
+      response: () => ({
+        items: [{ ...cancelled }],
+        total: 1,
+        limit: 20,
+        offset: 0,
+        counts: labReviewCounts([cancelled]),
+      }),
+    },
+  ];
+  const labNurse = {
+    ...NURSE,
+    id: 'u-nurse-lab',
+    display_name: 'Nora Nurse',
+    roles: ['nurse'],
+    permissions: [...NURSE.permissions, 'labreview:read', 'labreview:triage'],
+  };
+  globalThis.fetch = makeFetch({ me: labNurse, calls: [], routes });
+  let document = labReviewDom();
+  await freshPage('lab-reviews.js');
+  await settle(30);
+  let region = document.getElementById('lab-reviews-region');
+  const ledgerRow = region.querySelectorAll('.lab-review-row').find((row) => row.getAttribute('data-lab-result-id') === 'lab-1');
+  assert(ledgerRow, 'lab review row missing');
+  const statusCell = ledgerRow.querySelector('.lab-review-cell--status');
+  assertContains(textOf(statusCell), 'Follow-up cancelled — action needed', 'collapsed row must mark cancelled follow-up');
+  let toggle = region.querySelectorAll('.lab-review-details-toggle')[0];
+  await toggle.dispatch('click');
+  let detailsRow = document.getElementById('lab-review-details-lab-1');
+  const nurseDetails = textOf(detailsRow);
+  assertContains(nurseDetails, 'Follow-up cancelled — action needed', 'expanded details warning missing');
+  assert(buttonByText(detailsRow, 'Link new follow-up'), 'cancelled follow-up must offer Link new follow-up');
+  assert(buttonByText(detailsRow, 'Assign'), 'triage nurse must see Assign');
+  assert(!buttonByText(detailsRow, 'Mark reviewed'), 'Nurse without signoff must not see Mark reviewed');
+
+  const labReadOnly = {
+    ...DOCTOR,
+    id: 'u-readonly',
+    display_name: 'Rory Readonly',
+    permissions: ['patient:read', 'labreview:read'],
+  };
+  globalThis.fetch = makeFetch({ me: labReadOnly, calls: [], routes });
+  document = labReviewDom();
+  await freshPage('lab-reviews.js');
+  await settle(30);
+  region = document.getElementById('lab-reviews-region');
+  assertEqualLocal(region.querySelectorAll('.lab-review-checkbox').length, 0, 'read-only user must not see checkboxes');
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, true, 'read-only user must not see bulk bar');
+
+  const labDoctor = {
+    ...DOCTOR,
+    id: 'u-doc-signoff',
+    display_name: 'Dr Signoff',
+    permissions: ['patient:read', 'labreview:read', 'labreview:triage', 'labreview:signoff'],
+  };
+  globalThis.fetch = makeFetch({ me: labDoctor, calls: [], routes });
+  document = labReviewDom();
+  await freshPage('lab-reviews.js');
+  await settle(30);
+  region = document.getElementById('lab-reviews-region');
+  toggle = region.querySelectorAll('.lab-review-details-toggle')[0];
+  await toggle.dispatch('click');
+  detailsRow = document.getElementById('lab-review-details-lab-1');
+  const review = buttonByText(detailsRow, 'Mark reviewed');
+  assert(review && review.disabled, 'signoff user must see disabled Mark reviewed for cancelled follow-up');
+  const doctorDetails = textOf(detailsRow);
+  assertContains(doctorDetails, 'The linked follow-up is cancelled; link a new follow-up first.', 'visible cancelled disabled reason missing');
+  assert(!doctorDetails.includes('Create a linked follow-up before marking reviewed.'), 'wrong disabled reason for cancelled follow-up');
+});
+
+await check('lab review bulk acknowledge posts once per eligible result and keeps failed rows selected', async () => {
+  const calls = [];
+  let listCalls = 0;
+  let items = [
+    labReviewItem({ lab_result_id: 'bulk-1', patient_id: 'p1', patient_display_name: 'Ann Test', test_name: 'Potassium', test_code: 'K' }),
+    labReviewItem({ lab_result_id: 'bulk-2', patient_id: 'p2', patient_display_name: 'Bob Test', test_name: 'Glucose', test_code: 'GLU' }),
+    labReviewItem({
+      lab_result_id: 'bulk-3', patient_id: 'p1', patient_display_name: 'Ann Test', test_name: 'Sodium', test_code: 'NA',
+      review_status: 'acknowledged', acknowledged_at: '2026-10-11T08:00:00Z',
+    }),
+    labReviewItem({
+      lab_result_id: 'bulk-4', patient_id: 'p3', patient_display_name: 'Cara Test', test_name: 'TSH', test_code: 'TSH',
+      review_status: 'reviewed', reviewed_at: '2026-10-11T09:00:00Z',
+    }),
+  ];
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/lab-reviews/doctors',
+      response: { items: [{ id: 'u1', display_name: 'Dr Ada Example' }] },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/lab-reviews',
+      response: () => {
+        listCalls += 1;
+        return {
+          items: items.map((item) => ({ ...item })),
+          total: items.length,
+          limit: 20,
+          offset: 0,
+          counts: labReviewCounts(items),
+        };
+      },
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/lab-reviews/bulk-1/acknowledge',
+      response: () => {
+        items = items.map((item) => (item.lab_result_id === 'bulk-1'
+          ? { ...item, review_status: 'acknowledged', acknowledged_at: '2026-10-12T08:00:00Z' }
+          : item));
+        return { ...items.find((item) => item.lab_result_id === 'bulk-1') };
+      },
+    },
+    {
+      method: 'POST',
+      match: '/api/v1/lab-reviews/bulk-2/acknowledge',
+      response: { status: 500, message: 'Temporary failure.' },
+    },
+  ];
+  globalThis.fetch = makeFetch({ me: CLIN_ADMIN, calls, routes });
+  const document = labReviewDom();
+  await freshPage('lab-reviews.js');
+  await settle(30);
+  assertEqualLocal(listCalls, 1, 'initial lab review list load count wrong');
+  const region = document.getElementById('lab-reviews-region');
+  const selectAll = document.getElementById('lab-review-select-all');
+  assert(selectAll, 'select all checkbox missing');
+  selectAll.checked = true;
+  await selectAll.dispatch('change');
+  await settle();
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, false, 'bulk bar must show after select all');
+  assertContains(textOf(document.getElementById('lab-review-bulk-count')), '4 selected', 'select all must count the current page');
+  let rowBoxes = region.querySelectorAll('.lab-review-checkbox').filter((box) => box.getAttribute('data-lab-result-id'));
+  assertEqualLocal(rowBoxes.length, 4, 'select column must include every current-page row');
+  assert(rowBoxes.every((box) => box.checked), 'select all must check every current-page row');
+
+  await document.getElementById('lab-review-bulk-ack').dispatch('click');
+  await settle();
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'bulk acknowledge confirmation missing');
+  const dialogText = textOf(dialog);
+  assertContains(dialogText, 'Acknowledge selected results?', 'bulk acknowledge title missing');
+  assertContains(dialogText, 'Lab results to acknowledge: 2. Patients affected: 2.', 'bulk acknowledgement must state results and patients');
+  await clickButton(document.getElementById('app-dialog-actions'), 'Acknowledge');
+  await settle(80);
+
+  const posts = calls.filter((call) => call.init.method === 'POST' && call.url.includes('/api/v1/lab-reviews/'));
+  assertEqualLocal(posts.length, 2, 'bulk acknowledge must POST once per eligible result and skip ack/reviewed rows');
+  assert(posts.some((call) => call.url.endsWith('/lab-reviews/bulk-1/acknowledge')), 'bulk-1 acknowledge missing');
+  assert(posts.some((call) => call.url.endsWith('/lab-reviews/bulk-2/acknowledge')), 'bulk-2 acknowledge missing');
+  assert(!posts.some((call) => call.url.includes('bulk-3') || call.url.includes('bulk-4')), 'acknowledged/reviewed rows must be skipped');
+  assertEqualLocal(listCalls, 2, 'bulk acknowledge must reload the list once');
+  assertContains(textOf(document.getElementById('lab-reviews-status')), 'Bulk update finished: 1 succeeded, 1 failed.', 'bulk summary counts wrong');
+  assertContains(textOf(document.getElementById('lab-review-bulk-count')), '1 selected', 'bulk bar must keep failed row selected');
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, false, 'failed selection must keep bulk bar visible');
+  rowBoxes = region.querySelectorAll('.lab-review-checkbox').filter((box) => box.getAttribute('data-lab-result-id'));
+  const checkedIds = rowBoxes.filter((box) => box.checked).map((box) => box.getAttribute('data-lab-result-id'));
+  assertEqualLocal(checkedIds.join(','), 'bulk-2', 'failed row must stay checked and succeeded/skipped rows cleared');
+});
+
+await check('lab review bulk assign confirms patients, skips reviewed rows and clears selection', async () => {
+  const calls = [];
+  let listCalls = 0;
+  let items = [
+    labReviewItem({ lab_result_id: 'assign-1', patient_id: 'p1', patient_display_name: 'Ann Test' }),
+    labReviewItem({ lab_result_id: 'assign-2', patient_id: 'p1', patient_display_name: 'Ann Test', test_name: 'Glucose', test_code: 'GLU' }),
+    labReviewItem({
+      lab_result_id: 'assign-3', patient_id: 'p2', patient_display_name: 'Bob Test', test_name: 'TSH', test_code: 'TSH',
+      review_status: 'reviewed', reviewed_at: '2026-10-11T09:00:00Z',
+    }),
+  ];
+  const routes = [
+    {
+      method: 'GET',
+      match: '/api/v1/lab-reviews/doctors',
+      response: { items: [{ id: 'u1', display_name: 'Dr Ada Example' }] },
+    },
+    {
+      method: 'GET',
+      match: '/api/v1/lab-reviews',
+      response: () => {
+        listCalls += 1;
+        return {
+          items: items.map((item) => ({ ...item })),
+          total: items.length,
+          limit: 20,
+          offset: 0,
+          counts: labReviewCounts(items),
+        };
+      },
+    },
+    {
+      method: 'POST',
+      match: /\/api\/v1\/lab-reviews\/assign-[12]\/assign$/,
+      response: ({ path, body }) => {
+        const id = path.match(/assign-([12])/)[0];
+        items = items.map((item) => (item.lab_result_id === id
+          ? { ...item, assigned_to: body.doctor_id, assigned_to_display_name: 'Dr Ada Example' }
+          : item));
+        return { ...items.find((item) => item.lab_result_id === id) };
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({ me: CLIN_ADMIN, calls, routes });
+  const document = labReviewDom();
+  await freshPage('lab-reviews.js');
+  await settle(30);
+  const region = document.getElementById('lab-reviews-region');
+  const selectAll = document.getElementById('lab-review-select-all');
+  selectAll.checked = true;
+  await selectAll.dispatch('change');
+  await settle();
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, false, 'bulk bar must show for selection');
+  await document.getElementById('lab-review-bulk-clear').dispatch('click');
+  await settle();
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, true, 'clear selection must hide the bulk bar');
+  assertEqualLocal(selectAll.checked, false, 'clear selection must uncheck select all');
+
+  const rowBoxes = region.querySelectorAll('.lab-review-checkbox').filter((box) => box.getAttribute('data-lab-result-id'));
+  for (const box of rowBoxes) {
+    if (['assign-1', 'assign-2'].includes(box.getAttribute('data-lab-result-id'))) {
+      box.checked = true;
+      await box.dispatch('change');
+    }
+  }
+  const doctorSelect = document.getElementById('lab-review-bulk-doctor');
+  assertContains(textOf(doctorSelect), 'Dr Ada Example', 'bulk doctor options missing');
+  doctorSelect.value = 'u1';
+  await document.getElementById('lab-review-bulk-assign').dispatch('click');
+  await settle();
+  const dialog = document.getElementById('app-dialog');
+  assert(dialog && dialog.open, 'bulk assign confirmation missing');
+  assertContains(textOf(dialog), 'Assign selected results?', 'bulk assign title missing');
+  assertContains(textOf(dialog), 'Lab results to assign: 2. Patients affected: 1.', 'bulk assign must count results and patients');
+  await clickButton(document.getElementById('app-dialog-actions'), 'Assign');
+  await settle(80);
+
+  const posts = calls.filter((call) => call.init.method === 'POST' && call.url.includes('/api/v1/lab-reviews/'));
+  assertEqualLocal(posts.length, 2, 'bulk assign must POST per non-reviewed selected row');
+  assert(posts.every((call) => JSON.parse(call.init.body).doctor_id === 'u1'), 'bulk assign must send chosen doctor');
+  assert(!posts.some((call) => call.url.includes('assign-3')), 'reviewed row must be skipped by bulk assign');
+  assertEqualLocal(listCalls, 2, 'bulk assign must reload the list once');
+  assertContains(textOf(document.getElementById('lab-reviews-status')), 'Bulk update finished: 2 succeeded, 0 failed.', 'bulk assign summary wrong');
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, true, 'bulk assign success must clear selection bar');
+  assertContains(textOf(region), 'Dr Ada Example', 'bulk assign assignee update missing');
 });
 
 await check('patient Timeline tab loads merged events, filters and read-only note dialog', async () => {

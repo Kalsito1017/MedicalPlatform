@@ -26,7 +26,7 @@
 import * as aiCitations from './ai-citations.js?v=20261203g';
 import * as aiJobs from './ai-jobs.js';
 import * as api from './api.js';
-import * as aiThreads from './ai-threads.js';
+import * as aiThreads from './ai-threads.js?v=20261225a';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
@@ -76,6 +76,8 @@ const state = {
   recentTotal: 0,
   recentLimit: 20,
   drawerOpen: false,
+  historyMenuOpen: false,
+  toolbarMenuOpen: false,
   railCollapsed: false,
   readingExpanded: false,
   preExpandRailCollapsed: false,
@@ -90,6 +92,41 @@ function setHistoryStatus(message) {
 function setAiStatus(message) {
   const status = document.getElementById('ai-status');
   if (status) status.textContent = message;
+}
+
+function refreshStaticCopy() {
+  const title = document.getElementById('ai-empty-title');
+  if (title) title.textContent = i18n.t('How can I help?');
+  const subtitle = document.getElementById('ai-empty-subtitle');
+  if (subtitle) {
+    subtitle.textContent = i18n.t(
+      'Ask about patient records, laboratory results, or medical information.',
+    );
+  }
+  const disclaimer = document.getElementById('ai-disclaimer');
+  if (disclaimer) {
+    disclaimer.textContent = i18n.t(
+      'AI responses may be incomplete or inaccurate. Verify against source records before clinical use.',
+    );
+  }
+  const historyMenuButton = document.getElementById('ai-history-menu-button');
+  if (historyMenuButton) {
+    const label = i18n.t('Conversation options');
+    historyMenuButton.setAttribute('aria-label', label);
+    historyMenuButton.setAttribute('title', label);
+  }
+  const toolbarMenuButton = document.getElementById('ai-toolbar-menu-button');
+  if (toolbarMenuButton) {
+    const label = i18n.t('Workspace options');
+    toolbarMenuButton.setAttribute('aria-label', label);
+    toolbarMenuButton.setAttribute('title', label);
+  }
+  const attach = document.getElementById('ai-attach');
+  if (attach) {
+    const label = i18n.t('Attachments are not available in AI Assistant');
+    attach.setAttribute('aria-label', label);
+    attach.setAttribute('title', label);
+  }
 }
 
 function focusComposerInput() {
@@ -591,14 +628,16 @@ function renderSuggestedQuestions() {
   if (!host) return;
   ui.clear(host);
   for (const question of SUGGESTED_QUESTIONS) {
+    const label = i18n.t(question);
     host.append(ui.el('button', {
-      class: 'chip chip--action hit-slop',
+      class: 'chip chip--action hit-slop ai-suggestion',
       type: 'button',
-      text: question,
+      text: label,
+      'data-suggestion': question,
       onClick: () => {
         const input = document.getElementById('ai-question');
         if (!input) return;
-        input.value = i18n.t(question);
+        input.value = label;
         syncQuestionCounter();
         if (typeof input.focus === 'function') input.focus();
       },
@@ -715,14 +754,19 @@ function showEmptyState() {
   if (!region) return;
   ui.clear(region);
   state.messages = [];
+  refreshStaticCopy();
   setSuggestionsVisible(true);
   renderSuggestedQuestions();
-  scrollToBottom();
+  region.scrollTop = 0;
 }
 
 function setSuggestionsVisible(visible) {
   const suggestions = document.getElementById('ai-suggestions');
   if (suggestions) suggestions.hidden = !visible;
+  const empty = document.getElementById('ai-empty-state');
+  if (empty) empty.hidden = !visible;
+  const workspace = document.getElementById('ai-workspace');
+  if (workspace) workspace.classList.toggle('is-empty', Boolean(visible));
 }
 
 function chatScrollRegion() {
@@ -871,6 +915,60 @@ function drawerBreakpointMatches() {
   }
 }
 
+function compactToolbarMatches() {
+  try {
+    return Boolean(
+      typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(max-width: 620px)').matches,
+    );
+  } catch {
+    return false;
+  }
+}
+
+function detachNode(node) {
+  if (!node) return;
+  const parent = node.parentNode || node.parent;
+  if (parent && typeof parent.removeChild === 'function') {
+    try {
+      parent.removeChild(node);
+    } catch {
+      // Moving a detached node is already complete.
+    }
+  }
+}
+
+function syncCompactToolbar() {
+  const compact = compactToolbarMatches();
+  const menu = document.getElementById('ai-toolbar-menu');
+  const userArea = document.getElementById('user-area');
+  if (!menu || !userArea) return;
+  const language = userArea.querySelector('.language-switcher');
+  const theme = userArea.querySelector('.theme-switcher');
+  if (compact) {
+    if (language && (language.parentNode || language.parent) !== menu) {
+      detachNode(language);
+      menu.append(language);
+    }
+    if (theme && (theme.parentNode || theme.parent) !== menu) {
+      detachNode(theme);
+      menu.append(theme);
+    }
+    return;
+  }
+  const chip = userArea.querySelector('.user-chip');
+  for (const node of [language, theme]) {
+    if (!node || (node.parentNode || node.parent) === userArea) continue;
+    detachNode(node);
+    if (chip && typeof userArea.insertBefore === 'function') {
+      userArea.insertBefore(node, chip);
+    } else {
+      userArea.append(node);
+    }
+  }
+}
+
 function setBackgroundInert(active) {
   for (const selector of ['.ai-page-card', '.page-header', '.topbar', '.sidebar']) {
     const node = document.querySelector(selector);
@@ -878,6 +976,53 @@ function setBackgroundInert(active) {
     if (active) node.setAttribute('inert', '');
     else node.removeAttribute('inert');
   }
+}
+
+function containsNode(container, target) {
+  if (!container || !target) return false;
+  if (typeof container.contains === 'function') return container.contains(target);
+  return container === target;
+}
+
+function setHistoryMenuOpen(open, { focus = false } = {}) {
+  const next = Boolean(open);
+  if (next) setToolbarMenuOpen(false, { focus: false });
+  state.historyMenuOpen = next;
+  const menu = document.getElementById('ai-history-menu');
+  const trigger = document.getElementById('ai-history-menu-button');
+  if (menu) menu.hidden = !next;
+  if (trigger) trigger.setAttribute('aria-expanded', next ? 'true' : 'false');
+  if (next && focus) {
+    const clear = document.getElementById('ai-history-clear');
+    if (clear && typeof clear.focus === 'function') clear.focus();
+  }
+}
+
+function setToolbarMenuOpen(open, { focus = false } = {}) {
+  const next = Boolean(open);
+  if (next) setHistoryMenuOpen(false, { focus: false });
+  state.toolbarMenuOpen = next;
+  const menu = document.getElementById('ai-toolbar-menu');
+  const trigger = document.getElementById('ai-toolbar-menu-button');
+  if (menu) menu.hidden = !next;
+  if (trigger) trigger.setAttribute('aria-expanded', next ? 'true' : 'false');
+  if (next && focus) {
+    const reading = document.getElementById('ai-reading-toggle');
+    if (reading && typeof reading.focus === 'function') reading.focus();
+  }
+}
+
+function closeAiMenus() {
+  let closed = false;
+  if (state.historyMenuOpen) {
+    setHistoryMenuOpen(false);
+    closed = true;
+  }
+  if (state.toolbarMenuOpen) {
+    setToolbarMenuOpen(false);
+    closed = true;
+  }
+  return closed;
 }
 
 function updateRailToggle() {
@@ -966,6 +1111,7 @@ function toggleConversations() {
 }
 
 function setDrawerOpen(open, { focus = true } = {}) {
+  if (!open) closeAiMenus();
   const sidebar = document.getElementById('ai-history');
   const backdrop = document.getElementById('ai-rail-backdrop');
   const close = document.getElementById('ai-history-close');
@@ -1050,7 +1196,6 @@ function closeDrawer({ restoreFocus = true } = {}) {
 const THREAD_TIME_GROUPS = [
   { key: 'today', label: 'Today' },
   { key: 'yesterday', label: 'Yesterday' },
-  { key: 'previous7', label: 'Previous 7 days' },
   { key: 'older', label: 'Older' },
 ];
 
@@ -1059,10 +1204,8 @@ function threadGroupKey(thread, now = new Date()) {
   if (!Number.isFinite(stamp)) return 'older';
   const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const startYesterday = startToday - 86400000;
-  const startPrevious7 = startToday - 7 * 86400000;
   if (stamp >= startToday) return 'today';
   if (stamp >= startYesterday) return 'yesterday';
-  if (stamp >= startPrevious7) return 'previous7';
   return 'older';
 }
 
@@ -1523,6 +1666,7 @@ async function openBackgroundDeepLink() {
 async function selectThread(thread) {
   if (!thread || !thread.id) return;
   const threadId = String(thread.id);
+  closeAiMenus();
   resetAiVoice();
   if (state.selectedThreadId === threadId && (
     state.messages.length > 0
@@ -1587,8 +1731,11 @@ async function selectThread(thread) {
 
 function newChat() {
   if (state.denied) return;
+  closeAiMenus();
   rememberScrollPosition();
   resetAiVoice();
+  const input = document.getElementById('ai-question');
+  if (input) input.value = '';
   state.generation += 1;
   state.threadLoadSeq += 1;
   state.loadingThreadId = null;
@@ -1605,6 +1752,7 @@ function newChat() {
   showEmptyState();
   renderThreadLists();
   closeDrawer({ restoreFocus: false });
+  syncQuestionCounter();
   focusComposerInput();
 }
 
@@ -1643,6 +1791,7 @@ async function deleteThread(thread) {
 }
 
 async function clearHistory() {
+  closeAiMenus();
   const confirmed = await ui.confirmDialog({
     title: i18n.t('Clear your question history?'),
     message: i18n.t('This permanently removes every saved question and answer from your account — all patients and general lookups. It cannot be undone.'),
@@ -1734,11 +1883,7 @@ async function askAssistant(
     created_at: new Date().toISOString(),
   };
   state.messages = [...state.messages, localUser];
-  if (region) {
-    const empty = region.querySelector('#ai-empty-state');
-    if (empty) ui.clear(region);
-    renderThreadMessages();
-  }
+  if (region) renderThreadMessages();
   const pending = region ? renderPendingTurn(region) : null;
   if (region) region.setAttribute('aria-busy', 'true');
 
@@ -1885,6 +2030,8 @@ async function askAssistant(
 function showAiDeniedState() {
   state.denied = true;
   state.messages = [];
+  closeAiMenus();
+  setSuggestionsVisible(false);
   const form = document.getElementById('ai-question-form');
   if (form) form.hidden = true;
   const sidebar = document.getElementById('ai-history');
@@ -1930,11 +2077,29 @@ function initAiPage(user) {
 
   document.getElementById('ai-history-toggle')?.addEventListener('click', toggleConversations);
   document.getElementById('ai-history-close')?.addEventListener('click', () => closeDrawer());
-  document.getElementById('ai-rail-collapse')?.addEventListener('click', () => setRailCollapsed(true, { focus: true }));
-  document.getElementById('ai-reading-toggle')?.addEventListener('click', () => setReadingExpanded(!state.readingExpanded, { focus: true }));
+  document.getElementById('ai-history-menu-button')?.addEventListener('click', () => {
+    setToolbarMenuOpen(false);
+    setHistoryMenuOpen(!state.historyMenuOpen, { focus: true });
+  });
+  document.getElementById('ai-toolbar-menu-button')?.addEventListener('click', () => {
+    setHistoryMenuOpen(false);
+    setToolbarMenuOpen(!state.toolbarMenuOpen, { focus: true });
+  });
+  document.getElementById('ai-rail-collapse')?.addEventListener('click', () => {
+    closeAiMenus();
+    setRailCollapsed(true, { focus: true });
+  });
+  document.getElementById('ai-reading-toggle')?.addEventListener('click', () => {
+    const next = !state.readingExpanded;
+    setReadingExpanded(next, { focus: false });
+    setToolbarMenuOpen(false);
+    const trigger = document.getElementById('ai-toolbar-menu-button');
+    if (trigger && typeof trigger.focus === 'function') trigger.focus();
+  });
   document.getElementById('ai-rail-backdrop')?.addEventListener('click', () => closeDrawer());
   document.getElementById('ai-new-conversation')?.addEventListener('click', newChat);
   document.getElementById('ai-history-clear')?.addEventListener('click', () => {
+    closeAiMenus();
     void clearHistory();
   });
   document.getElementById('ai-load-more')?.addEventListener('click', () => {
@@ -1954,18 +2119,48 @@ function initAiPage(user) {
     if (state.searchTimer && typeof state.searchTimer.unref === 'function') state.searchTimer.unref();
   });
 
+  document.addEventListener('click', (event) => {
+    if (!event) return;
+    const target = event.target;
+    if (state.historyMenuOpen) {
+      const trigger = document.getElementById('ai-history-menu-button');
+      const menu = document.getElementById('ai-history-menu');
+      if (!containsNode(trigger, target) && !containsNode(menu, target)) {
+        setHistoryMenuOpen(false);
+      }
+    }
+    if (state.toolbarMenuOpen) {
+      const trigger = document.getElementById('ai-toolbar-menu-button');
+      const menu = document.getElementById('ai-toolbar-menu');
+      if (!containsNode(trigger, target) && !containsNode(menu, target)) {
+        setToolbarMenuOpen(false);
+      }
+    }
+  });
   document.addEventListener('keydown', (event) => {
-    if (event && event.key === 'Escape' && state.drawerOpen) {
-      event.preventDefault();
+    if (!event || event.key !== 'Escape') return;
+    if (state.historyMenuOpen) {
+      if (event.preventDefault) event.preventDefault();
+      setHistoryMenuOpen(false);
+      const trigger = document.getElementById('ai-history-menu-button');
+      if (trigger && typeof trigger.focus === 'function') trigger.focus();
+      return;
+    }
+    if (state.toolbarMenuOpen) {
+      if (event.preventDefault) event.preventDefault();
+      setToolbarMenuOpen(false);
+      const trigger = document.getElementById('ai-toolbar-menu-button');
+      if (trigger && typeof trigger.focus === 'function') trigger.focus();
+      return;
+    }
+    if (state.drawerOpen) {
+      if (event.preventDefault) event.preventDefault();
       closeDrawer();
     }
   });
 
   input.addEventListener('input', () => {
     syncQuestionCounter();
-    // Once the doctor starts a draft, the suggestion strip is no longer useful
-    // and would steal height from the transcript/composer on short screens.
-    setSuggestionsVisible(!state.messages.length && !input.value.trim());
   });
   input.addEventListener('keydown', onComposerKeydown);
   document.getElementById('ai-submit')?.addEventListener('click', () => {
@@ -1994,6 +2189,8 @@ function initAiPage(user) {
   commandMenu.initCommandMenu({ user, commands: suggestions });
   prefetch.warmModules(['assets/js/patient.js', 'assets/js/patients.js']);
 
+  refreshStaticCopy();
+  syncCompactToolbar();
   initAiVoice(auth.hasPermission(user, 'appointment:write'));
   showEmptyState();
   renderThreadLists();
@@ -2008,6 +2205,7 @@ function initAiPage(user) {
   syncQuestionCounter();
 
   document.addEventListener('medicore:languagechange', () => {
+    refreshStaticCopy();
     if (state.denied) {
       showAiDeniedState();
       return;
@@ -2020,7 +2218,10 @@ function initAiPage(user) {
   });
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-    window.addEventListener('resize', syncDrawerMode);
+    window.addEventListener('resize', () => {
+      syncCompactToolbar();
+      syncDrawerMode();
+    });
   }
 }
 

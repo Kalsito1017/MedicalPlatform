@@ -108,7 +108,6 @@ Without that approval, Phases 1–9 remain blocked.
 | `db` | `postgres:16-alpine` | **`5432:5432` on all interfaces** | always | `pg_isready`; app waits for `service_healthy` | named volume `postgres_data` on the Docker host (EBS-backed if the host volume is EBS) |
 | `app` | `backend/Dockerfile`; non-root `app` UID 10001 | **`8000:8000` on all interfaces** | always | `/health/ready` via `scripts/healthcheck.py`; depends on healthy `db` | stateless; image serves API + static frontend |
 | `speech` | `speech/Dockerfile`; non-root `speech` UID 10001 | none; `expose: 8080` only | `speech` | `/health`; 8 CPU / 2 GiB defaults | model baked into image |
-| `speech-fast` | `speech/Dockerfile`; `base-q5_1` | none; `expose: 8080` only | `speech` | `/health`; 12 CPU / 1 GiB defaults | model baked into image |
 | `cloudflared` | `cloudflare/cloudflared:latest` | none | tunnel overlay | `depends_on: app: service_healthy`; no healthcheck | token from environment |
 
 Startup and data behaviour:
@@ -134,17 +133,15 @@ Startup and data behaviour:
    `APP_PORT=127.0.0.1:8000` and `POSTGRES_PORT=127.0.0.1:5432`, or add an AWS
    Compose overlay that removes the host `ports` entirely. The tunnel only
    needs `app:8000` on the private Docker network.
-2. **`speech` and `speech-fast` CPU defaults are sized for the 16-CPU local
-   host**, not a 2-vCPU EC2 instance. `WHISPER_CPUS=8`, `WHISPER_THREADS=8`,
-   `WHISPER_FAST_CPUS=12`, and `WHISPER_FAST_THREADS=12` must be reduced to the
+2. **`speech` CPU defaults are sized for the 16-CPU local host**, not a 2-vCPU
+   EC2 instance. `WHISPER_CPUS=8` and `WHISPER_THREADS=8` must be reduced to the
    EC2 quota (start at 2/2) and measured. Oversubscription increases latency
    and memory pressure.
-3. **The approved speech model is large.** Local measurements: Q8_0 main
-   container ~1.0 GiB idle and up to ~2.0 GiB cgroup peak; `base-q5_1` fast
-   container ~0.2 GiB. App ~0.09 GiB, PostgreSQL ~0.08 GiB, cloudflared small.
-   A 4 GiB host is tight but potentially workable with `speech-fast` disabled
-   first; a 2 GiB host cannot run the approved Q8 stack. Do **not** solve this
-   with a large swap file or by silently switching to Base.
+3. **The approved speech model is large.** Local measurements: Q8_0 container
+   ~1.0 GiB idle and up to ~2.0 GiB cgroup peak. App ~0.09 GiB, PostgreSQL
+   ~0.08 GiB, cloudflared small. A 4 GiB host is tight; a 2 GiB host cannot run
+   the approved Q8 stack. Do **not** solve this with a large swap file or by
+   silently switching to Base.
 4. **The previous AWS runbook recommended 2 GB + Base + swap.** That conflicted
    with the repository's approved `large-v3-turbo-q8_0` guidance and the
    requirement not to silently degrade Bulgarian recognition. This report and
@@ -222,8 +219,7 @@ flowchart LR
   unrestricted SSH.
 - Cloudflare named tunnel → `http://app:8000`; only outbound 7844 TCP/UDP and
   443.
-- `speech-fast` is optional and is the first service to disable if the 4 GiB
-  host is unstable. `VOICE_MAX_CONCURRENT_INFERENCES=1` remains.
+- `VOICE_MAX_CONCURRENT_INFERENCES=1` remains.
 - Do **not** add a second large multilingual model for a Bulgarian fast route:
   the 2026-12-04 50-phrase benchmark measured a reduced-context Q8 profile and
   rejected it for critical-fact/number regressions (see
@@ -243,7 +239,6 @@ not a 2-vCPU latency claim):
 | `app` | ~89 MiB |
 | `db` | ~80 MiB |
 | `speech` (Q8_0) | ~1.04 GiB idle; cgroup peak ~1.83–1.99 GiB |
-| `speech-fast` (Base Q5_1) | ~206 MiB |
 | `cloudflared` | not measured; expect a small tens-of-MiB footprint |
 
 The four application/speech containers therefore need roughly **2.2–2.3 GiB**
@@ -301,10 +296,9 @@ the plan can bill the payment method.
    explicitly.
 5. Configure `.env` with `APP_ENV=production`, the exact HTTPS origin, loopback
    or removed host ports, 2/2 speech threads, and `VOICE_MAX_CONCURRENT_INFERENCES=1`.
-6. Benchmark the full stack on the 4 GiB instance. If unstable: disable
-   `speech-fast`, then reduce concurrency/resources, then disable self-hosted
-   speech. Do not add a large swap file or silently downgrade the Bulgarian
-   model.
+6. Benchmark the full stack on the 4 GiB instance. If unstable: reduce
+   concurrency/resources, then disable self-hosted speech. Do not add a large
+   swap file or silently downgrade the Bulgarian model.
 7. Start the named Cloudflare Tunnel; verify the public hostname and SSE.
 8. Run backend/frontend tests, security scan, Docker E2E, login/RBAC/clinical
    flows, Bulgarian/English speech, restart persistence, and a backup restore.
@@ -334,11 +328,9 @@ credits, or cannot use the candidate instance:
 - `git status --short` preserved the existing uncommitted session, voice and
   documentation work; no reset/checkout was performed.
 - `docker compose config --services` → `db`, `app`.
-- `docker compose --profile speech config --services` → `db`, `speech`,
-  `speech-fast`, `app`.
+- `docker compose --profile speech config --services` → `db`, `speech`, `app`.
 - `docker ps` confirms the local app and DB publish `0.0.0.0:8000` /
-  `0.0.0.0:5432` by default, while `speech` and `speech-fast` publish no host
-  port. This is the basis for the loopback/overlay requirement above.
+  `0.0.0.0:5432` by default, while `speech` publishes no host port. This is the basis for the loopback/overlay requirement above.
 - `APP_PORT=127.0.0.1:8000 POSTGRES_PORT=127.0.0.1:5432 docker compose config`
   resolves both host bindings to `host_ip: 127.0.0.1`.
 - With the tunnel overlay and a dummy token, `docker compose ... config

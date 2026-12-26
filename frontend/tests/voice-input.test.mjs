@@ -299,7 +299,7 @@ await check('voice-input no-speech offers Record again instead of retrying the s
       surfaceHost: document.getElementById('voice-surface'),
       transcribe: async () => {
         transcribeCalls += 1;
-        return { text: '', language: 'en', model: 'base-q5_1' };
+        return { text: '', language: 'en', model: 'large-v3-turbo-q8_0' };
       },
     });
     const surface = document.getElementById('voice-input-surface');

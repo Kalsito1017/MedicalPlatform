@@ -139,7 +139,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css"',
+    'href="/assets/css/styles.css?v=20261225g"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -165,7 +165,7 @@ await check('demo staff portraits are local and role-aware', async () => {
     );
     assert(exists, `missing doctor portrait ${file}`);
   }
-  for (const file of ['admin-1.jpg', 'doctor-1.jpg', 'nurse-1.jpg']) {
+  for (const file of ['admin-1.jpg', 'doctor-1.jpg', 'nurse-1.jpg', 'doctor-2.jpg', 'doctor-3.jpg', 'nurse-2.jpg', 'nurse-3.jpg']) {
     const exists = await readFile(path.join(frontendRoot, 'assets', 'images', 'staff', file)).then(
       () => true,
       () => false,
@@ -178,8 +178,12 @@ await check('demo staff portraits are local and role-aware', async () => {
   assert(uiSource.includes("roles.includes('doctor')"), 'doctor fallback portraits must be gated on the doctor role');
   assert(uiSource.includes('assets/images/doctors/doctor-1.jpg'), 'doctor portrait pool missing');
   assert(uiSource.includes('assets/images/staff/admin-1.jpg'), 'seeded admin portrait missing');
-  assert(uiSource.includes('assets/images/staff/doctor-1.jpg'), 'seeded doctor portrait missing');
-  assert(uiSource.includes('assets/images/staff/nurse-1.jpg'), 'seeded nurse portrait missing');
+  assert(uiSource.includes('assets/images/staff/doctor-1.jpg'), 'seeded doctor 1 portrait missing');
+  assert(uiSource.includes('assets/images/staff/doctor-2.jpg'), 'seeded doctor 2 portrait missing');
+  assert(uiSource.includes('assets/images/staff/doctor-3.jpg'), 'seeded doctor 3 portrait missing');
+  assert(uiSource.includes('assets/images/staff/nurse-1.jpg'), 'seeded nurse 1 portrait missing');
+  assert(uiSource.includes('assets/images/staff/nurse-2.jpg'), 'seeded nurse 2 portrait missing');
+  assert(uiSource.includes('assets/images/staff/nurse-3.jpg'), 'seeded nurse 3 portrait missing');
 });
 
 await check('the repeated full-width page footer is removed', async () => {
@@ -400,6 +404,17 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-voice-surface-host"',
     'id="ai-voice-preview"',
     'assets/css/voice-input.css',
+    'id="ai-empty-state"',
+    'id="ai-empty-title"',
+    'id="ai-empty-subtitle"',
+    'How can I help?',
+    'Ask about patient records, laboratory results, or medical information.',
+    'id="ai-history-menu-button"',
+    'id="ai-history-menu"',
+    'id="ai-toolbar-menu-button"',
+    'id="ai-toolbar-menu"',
+    'id="ai-attach"',
+    'id="ai-disclaimer"',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
@@ -474,8 +489,25 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   for (const marker of ['titleHint', 'onRename', 'ai-thread__rename']) {
     assert(threadsSource.includes(marker), `AI conversation rail missing ${marker}`);
   }
-  for (const marker of ['renderRecentThreadGroups', 'Previous 7 days', 'Rename conversation', 'titleHint']) {
+  for (const marker of ['renderRecentThreadGroups', 'Today', 'Yesterday', 'Older', 'Rename conversation', 'titleHint', 'setHistoryMenuOpen', 'setToolbarMenuOpen']) {
     assert(assistant.includes(marker), `AI conversation management missing ${marker}`);
+  }
+  assert(!assistant.includes('Previous 7 days'), 'conversation groups must be Today, Yesterday and Older');
+  const refinement = css.slice(css.lastIndexOf('AI Assistant — minimal dark clinical workspace'));
+  for (const marker of [
+    'body.ai-viewport-page',
+    '--color-canvas: #070d19',
+    '.ai-empty-state',
+    'grid-template-columns: repeat(2, minmax(0, 1fr))',
+    '.ai-rail__menu',
+    '.ai-toolbar-menu',
+    '.ai-composer__attach',
+    '.ai-disclaimer',
+    'background-image: none',
+    '@media (max-width: 1180px)',
+    '@media (max-width: 620px)',
+  ]) {
+    assert(refinement.includes(marker), `AI dark clinical workspace CSS missing ${marker}`);
   }
   const citationSource = await readFile(path.join(jsDir, 'ai-citations.js'), 'utf8');
   for (const marker of ['citation.label', 'citation.detail']) {
@@ -492,6 +524,52 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   ]) {
     assert(assistant.includes(marker), `AI reading-first layout missing ${marker}`);
   }
+});
+
+await check('AI Patient and AI Assistant composers use the compact input-field size', async () => {
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  const patientStart = css.indexOf('/* --------------------------------------- AI Patient compact height budget');
+  const patientEnd = css.indexOf('/* ------------------------------------------------------------------ My Day */');
+  assert(patientStart > 0 && patientEnd > patientStart, 'AI Patient composer block missing');
+  const patientCss = css.slice(patientStart, patientEnd);
+  for (const marker of [
+    'max-width: calc(45rem + 2 * var(--space-5));',
+    'padding: 0.25rem;',
+    'min-height: 2.1rem;',
+    'max-height: 6.5rem;',
+    '.ai-panel .ai-send,',
+    '.ai-panel .voice-input__orb {',
+    'width: 2.35rem;',
+    'height: 2.35rem;',
+  ]) {
+    assert(patientCss.includes(marker), `AI Patient composer missing compact sizing ${marker}`);
+  }
+  assert(!patientCss.includes('min-height: 3.75rem;'), 'AI Patient textarea must not keep the tall minimum height');
+  assert(!patientCss.includes('max-width: calc(66rem + 2 * var(--space-5));'),
+    'AI Patient composer must not span the full 66rem reading column');
+  assert(!patientCss.includes('max-width: calc(68rem + 2 * var(--space-5));'),
+    'AI Patient expanded composer must stay compact');
+
+  const assistantStart = css.lastIndexOf('AI Assistant — minimal dark clinical workspace');
+  assert(assistantStart > 0, 'AI Assistant workspace CSS block missing');
+  const assistantCss = css.slice(assistantStart);
+  const composerStart = assistantCss.indexOf('/* ------------------------------------------------------------ composer */');
+  assert(composerStart > 0, 'AI Assistant composer block missing');
+  const composerCss = assistantCss.slice(composerStart);
+  for (const marker of [
+    'max-width: calc(720px + 2 * 24px);',
+    'min-height: 2rem;',
+    'padding: 6px 2px;',
+    'gap: 5px;',
+    'width: 2.35rem;',
+    'height: 2.35rem;',
+  ]) {
+    assert(composerCss.includes(marker), `AI Assistant composer missing compact sizing ${marker}`);
+  }
+  assert(!composerCss.includes('max-width: calc(820px + 2 * 24px);'),
+    'AI Assistant composer must not keep the 820px field width');
+  assert(!composerCss.includes('max-width: calc(940px + 2 * 24px);'),
+    'AI Assistant expanded composer must stay compact');
 });
 
 await check('appointments uses a full-width calendar and guarded voice modal', async () => {
@@ -867,11 +945,70 @@ await check('favicon and web manifest configuration is complete', async () => {
     'assets/images/favicon-32x32.png',
     'assets/images/favicon-192x192.png',
     'assets/images/favicon-512x512.png',
+    'assets/images/favicon-maskable-192x192.png',
+    'assets/images/favicon-maskable-512x512.png',
     'assets/images/og-medicore.png',
   ]) {
     const exists = await readFile(path.join(frontendRoot, rel)).then(() => true, () => false);
     assert(exists, `missing public asset ${rel}`);
   }
+});
+
+await check('new gradient cross/ECG icon is wired through favicons, manifest and brand marks', async () => {
+  const svg = await readFile(path.join(frontendRoot, 'assets', 'images', 'favicon.svg'), 'utf8');
+  for (const marker of [
+    'linearGradient',
+    'id="mc-bg"',
+    'id="mc-pulse"',
+    'id="mc-cross-clip"',
+    '#43cbf5',
+    '#6d47f4',
+    'M86 256h66l44-60 52 131 42-100 29 29h107',
+    'rx="112"',
+  ]) {
+    assert(svg.includes(marker), `new favicon.svg missing ${marker}`);
+  }
+  assert(!svg.includes('M16 7v18M7 16h18'), 'legacy plus-only favicon must be replaced');
+  for (const [rel, width, height] of [
+    ['apple-touch-icon.png', 180, 180],
+    ['assets/images/favicon-16x16.png', 16, 16],
+    ['assets/images/favicon-32x32.png', 32, 32],
+    ['assets/images/favicon-192x192.png', 192, 192],
+    ['assets/images/favicon-512x512.png', 512, 512],
+    ['assets/images/favicon-maskable-192x192.png', 192, 192],
+    ['assets/images/favicon-maskable-512x512.png', 512, 512],
+    ['assets/images/og-medicore.png', 1200, 630],
+  ]) {
+    const bytes = await readFile(path.join(frontendRoot, rel));
+    assert(bytes.subarray(1, 4).toString() === 'PNG', `${rel}: not a PNG`);
+    assert(bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height,
+      `${rel}: expected ${width}x${height}`);
+  }
+  const ico = await readFile(path.join(frontendRoot, 'favicon.ico'));
+  assert(ico.readUInt16LE(0) === 0 && ico.readUInt16LE(2) === 1, 'favicon.ico header invalid');
+  assert(ico.readUInt16LE(4) >= 3, 'favicon.ico must contain 16/32/48 frames');
+  const manifest = JSON.parse(await readFile(path.join(frontendRoot, 'site.webmanifest'), 'utf8'));
+  const manifestIcons = Array.isArray(manifest.icons) ? manifest.icons : [];
+  for (const src of [
+    '/assets/images/favicon-192x192.png',
+    '/assets/images/favicon-512x512.png',
+    '/assets/images/favicon-maskable-192x192.png',
+    '/assets/images/favicon-maskable-512x512.png',
+    '/assets/images/favicon.svg',
+  ]) {
+    assert(manifestIcons.some((icon) => icon.src === src), `site.webmanifest missing ${src}`);
+  }
+  assert(manifestIcons.some((icon) => icon.purpose === 'maskable'), 'site.webmanifest missing maskable icons');
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(css.includes('.brand__mark-img'), 'brand mark image styling missing');
+  for (const file of htmlFiles) {
+    const source = await readFile(path.join(frontendRoot, file), 'utf8');
+    assert(source.includes('class="brand__mark-img"'), `${file}: missing new brand mark image`);
+    assert(source.includes('src="/assets/images/favicon.svg"'), `${file}: brand mark icon path missing`);
+    assert(!source.includes('d="M16 7v18M7 16h18"'), `${file}: legacy plus-only brand mark remains`);
+  }
+  const uiSource = await readFile(path.join(jsDir, 'ui.js'), 'utf8');
+  assert(uiSource.includes("assets/images/favicon.svg"), 'assistant identity image must use the new favicon');
 });
 
 await check('every rendered image has an alt attribute', async () => {
@@ -1440,20 +1577,96 @@ await check('admin.html: active sessions and role permission dropdown present', 
   assert(!source.includes('id="permissions-section"'), 'role permissions must not occupy a separate page section');
 });
 
-await check('lab-reviews.html: abnormal lab inbox and filters present', async () => {
+await check('lab-reviews.html: triage table, status tabs, filters and bulk bar present', async () => {
   const source = await readFile(path.join(frontendRoot, 'lab-reviews.html'), 'utf8');
   for (const marker of [
+    'id="lab-review-status-tabs"',
+    'id="lab-review-tab-active"',
+    'id="lab-review-tab-open"',
+    'id="lab-review-tab-acknowledged"',
+    'id="lab-review-tab-followed-up"',
+    'id="lab-review-tab-reviewed"',
+    'id="lab-review-tab-all"',
+    'id="lab-review-count-active"',
     'id="lab-review-filter-form"',
-    'id="lab-review-status"',
-    'id="lab-review-assigned"',
+    'id="lab-review-q"',
     'id="lab-review-flag"',
+    'id="lab-review-test"',
+    'id="lab-review-assigned"',
+    'id="lab-review-from"',
+    'id="lab-review-to"',
+    'id="lab-review-apply"',
+    'id="lab-review-clear"',
+    'id="lab-review-bulk"',
+    'id="lab-review-bulk-count"',
+    'id="lab-review-bulk-ack"',
+    'id="lab-review-bulk-doctor"',
+    'id="lab-review-bulk-assign"',
+    'id="lab-review-bulk-clear"',
+    'id="lab-reviews-loading"',
     'id="lab-reviews-region"',
     'id="lab-reviews-pagination"',
     'id="lab-reviews-status"',
+    'id="lab-review-results-heading"',
+    'role="tablist"',
+    'role="search"',
+    'Workflow triage only — results are never interpreted automatically.',
     'Abnormal lab worklist',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
+  assert(!source.includes('id="lab-review-status"'), 'status dropdown must be removed');
+  assert(!source.includes('id="lab-review-counts"'), 'standalone counts text must be removed');
+  assert(!source.includes('Review abnormal laboratory results, assign them to a doctor and create linked follow-ups.'),
+    'longer lab-review lede must be removed');
+  assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
+    'workflow-order explanation paragraph must be removed');
+  assert(source.includes('styles.css?v=20261225g'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('lab-reviews.js?v=20261225d'), 'lab-review JS cache token must be bumped');
+
+  const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
+  for (const marker of [
+    "addEventListener('change'",
+    "addEventListener('input'",
+    'lab-review-apply',
+    'lab-review-bulk',
+    'lab-review-select-all',
+    'lab-review-details-toggle',
+    'aria-expanded',
+    'defaultFollowUpDueDate',
+    "CLINIC_TIMEZONE = 'Europe/Sofia'",
+    'Acknowledge selected results?',
+    'Assign selected results?',
+    'Lab results to acknowledge: {results}. Patients affected: {patients}.',
+    'Bulk update finished: {succeeded} succeeded, {failed} failed.',
+    'No eligible results selected.',
+  ]) {
+    assert(js.includes(marker), `lab-reviews.js missing ${marker}`);
+  }
+  assert(!js.includes("getElementById('lab-review-status')"), 'lab-reviews.js must not read the removed status dropdown');
+  assert(!js.includes('toISOString().slice(0, 10)'), 'lab-reviews.js must not derive a default date from UTC ISO');
+  assert(!js.includes('lab-review-card'), 'lab-reviews.js must not render result cards');
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.lab-review-tabs',
+    '.lab-review-filter-bar',
+    '.lab-review-bulk',
+    '.lab-review-table',
+    '.lab-review-flag',
+    '.lab-review-status',
+    '.lab-review-details-row',
+    '.lab-review-details-toggle',
+    '.lab-review-action-reason',
+    '.lab-review-checkbox',
+    '.table-stack',
+    '--color-primary-soft-border',
+    '@media (max-width: 620px)',
+    'min-height: 44px',
+  ]) {
+    assert(css.includes(marker), `lab-review CSS missing ${marker}`);
+  }
+  assert(!css.includes('.lab-review-card'), 'legacy lab-review card CSS must be removed');
+  assert(!css.includes('.lab-review-list'), 'legacy lab-review list CSS must be removed');
 });
 
 await check('patient.html: print / save-as-PDF action and print container present', async () => {

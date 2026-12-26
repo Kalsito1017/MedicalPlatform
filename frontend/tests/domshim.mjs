@@ -389,6 +389,8 @@ export function fixture(document, ids, { aboutButtons = 1 } = {}) {
       node.setAttribute(key, value);
     }
     if (spec.text != null) node.textContent = spec.text;
+    if (spec.hidden != null) node.hidden = Boolean(spec.hidden);
+    if (spec.disabled != null) node.disabled = Boolean(spec.disabled);
     for (const child of spec.children || []) node.append(build(child));
     return node;
   };
