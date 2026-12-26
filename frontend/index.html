@@ -30,7 +30,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <script src="assets/js/theme-init.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css">
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261226i">
   <!-- Pre-rendering: module warm-up for the shared graph (no execution, no external
        resources; see DESIGN.md "Pre-rendering and intent prefetch"). -->
   <link rel="modulepreload" href="assets/js/ui.js">
@@ -55,9 +55,7 @@
 
     <header class="landing-header">
       <span class="brand brand--lg landing-brand" aria-label="MediCore Clinical Platform">
-        <span class="brand__mark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 32 32" focusable="false"><path d="M16 7v18M7 16h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>
-        </span>
+        <span class="brand__mark" aria-hidden="true"><img class="brand__mark-img" src="/assets/images/favicon.svg" alt="" width="24" height="24"></span>
         <span class="brand__text">
           <span class="brand__name">MediCore</span>
           <span class="brand__tag">Clinical Intelligence. Human Care.</span>
@@ -73,11 +71,6 @@
             <span class="landing-hero__line">MediCore <span class="landing-hero__dash" aria-hidden="true"></span></span>
             <span class="landing-hero__line">Clinical Platform</span>
           </h1>
-          <p class="lede landing-lede">
-            The role-aware clinical AI platform for modern care teams. Search
-            patients, lab results, and prescriptions — faster, smarter, with the
-            right answers in the right context.
-          </p>
         </section>
 
         <div class="landing-auth">
@@ -134,8 +127,6 @@
     <footer class="landing-footer">
       <div class="landing-footer__inner">
         <button type="button" class="link-button landing-footer__link" data-open-about>About MediCore</button>
-        <a class="landing-footer__link" href="privacy.html">Privacy</a>
-        <a class="landing-footer__link" href="terms.html">Terms</a>
       </div>
     </footer>
   </div>

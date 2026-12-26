@@ -23,16 +23,19 @@ removed entirely: "not a diagnosis or treatment recommendation", "not
 clinically validated / not a medical device / not for clinical use",
 "INFORMATIONAL ONLY" pills, "AI-generated insights for clinical review …"
 subtitles, quick-action caveats, and the About dialog's disclaimer content
-(the dialog is now a plain **About** panel: product name/version + links to the
-public Privacy Policy and Terms pages; the `data-open-about` hook is
-unchanged). AI assistant
+(the dialog is now a plain **About** panel showing only the MediCore product
+name and current version 1.0; the `data-open-about` hook is unchanged). AI
+assistant
 answers no longer carry an AI badge or a model footer at the time of that
 decision. The separate appointment-proposal card remains explicitly labelled
 **AI-generated** because it is a proposed clinical action awaiting human
 confirmation.
 
-On **2026-12-25 the owner reversed that part of the decision for AI answers
-only** — see "AI answer labelling (2026-12-25)" below. All other demo,
+On **2026-12-25 the owner briefly reversed that part of the decision for AI
+answers only**; on **2026-12-26 the AI-answer badge and caution were removed
+again**, restoring the original no-badge/no-caution AI-answer surface. The
+appointment-proposal card remains explicitly labelled **AI-generated** because
+it is a proposed clinical action awaiting confirmation. All other demo,
 synthetic, provenance and disclaimer de-marking remains in force.
 
 Internal documentation stays honest: `docs/API.md`, the backend, and the repo
@@ -50,22 +53,21 @@ word-bounded so "demographics" terminology is deliberately not matched.
 `terms.html` must state the synthetic-data scope, the absence of clinical
 approval, and clearly marked legal placeholders. They are excluded from the
 de-marking sweep and must be reviewed by qualified counsel before real use.
-Clinical and marketing surfaces remain de-marked except for the AI answer
-labelling below.
+Clinical and marketing surfaces remain de-marked.
 
-### AI answer labelling (owner, 2026-12-25)
+### AI answer labelling removed (owner, 2026-12-26)
 
-Reversing only the AI-answer portion of the 2026-10-30 de-marking decision,
-every AI answer — AI Patient, AI Assistant, saved history and threads — renders
-through `ui.assistantTurnHead()` and shows a visible **AI-generated** badge
-(`.badge--ai`) plus the short caution "AI answers may be incomplete or wrong."
+The 2026-12-25 AI-answer badge and caution were removed from
+`ui.assistantTurnHead()` on 2026-12-26. AI Patient, AI Assistant, saved history
+and threads render only the assistant avatar and **Assistant** name — no
+**AI-generated** badge and no "AI answers may be incomplete or wrong." caution.
 No model name or model footer is exposed. The appointment-proposal card remains
 labelled **AI-generated** because it is a proposed clinical action awaiting
 explicit confirmation. Demo/synthetic/provenance and broad disclaimer copy
 stays removed from all other surfaces; `privacy.html` and `terms.html` remain
 the legal exception. `tests/smoke.mjs` enforces the shared helper and the
-de-marking sweep, and the render tests assert the badge and caution on live
-answers, saved history and threads.
+de-marking sweep, and the render tests assert the badge and caution are absent
+from live answers, saved history and threads.
 
 ---
 
@@ -305,27 +307,38 @@ headings 700 weight, tight leading.
   icon, shown only with `patient:read`) — the standard MediCore app shell and
   topbar, with the AI workspace in the main column:
   - shell: the normal permission-filtered navigation sidebar and topbar. The
-    topbar keeps **Search & commands**, the real `#user-area` account chip
-    with language, theme and profile controls, and two compact icon-only AI
-    controls: **Conversations** (`#ai-history-toggle`) and **Expand view**
-    (`#ai-reading-toggle`), both with tooltips, translated accessible labels
-    and no vertical header band. The former large **Need help?** sidebar card
-    is removed; About/Privacy/Terms remain available as a compact bottom-left
-    legal link row in every app-shell page.
+    topbar keeps **Search & commands** and the real `#user-area` account chip
+    with language, theme and profile controls; there is no separate topbar AI
+    control and no vertical header band. There is no separate **Expand view**
+    control. The former large **Need help?**
+    sidebar card is removed; About/Privacy/Terms remain available as a compact
+    bottom-left legal link row in every app-shell page.
   - main column: no visible duplicate page heading and no gradient header
     band; the semantic `h1` is visually hidden and the card is labelled
-    `aria-label="AI Assistant"`. The two-pane workspace uses the full app
-    column with a 16px gutter and no 1520px cap. The conversation rail is a
-    controlled `clamp(250px, 18vw, 280px)`; it can be collapsed from its
-    **Collapse** control or the topbar **Conversations** icon, and reopened
-    from the same topbar control. The rail becomes the existing off-canvas
-    drawer below 1180px so it cannot squeeze the reading surface. The left rail
-    is the conversation history: **Conversations**, **New conversation**,
-    server-backed search, time groups (**Today**, **Yesterday**, **Previous 7
-    days**, **Older**), pinned threads when present, per-thread hover actions
-    for rename/pin/unpin/delete, **Load more**, and **Clear history**. Each row
-    shows the concise title, relative timestamp and message count; the selected
-    row is explicit. Threads are owner-scoped server conversations. Titles are
+    `aria-label="AI Assistant"`. The workspace uses the full app
+    column with a 16px gutter and no 1520px cap. A slim, theme-aware **icon rail**
+    (`.ai-icon-rail`, `#ai-icon-rail`, 56px wide on desktop, 52px on small
+    screens, 46px at ≤380px) sits on the left edge as in a chat app's collapsed
+    sidebar. It keeps only two icon-only controls with translated accessible
+    names and tooltips: **New conversation** (pencil-square) and the
+    sidebar toggle (`#ai-history-toggle`, panel icon) that opens the
+    conversation history panel. No brand mark, search, pinned-view or prompt
+    library controls appear in the rail. The rail and conversation panel are
+    one merged sidebar on desktop: the collapsed rail is 56px wide, and when
+    the `clamp(250px, 18vw, 280px)` history panel opens (**collapsed by default
+    on desktop**) it replaces the rail in the same single column, so the two
+    are never shown side by side. The panel header carries its own icon-only
+    close/collapse control (`#ai-history-close`) that returns to the rail
+    (there is no topbar toggle). Below 1180px the panel becomes an off-canvas
+    drawer over the reading surface while the icon rail stays visible. The left
+    panel is the conversation
+    history: **Conversations**, **New conversation**, server-backed search,
+    time groups (**Today**, **Yesterday**, **Previous 7 days**, **Older**),
+    pinned threads when present, per-thread hover actions for
+    rename/pin/unpin/delete, **Load more**, and **Clear history**. Each row
+    shows the concise title, relative timestamp and message count; the
+    selected row is explicit. Threads are
+    owner-scoped server conversations. Titles are
     generated once on the server from the first question (`title_hint`) into a
     deterministic 1–5 word summary (target 3–5), supporting English and
     Bulgarian without an extra model call; a manual rename is stored by PATCH
@@ -364,18 +377,18 @@ headings 700 weight, tight leading.
     microphone/language/send in one action row); it grows to ~175px for a long
     draft and caps the textarea at 8.5rem. Chat bottom padding and
     `scroll-padding-bottom` keep the last paragraph clear of the composer. The
-    standard sidebar and the conversation rail have their own overflow
+    standard sidebar and the conversation panel have their own overflow
     scrolling. Each thread's in-memory scroll position is saved when switching
     away and restored when returning; the transcript scrolls to bottom for new
     answers.
-  - expanded reading view: the topbar **Expand view** icon control collapses
-    the rail, hides the suggestions, widens the transcript to
-    1080px and the composer to match, and leaves the global nav/topbar/composer
-    intact. **Collapse view** restores the previous rail state. The control uses
-    `aria-pressed` and a translated accessibility label.
-  - below 1180px the history rail becomes an off-canvas drawer opened from the
-    topbar **Conversations** icon, with backdrop, Escape close, focus
-    restoration, `inert` when closed and body scroll lock. At 960–1180px the AI page's topbar keeps
+  - the former **Expand view** reading-mode control, topbar history toggle and
+    text **Collapse** button are removed; the conversation panel starts
+    collapsed as the left **icon rail** (new-chat icon plus sidebar-toggle
+    icon), and its header icon collapses it back into the rail.
+  - below 1180px the history panel becomes an off-canvas drawer opened from the
+    icon rail's sidebar-toggle icon, with backdrop, Escape close, focus
+    restoration, `inert` when closed and body scroll lock; the icon rail stays
+    visible. At 960–1180px the AI page's topbar keeps
     the command trigger but compacts the account chip and icon-only account
     buttons so it remains one row; below 960px it uses the existing compact
     mobile topbar. The standard nav opens as an overlay so it cannot push the
@@ -453,10 +466,10 @@ headings 700 weight, tight leading.
   decorative/aria-hidden) under layered gradients and soft light streaks (no
   external image requests),
   MediCore brand lockup, large
-  "MediCore — Clinical Platform" headline, value proposition, and a translucent
+  "MediCore — Clinical Platform" headline, and a translucent
   sign-in card with email/password field icons, an accessible show/hide
   password button, and a full-width primary Sign in action. Footer:
-  "About MediCore" + "Report an issue". The page intentionally uses a dark
+  only the "About MediCore" control. The page intentionally uses a dark
   treatment in both app themes.
 - **Dialogs** — head icon + title, optional `confirm-details` definition rows
   (the AdminPanel confirmation modal), Cancel + solid confirm; one-time password
@@ -493,9 +506,10 @@ Real surfaces only (project rule: every control must work, no invented data):
   (PLAN.md, 2026-10-26) and, on 2026-10-30, all remaining visible origin
   labelling and disclaimer copy with it (see "De-marking decision" above):
   no demo/data-origin disclosure footer or banner remains on the product
-  surface; About/Privacy/Terms links live in the sidebar help card (and the
-  compact bottom-left landing footer). Synthetic provenance is documented in
-  the internal docs and in the public legal pages, not on clinical surfaces.
+  surface; About/Privacy/Terms links live in the app sidebar footer, while the
+  compact landing footer keeps only the About control. Synthetic provenance is
+  documented in the internal docs and in the public legal pages, not on
+  clinical surfaces.
 - **Orders, Results, Reports, Settings, Population Health, AI Insights, Alerts
   nav items** — no such features or endpoints exist; every nav item must lead to
   a working surface. (The mockups' "AI Assistant" item is real and built;
@@ -818,8 +832,9 @@ opacity/filter animation — class toggles only, never a style write.
 
 **Visual (2026-10-27; simplified 2026-11-09):** the placeholder is the
 **heart loader** alone (item 1) — md heart for `hero`/`welcome`, lg heart for
-the `answer` variant. The assistant avatar/favicon (the blue plus mark) is
-deliberately not shown beside the heart in any loading state. The former
+the `answer` variant. The assistant avatar/favicon (the gradient medical cross
+with ECG pulse mark) is deliberately not shown beside the heart in any loading
+state. The former
 blurred gradient slabs (`.blur-block*`) are deleted as superseded dead code.
 
 **Naming decision (documented per owner instruction):** the `blur*` function
@@ -1442,15 +1457,20 @@ With JavaScript, the stored/system choice wins and updates live.
   endpoint re-checks `message:read` / `message:write`; conversations never grant
   a role any clinical or administrative capability.
 - **Two columns only** (`messages.html` / `messages.js`):
-  - **Left — Chats:** one **New chat** compose button and one search box
-    (`Search chats…`, bounded server-side `q`). One row per colleague with
-    directory-backed portrait avatar, name, last-message preview, time and
-    unread count badge. Preview prefixes `You:` when the caller sent the last
-    message, uses the attachment label + filename when there is no text, and
-    otherwise shows the safely normalised body. Conversations come from
-    `GET /messages/conversations`, newest conversation first, with **Load more
-    chats** when the page has more rows. The Inbox/Sent tabs, mailbox counts,
-    `1 message found`, `0 unread` and permanent profile column are removed.
+  - **Left — Chats:** one live search box (`Search chats…`) that filters
+    colleague names and message text as you type (200 ms debounce, server-side
+    `q` for older message text) **without** a loading overlay or custom loading
+    animation. The list merges `GET /messages/conversations` (existing message
+    pairs, newest first, `Load more chats` pagination) with
+    `GET /messages/recipients`, so every active colleague has an openable chat
+    row **even when no messages exist yet**; empty rows show **No messages yet**
+    and no timestamp. One row per colleague with directory-backed portrait
+    avatar, name, last-message preview, time (when present) and unread count
+    badge. Preview prefixes `You:` when the caller sent the last message, uses
+    the attachment label + filename when there is no text, and otherwise shows
+    the safely normalised body. The Inbox/Sent tabs, mailbox counts,
+    `1 message found`, `0 unread`, permanent profile column and the New chat
+    compose button/recipient picker are removed.
   - **Right — conversation:** header with avatar, name, role and an **i**
     button that opens the read-only **Contact details** dialog (status and
     whether messaging is available). Bubbles are oldest to newest with date
@@ -1467,7 +1487,9 @@ With JavaScript, the stored/system choice wins and updates live.
     readable; the composer is replaced with a read-only notice and sending is
     disabled.
   - **Composer:** inline at the bottom with an attach button, auto-growing
-    textarea (`field-sizing: content`) and **Send** button. Enter sends,
+    textarea (`field-sizing: content`) and **Send** button. There is no `To`
+    colleague selector: the recipient is always the selected chat row (all
+    active colleagues are already openable from the list). Enter sends,
     Shift+Enter inserts a newline, and IME composition (`isComposing` / keyCode
     229) is respected. Files use the existing allowlist/5 MB client check and
     multipart endpoint, show a removable chip, and are always downloads.
@@ -1490,9 +1512,11 @@ With JavaScript, the stored/system choice wins and updates live.
 ## 17. Patient creation (2026-11-09)
 
 - The Patients page header exposes **Add patient** only when the signed-in
-  payload includes `patient:write` (Doctor/Admin; Nurse never receives it).
-  The command palette on that page also offers **Add patient** under the same
-  permission gate.
+  payload includes `patient:create` (Doctor/Admin plus policy-enabled Nurse;
+  Nurse patient registration is default on and Admin-configurable). The
+  command palette on that page also offers **Add patient** under the same
+  permission gate. Diagnosis/clinical editing stays `patient:write`
+  (Doctor/Admin only).
 - The modal form collects given name, family name, optional date of birth,
   sex (closed vocabulary) and optional blood type (closed ABO/Rh vocabulary).
   Names are free UTF-8 text; validation strips whitespace and requires both
@@ -1502,18 +1526,19 @@ With JavaScript, the stored/system choice wins and updates live.
   `synthetic`; neither is trusted from the client. On success the browser opens
   the new patient's record (`patient.html?id=…`).
 - Creation is a normal CSRF-protected, audited `POST /api/v1/patients`
-  (`patient.create`); the backend re-checks `patient:write` regardless of the
-  button visibility.
+  (`patient.create`); the backend re-checks `patient:create` regardless of the
+  button visibility. An Admin can disable `nurse:patient:create` at any time;
+  it then applies to all Nurses on their next request.
 - The patient header exposes **Remove patient** only to Admin
   (`patient:delete`). It confirms with the patient name/identifier, performs a
   soft delete through `DELETE /api/v1/patients/{id}`, clears patient caches and
   returns to the patient list. Doctor/Nurse never see the control; the backend
   enforces the permission. The row and audit history remain internally.
 - The appointment patient picker reuses the same shared form inline. When a
-  search returns no matches and the signed-in Doctor/Admin holds
-  `patient:write`, it offers **Add new patient**; creation selects the new
-  patient in the open appointment form without closing or losing the chosen
-  date/time. Nurse never sees the fallback.
+  search returns no matches and the signed-in scheduler holds `patient:create`,
+  it offers **Add new patient**; creation selects the new patient in the open
+  appointment form without closing or losing the chosen date/time (Nurse also
+  needs appointment scheduling access to open the appointment form).
 
 ## 18. System Logs chat (2026-11-10)
 
@@ -1535,7 +1560,13 @@ With JavaScript, the stored/system choice wins and updates live.
   focusable button that opens a safe field/metadata detail dialog; values are
   inserted as text, never HTML.
 - **Controls:** severity/category/period/custom-range/actor/event-type/request
-  ID/outcome filters and metadata search; Pause/Resume; Auto-scroll; Copy
+  ID/outcome filters and metadata search change the query **dynamically**:
+  selects and date changes apply immediately, text fields debounce (250 ms),
+  and there is no Apply filters button (Reset clears and reloads; Enter in a
+  text field still applies immediately). Request sequencing drops stale
+  responses so fast changes cannot overwrite newer results; invalid custom
+  ranges or actor UUIDs show the inline error without sending a request.
+  Pause/Resume; Auto-scroll; Copy
   visible; bounded CSV export; Clear View. Manual upward scrolling disables
   forced follow and shows “N new events — Resume”. Clear View only clears the
   browser display, behind an “Are you sure?” confirmation; it never deletes
@@ -1630,15 +1661,16 @@ dropdown disclosure next to **Add Staff**, not a separate page section. The
 panel is hidden by default, lazy-loads `GET /api/v1/staff/permission-policy`
 on first open, closes on Escape (restoring focus to the trigger) and on an
 outside click, and stays open while its confirmation dialog is active. It
-exposes only the two curated clinic toggles — whether Nurses can book/manage
-appointments and whether Nurses can record/update follow-ups — with the
-default, effective and override state, a confirmation dialog stating the
-consequence, and an `aria-live` status announcement. Changes take effect on
-each account's next request and are audited (`permission.policy.grant`/`revoke`).
-The backend allowlist keeps the screen from granting staff, audit,
-clinical-record or availability/export permissions; non-curated pairs return
-`404`. The trigger is hidden from accounts without `staff:read` and write
-controls require `staff:manage`.
+exposes only the four curated clinic toggles — whether Nurses can register new
+patients, book/manage appointments, record/update follow-ups, and triage
+abnormal lab results — with the default, effective and override state, a
+confirmation dialog stating the consequence, and an `aria-live` status
+announcement. Changes take effect on each account's next request and are
+audited (`permission.policy.grant`/`revoke`). The backend allowlist keeps the
+screen from granting staff, audit, clinical-record, lab-assignment or
+availability/export permissions; non-curated pairs return `404`. The trigger is
+hidden from accounts without `staff:read` and write controls require
+`staff:manage`.
 
 ## 21. Global AI completion notifications (2026-12-09)
 
@@ -1682,7 +1714,7 @@ controls require `staff:manage`.
 
 ## 22. Lab review inbox, patient timeline and waiting room (2026-12-24)
 
-- **Lab review inbox** (`lab-reviews.html`, `lab-reviews.js`, `tests/render/lab-reviews.test.mjs`): a compact triage table replaces the large result cards, so staff can scan many results at once. The header keeps **Lab reviews**, the workflow-only context line and **Refresh** (the longer lede is removed). Status tabs (**Active** default, **Open**, **Acknowledged**, **Follow-up linked**, **Reviewed**, **All**) replace the status dropdown and counts text; counts come from the list response (`Active = open + acknowledged + followed_up`, `All` sums all four), tabs expose `role="tab"`/`aria-selected` plus arrow/Home/End keys, and selecting a tab sends `status=`, resets pagination and clears selection/expanded rows. The compact filter bar holds patient search, flag, test code, assignee, From, To, Sort (Newest first default / Oldest first), Apply and Clear; changes refresh after a 250ms debounce, Apply applies immediately, and Clear resets the fields, sort and Active tab. The sort control sends `sort=newest|oldest`; the backend keeps stable `collected_at` + `id` ordering across pages. The table uses `.table`, `.table-scroll` and `.table-stack`: optional select checkbox (only with `labreview:triage`), patient name link + MRN, test name + code, result with ↑/↓ + word and unit, reference range, collected date, assignee, workflow status and a keyboard-operable Details toggle (`aria-expanded`/`aria-controls`). High/Low differ by arrow and word, never colour alone, and workflow status badges are visually distinct from the flag; no severity levels or result interpretation are added. Row details expand under the row with everything the card had: previous value/change, collected datetime, follow-up status/due date/link, reviewed date, cancelled-follow-up warning (also marked on the collapsed row), Acknowledge, Assign doctor, Create/Link follow-up (same dialog), Mark reviewed, and Open patient. Existing role rules are preserved: triage actions only for `labreview:triage`, sign-off only for `labreview:signoff`, and a disabled **Mark reviewed** shows its reason as visible text (not only a tooltip). An expanded row stays open after an action reloads the list. The bulk bar shows only while rows are selected and only for `labreview:triage`: **N selected**, Acknowledge, doctor dropdown + Assign, Clear selection. There is no bulk API; actions confirm result/patient counts, disable controls, call the existing per-result endpoints one after another (skipping reviewed rows and already-acknowledged rows for Acknowledge), reload once, report succeeded/failed counts, keep failed rows selected, and stop on 401/403. Select all covers only the current page; tab/filter/page changes clear selection. Mobile rows stack with column labels and 44px targets; loading, empty, error and permission-denied states remain, and all new text has Bulgarian strings (cache tokens bumped for the changed CSS/JS). Follow-up creation still links both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) in one transaction; the default due date is seven clinic-local calendar days through `ui.isoCalendarDate`. A cancelled linked follow-up blocks sign-off until a new follow-up is linked. Audited as `labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review` and `followup.create`; never values or text in audit metadata.
+- **Lab review inbox** (`lab-reviews.html`, `lab-reviews.js`, `tests/render/lab-reviews.test.mjs`): a compact triage table replaces the large result cards, so staff can scan many results at once. The header keeps **Lab reviews**, the workflow-only context line and **Refresh** (the longer lede is removed). Status tabs (**Active** default, **Open**, **Acknowledged**, **Follow-up linked**, **Reviewed**, **All**) replace the status dropdown and counts text; counts come from the list response (`Active = open + acknowledged + followed_up`, `All` sums all four), tabs expose `role="tab"`/`aria-selected` plus arrow/Home/End keys, and selecting a tab sends `status=`, resets pagination and clears selection/expanded rows. The compact filter bar holds patient search, flag, test code, assignee, From, To, Sort (Newest first default / Oldest first), Apply and Clear; changes refresh after a 250ms debounce, Apply applies immediately, and Clear resets the fields, sort and Active tab. The sort control sends `sort=newest|oldest`; the backend keeps stable `collected_at` + `id` ordering across pages. The table uses `.table`, `.table-scroll` and `.table-stack`: optional select checkbox (only with `labreview:triage` or `labreview:assign`), patient name link + MRN, test name + code, result with ↑/↓ + word and unit, reference range, collected date, assignee, workflow status and a keyboard-operable Details toggle (`aria-expanded`/`aria-controls`). High/Low differ by arrow and word, never colour alone, and workflow status badges are visually distinct from the flag; no severity levels or result interpretation are added. Row details expand under the row with everything the card had: previous value/change, collected datetime, follow-up status/due date/link, reviewed date, cancelled-follow-up warning (also marked on the collapsed row), Acknowledge, Assign doctor, Create/Link follow-up (same dialog), Mark reviewed, and Open patient. Role rules: Acknowledge and linked follow-up require `labreview:triage` (Doctor/Admin and policy-enabled Nurse); **Assign doctor** requires `labreview:assign` (**Admin only** — Doctor/Nurse never see the doctor selector/Assign and never call `/lab-reviews/doctors`); sign-off requires `labreview:signoff` (Doctor/Admin), and a disabled **Mark reviewed** shows its reason as visible text (not only a tooltip). An expanded row stays open after an action reloads the list. The bulk bar shows only while rows are selected and only when the user can triage or assign: **N selected**, Acknowledge (hidden without `labreview:triage`), doctor dropdown + Assign (hidden without `labreview:assign`), Clear selection. There is no bulk API; actions confirm result/patient counts, disable controls, call the existing per-result endpoints one after another (skipping reviewed rows and already-acknowledged rows for Acknowledge), reload once, report succeeded/failed counts, keep failed rows selected, and stop on 401/403. Select all covers only the current page; tab/filter/page changes clear selection. Mobile rows stack with column labels and 44px targets; loading, empty, error and permission-denied states remain, and all new text has Bulgarian strings (cache tokens bumped for the changed CSS/JS). Follow-up creation still links both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) in one transaction; the default due date is seven clinic-local calendar days through `ui.isoCalendarDate`. A cancelled linked follow-up blocks sign-off until a new follow-up is linked. Audited as `labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review` and `followup.create`; never values or text in audit metadata.
 - **Patient timeline** (`patient.html` `Timeline` tab, lazy-loaded): merges encounters, labs, prescriptions, follow-ups, appointments and read-only clinical notes in descending chronological order with type/date filters, pagination and date-only precision for prescriptions. Notes open in a read-only dialog fetched from `GET /patients/{id}/notes/{note_id}`. Each source requires its domain read permission; events are omitted when the caller lacks it.
 - **Waiting room** (`appointments.html` `Waiting room` mode): adds `arrived` and `in_room` statuses with `arrived_at`/`roomed_at`, `POST /appointments/{id}/check-in`, `POST /appointments/{id}/room` and `GET /appointments/waiting-room`. Doctors see only their calendar; Admin/Nurse default to clinic-wide all-doctors with an optional doctor filter. Arrived/in-room visits stay visible past `end_at` until completed or cancelled.
 - **Mobile and accessibility**: new list/cards use touch targets ≥44px at mobile widths, visible focus states, unique accessible action names, live-region announcements, semantic headings/lists and screen-reader-friendly empty/error states. Every chart now includes a **Show data table** disclosure that reveals the exact data inside a labelled focusable responsive scroll region while keeping the table screen-reader accessible when collapsed.

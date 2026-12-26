@@ -53,7 +53,7 @@ MATRIX: tuple[EndpointCase, ...] = (
     EndpointCase("GET", "/api/v1/dashboard/my-day", AUTHENTICATED, 200),
     EndpointCase("GET", "/api/v1/patients", "patient:read", 200),
     EndpointCase(
-        "POST", "/api/v1/patients", "patient:write", 201, body_kind="patient_create"
+        "POST", "/api/v1/patients", "patient:create", 201, body_kind="patient_create"
     ),
     EndpointCase(
         "DELETE",
@@ -154,7 +154,7 @@ MATRIX: tuple[EndpointCase, ...] = (
         "GET", "/api/v1/encounters/{encounter_id}", "patient:read", 200, needs_encounter=True
     ),
     EndpointCase("GET", "/api/v1/lab-reviews", "labreview:read", 200),
-    EndpointCase("GET", "/api/v1/lab-reviews/doctors", "labreview:read", 200),
+    EndpointCase("GET", "/api/v1/lab-reviews/doctors", "labreview:assign", 200),
     EndpointCase(
         "POST",
         "/api/v1/lab-reviews/{lab_result_id}/acknowledge",
@@ -164,7 +164,7 @@ MATRIX: tuple[EndpointCase, ...] = (
     EndpointCase(
         "POST",
         "/api/v1/lab-reviews/{lab_result_id}/assign",
-        "labreview:triage",
+        "labreview:assign",
         404,
         body_kind="lab_review_assign",
     ),

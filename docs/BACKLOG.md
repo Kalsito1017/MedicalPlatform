@@ -45,7 +45,7 @@ Mapped to the phase/controls that implement each item.
 | Protection against prompt injection | Untrusted-data treatment of prompts, tool allowlist, per-call authz (see `docs/SECURITY.md`) | Phase 8, 12 |
 | Model spend caps | OpenCode Console budget cap on the service-account key | Phase 8, 14 |
 | Human approval before irreversible AI actions | Not needed in this build: the AI toolset is strictly read-only and cannot trigger any state change | Phase 7–8 |
-| Clear labeling of AI output origin | `ai_generated: true` in every response; every AI answer (AI Patient, AI Assistant, saved history and threads) carries a visible "AI-generated" badge and the short caution "AI answers may be incomplete or wrong."; the appointment-proposal card is also labelled. Reverses the AI-answer portion of the 2026-10-30 de-marking decision only; demo/synthetic/provenance copy stays removed (see `frontend/DESIGN.md` §0) | Phase 8, 9 |
+| Clear labeling of AI output origin | `ai_generated: true` in every API response; the appointment-proposal card is labelled "AI-generated" until explicit confirmation. AI answers (AI Patient, AI Assistant, saved history and threads) carry no visible badge/caution since 2026-12-26; demo/synthetic/provenance copy stays removed (see `frontend/DESIGN.md` §0) | Phase 8, 9 |
 | Audit events (login, logout, denials, record reads, MCP calls, staff/role changes) | `admin.audit_event` + `GET /api/v1/audit` | Phase 11 |
 | Audit records show who *viewed* a record | Patient-record reads are audited, not only writes | Phase 11 |
 | Structured logs, request/correlation IDs, redaction | `X-Request-Id` on every response; redacted structured logs | Phase 4, 11 |
@@ -128,7 +128,7 @@ Each item: why it matters, rough effort, prerequisite, what it takes.
 |---|---|
 | **Real patient data of any kind** | Requires separate security/privacy/legal/clinical/regulatory review and BAAs. The demo is synthetic-only by decision. |
 | **HIPAA compliance claims, BAAs** | Cannot be achieved by a free-tier demo; tracked as B20 for a real deployment. |
-| **Clinical decision-making / medical device functionality** | Not clinically validated; no regulatory path is being pursued. AI output is informational and labelled AI-generated. |
+| **Clinical decision-making / medical device functionality** | Not clinically validated; no regulatory path is being pursued. AI output is informational; appointment proposals are labelled AI-generated until confirmed. |
 | **Multi-tenancy (for now)** | Single-tenant by documented decision (production-requirements line 38–39 permits documenting a single-tenant decision); B7 tracks the work if that changes. |
 | **PCI scope (card numbers, payments)** | Deliberately excluded — no payment data ever enters the system. Nothing to build; keep it that way. |
 | **General file uploads** | The only upload is the single-purpose, bounded voice transcription route (audio only, 4 MiB default / 8 MiB hard cap, 60 s, private temp cleanup, no retention). A general file-upload feature (documents, images) remains out of scope; adding one requires malware scanning, storage policy, and retention controls first. |

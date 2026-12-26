@@ -34,22 +34,25 @@ await check('AI page sends a general question and renders bubbles, chips, and li
   const region = textOf(document.getElementById('ai-response-region'));
   assertContains(region, 'Which patients are on metformin?', 'user question bubble missing');
   assertContains(region, 'One patient is on metformin.', 'answer text missing');
-  assertContains(region, 'AI-generated', 'AI-generated badge missing');
-  assertContains(region, 'AI answers may be incomplete or wrong.', 'AI answer caution missing');
+  assert(!region.includes('AI-generated'), 'AI answer must not carry an AI-generated badge');
+  assert(
+    !region.includes('AI answers may be incomplete or wrong.'),
+    'AI answer must not carry the removed caution text',
+  );
   assertEqualLocal(
     document.getElementById('ai-response-region').querySelectorAll('.badge--ai').length,
-    1,
-    'each answer must carry exactly one AI-generated badge',
+    0,
+    'AI answer must not render an AI-generated badge',
   );
   assertEqualLocal(
     document.getElementById('ai-response-region').querySelectorAll('.ai-turn__note').length,
-    1,
-    'each answer must carry exactly one AI answer caution',
+    0,
+    'AI answer must not render an AI answer caution',
   );
   assertEqualLocal(
     document.getElementById('ai-response-region').querySelectorAll('.alert').length,
     0,
-    'the AI answer caution must be inline, not an alert panel',
+    'the AI answer surface must not add an alert panel',
   );
   assertContains(region, 'Sources consulted', 'sources label missing');
   assertContains(region, 'search_authorized_patients', 'tool chip missing');
@@ -554,7 +557,8 @@ await check('AI page is gated without patient:read: nav hidden and denial shown'
   assertEqualLocal(document.getElementById('ai-question-form').hidden, true, 'composer must hide without patient:read');
   assertEqualLocal(document.getElementById('ai-suggestions').hidden, true, 'suggestions must hide without patient:read');
   assertEqualLocal(document.getElementById('ai-history').hidden, true, 'conversation rail must hide without patient:read');
-  assertEqualLocal(document.getElementById('ai-history-toggle').hidden, true, 'mobile rail toggle must hide without patient:read');
+  assertEqualLocal(document.getElementById('ai-icon-rail').hidden, true, 'left icon rail must hide without patient:read');
+  assertEqualLocal(document.getElementById('ai-history-toggle').hidden, true, 'rail toggle must hide without patient:read');
   assert(document.getElementById('ai-workspace').classList.contains('ai-workspace--no-rail'), 'denied page must use a single column');
   assertContains(
     textOf(document.getElementById('ai-response-region')),

@@ -7,6 +7,7 @@ later wave builds.
 | Permission        | doctor | nurse | clinical_admin (Admin) |
 |-------------------|--------|-------|------------------------|
 | patient:read      | yes    | yes   | yes                    |
+| patient:create    | yes    | yes*  | yes                    |
 | patient:write     | yes    | no    | yes                    |
 | patient:delete    | no     | no    | yes                    |
 | message:read      | yes    | yes   | yes                    |
@@ -27,6 +28,7 @@ later wave builds.
 | followup:write    | yes    | yes*  | yes                    |
 | labreview:read    | yes    | yes   | yes                    |
 | labreview:triage  | yes    | yes*  | yes                    |
+| labreview:assign  | no     | no    | yes                    |
 | labreview:signoff | yes    | no    | yes                    |
 
 * The Nurse defaults can be disabled per clinic in the Admin panel via the
@@ -56,6 +58,7 @@ from app.errors import Forbidden, Unauthenticated
 
 PermissionLiteral = Literal[
     "patient:read",
+    "patient:create",
     "patient:write",
     "patient:delete",
     "message:read",
@@ -76,6 +79,7 @@ PermissionLiteral = Literal[
     "followup:write",
     "labreview:read",
     "labreview:triage",
+    "labreview:assign",
     "labreview:signoff",
 ]
 
@@ -84,6 +88,7 @@ RoleLiteral = Literal["doctor", "nurse", "clinical_admin"]
 
 class Permission(str, Enum):
     PATIENT_READ = "patient:read"
+    PATIENT_CREATE = "patient:create"
     PATIENT_WRITE = "patient:write"
     PATIENT_DELETE = "patient:delete"
     MESSAGE_READ = "message:read"
@@ -104,6 +109,7 @@ class Permission(str, Enum):
     FOLLOWUP_WRITE = "followup:write"
     LABREVIEW_READ = "labreview:read"
     LABREVIEW_TRIAGE = "labreview:triage"
+    LABREVIEW_ASSIGN = "labreview:assign"
     LABREVIEW_SIGNOFF = "labreview:signoff"
 
 
@@ -121,6 +127,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     Role.DOCTOR.value: frozenset(
         {
             Permission.PATIENT_READ.value,
+            Permission.PATIENT_CREATE.value,
             Permission.PATIENT_WRITE.value,
             Permission.MESSAGE_READ.value,
             Permission.MESSAGE_WRITE.value,
@@ -140,6 +147,9 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     Role.NURSE.value: frozenset(
         {
             Permission.PATIENT_READ.value,
+            # Nurse patient registration is Admin-configurable (default on);
+            # clinical-record edits (patient:write) remain Doctor/Admin only.
+            Permission.PATIENT_CREATE.value,
             # Internal staff messaging is available to every staff role; this
             # grants no administrative or clinical write access.
             Permission.MESSAGE_READ.value,

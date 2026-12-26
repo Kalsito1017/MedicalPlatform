@@ -189,6 +189,14 @@ function renderRowActions(user) {
 /* ----------------------------------------------------- role permission policy */
 
 const PERMISSION_POLICY_COPY = {
+  'nurse:patient:create': {
+    title: 'Nurses can register new patients',
+    description: 'Allow nurses to register new patient records when a patient arrives for the first time. Diagnosis/clinical edits stay restricted.',
+    enableQuestion: 'Allow nurses to register new patients? Nurses will be able to create a new patient record during first-visit intake.',
+    disableQuestion: 'Disable patient registration for nurses? Nurses keep read-only access to existing patients and cannot create new patient records.',
+    enabledMessage: 'Nurses can now register new patients.',
+    disabledMessage: 'Nurses can no longer register new patients.',
+  },
   'nurse:appointment:write': {
     title: 'Nurses can book and manage appointments',
     description: 'Allow nurses to create, reschedule and cancel appointments for any doctor, and use voice scheduling. Availability management and history export stay restricted.',
@@ -199,7 +207,7 @@ const PERMISSION_POLICY_COPY = {
   },
   'nurse:followup:write': {
     title: 'Nurses can record and update follow-ups',
-    description: 'Allow nurses to create follow-up requirements and update their status (due, booked, completed, cancelled). Patient creation and diagnosis edits stay restricted.',
+    description: 'Allow nurses to create follow-up requirements and update their status (due, booked, completed, cancelled). Diagnosis/clinical edits stay restricted.',
     enableQuestion: 'Allow nurses to record and update follow-ups? Nurses will be able to create follow-up requirements and move them between due, booked, completed and cancelled.',
     disableQuestion: 'Disable follow-up changes for nurses? Nurses keep read-only access to follow-ups and cannot create or update them.',
     enabledMessage: 'Nurses can now record and update follow-ups.',
@@ -207,9 +215,9 @@ const PERMISSION_POLICY_COPY = {
   },
   'nurse:labreview:triage': {
     title: 'Nurses can triage abnormal lab results',
-    description: 'Allow nurses to acknowledge abnormal lab results, assign them to a doctor and create linked follow-ups. Final sign-off stays restricted to Doctors and Admins.',
-    enableQuestion: 'Allow nurses to triage abnormal lab results? Nurses will be able to acknowledge results, assign them to a doctor and create linked follow-ups.',
-    disableQuestion: 'Disable nurse lab-result triage? Nurses keep read-only access to the lab review inbox and cannot acknowledge, assign or create linked follow-ups.',
+    description: 'Allow nurses to acknowledge abnormal lab results and create linked follow-ups. Assigning a doctor and final sign-off stay restricted.',
+    enableQuestion: 'Allow nurses to triage abnormal lab results? Nurses will be able to acknowledge results and create linked follow-ups.',
+    disableQuestion: 'Disable nurse lab-result triage? Nurses keep read-only access to the lab review inbox and cannot acknowledge results or create linked follow-ups.',
     enabledMessage: 'Nurses can now triage abnormal lab results.',
     disabledMessage: 'Nurses can no longer triage abnormal lab results.',
   },

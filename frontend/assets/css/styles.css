@@ -640,11 +640,19 @@ code,
   width: 2.25rem;
   height: 2.25rem;
   border-radius: var(--radius-md);
-  background: var(--gradient-brand);
-  color: #ffffff;
+  background: transparent;
+  color: inherit;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.brand__mark-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .brand__text {
@@ -2254,14 +2262,6 @@ a.patient-card:hover {
   vertical-align: middle;
 }
 
-.landing-lede {
-  margin-top: var(--space-2);
-  max-width: 38rem;
-  font-size: clamp(1rem, 1.4vw, 1.2rem);
-  line-height: 1.7;
-  color: #a8b6ca;
-}
-
 .landing-auth {
   width: 100%;
   max-width: 27rem;
@@ -3273,11 +3273,20 @@ a.patient-card:hover {
 /* ------------------------------------------------- AI assistant page */
 
 .ai-workspace {
+  --ai-mini-rail-width: 3.5rem;
   display: grid;
   grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
   align-items: stretch;
   gap: var(--space-4);
   max-width: 76rem;
+}
+
+.ai-workspace.is-rail-collapsed {
+  grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr);
+}
+
+.ai-workspace.is-rail-collapsed > .ai-rail {
+  display: none;
 }
 
 .ai-workspace--no-rail {
@@ -3504,7 +3513,6 @@ a.patient-card:hover {
   width: 100%;
 }
 
-.ai-rail__close,
 .ai-rail__backdrop {
   display: none;
 }
@@ -5528,11 +5536,6 @@ h2,
 .ai-turn__name {
   font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--color-text-muted);
-}
-
-.ai-turn__note {
-  font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
 
@@ -8666,22 +8669,6 @@ h2,
   font-size: var(--text-xl);
 }
 
-.messages-page .messages-new {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  min-height: 2.25rem;
-  color: #ffffff;
-  background: #2563eb;
-  border-color: #2563eb;
-  box-shadow: 0 5px 16px rgba(37, 99, 235, 0.3);
-}
-
-.messages-page .messages-new:hover {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-}
-
 .messages-workspace {
   display: grid;
   grid-template-columns: minmax(18rem, 22rem) minmax(0, 1fr);
@@ -9048,22 +9035,6 @@ h2,
   outline-offset: 2px;
 }
 
-.message-detail__new-body {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  justify-content: center;
-  min-height: 12rem;
-  padding: var(--space-5);
-  color: var(--messages-muted);
-  text-align: center;
-}
-
-.message-detail__new-hint {
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
 .message-detail__thread {
   display: flex;
   flex: 1 1 auto;
@@ -9193,39 +9164,6 @@ h2,
 .message-composer__disabled {
   margin: 0;
   font-size: var(--text-sm);
-}
-
-.message-composer__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.message-composer__label {
-  flex: 0 0 auto;
-  color: var(--messages-muted);
-  font-size: var(--text-sm);
-  font-weight: 650;
-}
-
-.message-composer__recipient {
-  flex: 1 1 auto;
-  min-width: 0;
-  width: 100%;
-  max-width: 24rem;
-  padding: 0.55rem 0.7rem;
-  color: var(--messages-text);
-  background: var(--messages-panel-raised);
-  border: 1px solid var(--messages-border);
-  border-radius: 10px;
-  font: inherit;
-  font-size: var(--text-sm);
-}
-
-.message-composer__recipient:focus {
-  outline: none;
-  border-color: #60a5fa;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
 }
 
 .message-composer__row {
@@ -9601,13 +9539,8 @@ h2,
   }
 
   .message-thread__older,
-  .messages-page .messages-new,
   .messages-list__pagination .btn {
     min-height: 2.75rem;
-  }
-
-  .messages-page .messages-new {
-    padding-inline: 0.75rem;
   }
 
   .message-search input {
@@ -11370,14 +11303,6 @@ body.ai-drawer-open {
 
 .ai-viewport-page .topbar .user-area {
   flex-wrap: nowrap;
-  margin-left: 0;
-}
-
-.ai-topbar-controls {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: var(--space-2);
   margin-left: auto;
 }
 
@@ -13463,18 +13388,19 @@ body.voice-modal-open {
 .ai-viewport-page .ai-workspace {
   width: 100%;
   max-width: none;
-  grid-template-columns: var(--ai-rail-width) minmax(0, 1fr);
+  grid-template-columns: var(--ai-mini-rail-width) var(--ai-rail-width) minmax(0, 1fr);
   gap: var(--space-3);
 }
 
-.ai-viewport-page .ai-workspace.is-rail-collapsed,
-.ai-viewport-page .ai-workspace.is-reading-expanded,
+.ai-viewport-page .ai-workspace.is-rail-collapsed {
+  grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr);
+}
+
 .ai-viewport-page .ai-workspace.ai-workspace--no-rail {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.ai-viewport-page .ai-workspace.is-rail-collapsed > .ai-rail,
-.ai-viewport-page .ai-workspace.is-reading-expanded > .ai-rail {
+.ai-viewport-page .ai-workspace.is-rail-collapsed > .ai-rail {
   display: none;
 }
 
@@ -13487,43 +13413,6 @@ body.voice-modal-open {
   height: 100%;
   min-height: 0;
   padding: 0;
-}
-
-.ai-viewport-page .ai-topbar-controls .btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  min-width: 2.5rem;
-  min-height: 2.5rem;
-  padding: 0;
-  font-size: 0;
-}
-
-.ai-viewport-page .ai-topbar-controls .icon {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-.ai-viewport-page .ai-history-toggle,
-.ai-viewport-page .ai-reading-toggle {
-  flex: 0 0 auto;
-}
-
-.ai-viewport-page .ai-rail__collapse {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  display: inline-flex;
-  margin-left: auto;
-}
-
-.ai-viewport-page .ai-rail__collapse .icon {
-  width: 0.95rem;
-  height: 0.95rem;
-}
-
-.ai-viewport-page .ai-rail__collapse-label {
-  font-size: var(--text-xs);
 }
 
 .ai-viewport-page .ai-suggestions {
@@ -13540,19 +13429,6 @@ body.voice-modal-open {
     max(var(--space-4), calc((100% - var(--ai-chat-max-width)) / 2))
     var(--space-5);
   scroll-padding-bottom: var(--space-5);
-}
-
-.ai-viewport-page .ai-workspace.is-reading-expanded .ai-chat--page {
-  padding-left: max(var(--space-4), calc((100% - 1080px) / 2));
-  padding-right: max(var(--space-4), calc((100% - 1080px) / 2));
-}
-
-.ai-viewport-page .ai-workspace.is-reading-expanded .ai-composer {
-  max-width: calc(1080px + 2 * var(--space-5));
-}
-
-.ai-viewport-page .ai-workspace.is-reading-expanded .ai-suggestions {
-  display: none;
 }
 
 .ai-viewport-page .ai-composer {
@@ -13653,12 +13529,7 @@ body.voice-modal-open {
 }
 
 @media (max-width: 1180px) {
-  .ai-viewport-page .ai-rail__collapse {
-    display: none;
-  }
-
-  .ai-viewport-page .ai-workspace.is-rail-collapsed > .ai-rail,
-  .ai-viewport-page .ai-workspace.is-reading-expanded > .ai-rail {
+  .ai-viewport-page .ai-workspace.is-rail-collapsed > .ai-rail {
     display: flex;
   }
 }
@@ -15029,5 +14900,156 @@ body.voice-modal-open {
   .timeline-item__actions .btn,
   .waiting-card__actions .btn {
     flex: 1 1 10rem;
+  }
+}
+
+/* ==========================================================================
+   AI Assistant slim icon rail.
+   The conversation-history toggle lives with the other icon-only controls in
+   a narrow vertical rail on the left (like a chat app's collapsed sidebar);
+   the history panel itself still expands from this rail and becomes a drawer
+   below 1180px.
+   ========================================================================== */
+
+.ai-icon-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: var(--ai-mini-rail-width, 3.5rem);
+  min-width: var(--ai-mini-rail-width, 3.5rem);
+  height: 100%;
+  min-height: 0;
+  padding: 0.35rem 0 0.75rem;
+  border-right: 1px solid var(--color-border);
+  background: transparent;
+}
+
+.ai-icon-rail[hidden] {
+  display: none;
+}
+
+.ai-icon-rail__btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-body);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.ai-icon-rail__btn .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.ai-icon-rail__btn:hover {
+  color: var(--color-text);
+  background: var(--color-canvas-alt);
+}
+
+.ai-icon-rail__btn:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.ai-icon-rail__btn.is-active {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.ai-icon-rail__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-icon-rail__btn {
+    transition: none;
+  }
+}
+
+.ai-viewport-page {
+  --ai-mini-rail-width: 3.5rem;
+}
+
+.ai-viewport-page .ai-workspace {
+  grid-template-columns: var(--ai-rail-width) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.ai-viewport-page .ai-workspace.is-rail-collapsed {
+  grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr);
+}
+
+.ai-viewport-page .ai-workspace.ai-workspace--no-rail {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ai-viewport-page .ai-workspace.is-rail-collapsed > .ai-rail {
+  display: none;
+}
+
+.ai-viewport-page .ai-workspace.ai-workspace--no-rail > .ai-icon-rail {
+  display: none;
+}
+
+.ai-viewport-page .ai-icon-rail {
+  height: 100%;
+}
+
+@media (min-width: 1181px) {
+  .ai-viewport-page .ai-workspace:not(.is-rail-collapsed) > .ai-icon-rail {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .ai-viewport-page {
+    --ai-mini-rail-width: 3.25rem;
+  }
+
+  .ai-viewport-page .ai-workspace,
+  .ai-viewport-page .ai-workspace.is-rail-collapsed {
+    display: grid;
+    grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .ai-viewport-page .ai-workspace.is-rail-collapsed > .ai-rail {
+    display: flex;
+  }
+
+  .ai-viewport-page .ai-icon-rail {
+    gap: 0.375rem;
+  }
+
+  .ai-viewport-page .ai-icon-rail__btn {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .ai-viewport-page {
+    --ai-mini-rail-width: 2.9rem;
+  }
+
+  .ai-viewport-page .ai-icon-rail__btn {
+    width: 2.1rem;
+    height: 2.1rem;
+  }
+
+  .ai-viewport-page .ai-icon-rail__btn .icon {
+    width: 1.125rem;
+    height: 1.125rem;
   }
 }
