@@ -23,9 +23,9 @@ removed entirely: "not a diagnosis or treatment recommendation", "not
 clinically validated / not a medical device / not for clinical use",
 "INFORMATIONAL ONLY" pills, "AI-generated insights for clinical review …"
 subtitles, quick-action caveats, and the About dialog's disclaimer content
-(the dialog is now a plain **About** panel: product name/version + links to the
-public Privacy Policy and Terms pages; the `data-open-about` hook is
-unchanged). AI assistant
+(the dialog is now a plain **About** panel showing only the MediCore product
+name and current version 1.0; the `data-open-about` hook is unchanged). AI
+assistant
 answers no longer carry an AI badge or a model footer at the time of that
 decision. The separate appointment-proposal card remains explicitly labelled
 **AI-generated** because it is a proposed clinical action awaiting human
@@ -464,10 +464,10 @@ headings 700 weight, tight leading.
   decorative/aria-hidden) under layered gradients and soft light streaks (no
   external image requests),
   MediCore brand lockup, large
-  "MediCore — Clinical Platform" headline, value proposition, and a translucent
+  "MediCore — Clinical Platform" headline, and a translucent
   sign-in card with email/password field icons, an accessible show/hide
   password button, and a full-width primary Sign in action. Footer:
-  "About MediCore" + "Report an issue". The page intentionally uses a dark
+  only the "About MediCore" control. The page intentionally uses a dark
   treatment in both app themes.
 - **Dialogs** — head icon + title, optional `confirm-details` definition rows
   (the AdminPanel confirmation modal), Cancel + solid confirm; one-time password
@@ -504,9 +504,10 @@ Real surfaces only (project rule: every control must work, no invented data):
   (PLAN.md, 2026-10-26) and, on 2026-10-30, all remaining visible origin
   labelling and disclaimer copy with it (see "De-marking decision" above):
   no demo/data-origin disclosure footer or banner remains on the product
-  surface; About/Privacy/Terms links live in the sidebar help card (and the
-  compact bottom-left landing footer). Synthetic provenance is documented in
-  the internal docs and in the public legal pages, not on clinical surfaces.
+  surface; About/Privacy/Terms links live in the app sidebar footer, while the
+  compact landing footer keeps only the About control. Synthetic provenance is
+  documented in the internal docs and in the public legal pages, not on
+  clinical surfaces.
 - **Orders, Results, Reports, Settings, Population Health, AI Insights, Alerts
   nav items** — no such features or endpoints exist; every nav item must lead to
   a working surface. (The mockups' "AI Assistant" item is real and built;

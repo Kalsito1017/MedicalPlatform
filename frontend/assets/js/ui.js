@@ -1226,10 +1226,6 @@ export function infoDialog({ title = 'About', bodyHTML = '' } = {}) {
 
 const ABOUT_HTML = `
   <p><strong>MediCore Clinical Platform</strong> &middot; version 1.0.</p>
-  <p>See the <a href="privacy.html">Privacy Policy</a> and
-  <a href="terms.html">Terms and Conditions</a> for how this deployment handles
-  information. Please do not include personal or health information in a report
-  sent through an unverified channel.</p>
 `;
 
 export function openAbout() {

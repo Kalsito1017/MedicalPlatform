@@ -217,8 +217,13 @@ for (const file of htmlFiles) {
   await check(`${file}: required chrome present`, () => {
     assert(source.includes('lang="en"'), 'missing lang attribute');
     assert(source.includes('data-open-about'), 'missing "About" control');
-    assert(source.includes('privacy.html'), 'missing Privacy Policy link');
-    assert(source.includes('terms.html'), 'missing Terms link');
+    if (file === 'index.html') {
+      assert(!source.includes('href="privacy.html"'), 'landing must not link Privacy in the footer');
+      assert(!source.includes('href="terms.html"'), 'landing must not link Terms in the footer');
+    } else {
+      assert(source.includes('privacy.html'), 'missing Privacy Policy link');
+      assert(source.includes('terms.html'), 'missing Terms link');
+    }
     assert(!source.includes('mailto:'), 'unverified mailto contact link must not be published');
     assert(source.includes('id="main"'), 'missing main landmark');
     assert(source.includes('name="viewport"'), 'missing viewport meta');
@@ -1788,6 +1793,15 @@ await check('index.html: brand panel and sign-in form present', async () => {
   assert(!source.includes('landing-lede'), 'landing hero lede paragraph must be removed');
   const landingCss = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
   assert(!landingCss.includes('.landing-lede'), 'dead landing lede CSS must be removed');
+  const uiSource = await readFile(path.join(jsDir, 'ui.js'), 'utf8');
+  const aboutStart = uiSource.indexOf('const ABOUT_HTML = `');
+  const aboutEnd = uiSource.indexOf('`;', aboutStart);
+  assert(aboutStart > 0 && aboutEnd > aboutStart, 'About dialog copy missing');
+  const aboutHtml = uiSource.slice(aboutStart, aboutEnd);
+  assert(aboutHtml.includes('version 1.0'), 'About dialog must keep the current version');
+  for (const removed of ['privacy.html', 'terms.html', 'unverified channel', 'Privacy Policy', 'Terms and Conditions']) {
+    assert(!aboutHtml.includes(removed), `About dialog must not include removed copy: ${removed}`);
+  }
 });
 
 await check('hidden and disabled boolean attributes cannot be overridden accidentally', async () => {
