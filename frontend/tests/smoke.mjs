@@ -452,9 +452,15 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'AI icon rail must contain only new conversation and conversations toggle controls',
   );
   assert(
-    (railHtml.match(/icon--pin/g) || []).length === 1
-      && source.slice(source.indexOf('id="ai-history-close"')).split('</button>')[0].includes('icon--pin'),
-    'conversation controls must use the pushpin icon',
+    railHtml.includes('<path d="M9 4v16"/>')
+      && source.slice(source.indexOf('id="ai-history-close"')).split('</button>')[0].includes('<path d="M9 4v16"/>'),
+    'conversation sidebar controls must use the sidebar-panel icon',
+  );
+  assert(!source.includes('icon--pin'), 'AI page sidebar controls must not use the pushpin icon');
+  const threadIconSource = await readFile(path.join(jsDir, 'ui.js'), 'utf8');
+  assert(
+    threadIconSource.includes('m15 4 5 5-3 1-4 4-1 4-5-5 4-1 4-4z'),
+    'conversation pin action must keep the tilted pushpin icon',
   );
   assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
   assert(source.includes('ai-stop'), 'missing stop control style hook');

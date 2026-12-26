@@ -321,17 +321,19 @@ headings 700 weight, tight leading.
     screens, 46px at ≤380px) sits on the left edge as in a chat app's collapsed
     sidebar. It keeps only two icon-only controls with translated accessible
     names and tooltips: **New conversation** (pencil-square) and the
-    conversations toggle (`#ai-history-toggle`, tilted pushpin icon) that opens
-    the conversation history panel. No brand mark, search, pinned-view or
+    conversations toggle (`#ai-history-toggle`, sidebar-panel icon) that opens
+    the conversation history panel. The tilted pushpin icon is reserved for
+    pinning/unpinning a conversation in its row, not for the sidebar toggle.
+    No brand mark, search, pinned-view or
     prompt library controls appear in the rail. The rail and conversation panel
     are one merged sidebar on desktop: the collapsed rail is 56px wide, and
     when the `clamp(250px, 18vw, 280px)` history panel opens (**collapsed by
     default on desktop**) it replaces the rail in the same single column, so
     the two are never shown side by side. The panel header carries its own
-    icon-only close/collapse control (`#ai-history-close`, same pushpin icon)
-    that returns to the rail (there is no topbar toggle). Below 1180px the panel
-    becomes an off-canvas drawer over the reading surface while the icon rail
-    stays visible. The left panel is the conversation
+    icon-only close/collapse control (`#ai-history-close`, same sidebar-panel
+    icon) that returns to the rail (there is no topbar toggle). Below 1180px the
+    panel becomes an off-canvas drawer over the reading surface while the icon
+    rail stays visible. The left panel is the conversation
     history: **Conversations**, **New conversation**, server-backed search,
     time groups (**Today**, **Yesterday**, **Previous 7 days**, **Older**),
     pinned threads when present, per-thread hover actions for
