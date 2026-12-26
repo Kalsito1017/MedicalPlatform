@@ -181,6 +181,10 @@ await check('demo staff portraits are local and role-aware', async () => {
   assert(uiSource.includes("roles.includes('doctor')"), 'doctor fallback portraits must be gated on the doctor role');
   assert(uiSource.includes('assets/images/doctors/doctor-1.jpg'), 'doctor portrait pool missing');
   assert(uiSource.includes('assets/images/staff/admin-1.jpg'), 'seeded admin portrait missing');
+  assert(
+    uiSource.includes("['системен администратор', 'assets/images/staff/admin-1.jpg']"),
+    'seeded Admin display name must resolve to the admin portrait in messages',
+  );
   assert(uiSource.includes('assets/images/staff/doctor-1.jpg'), 'seeded doctor portrait missing');
   assert(uiSource.includes('assets/images/staff/nurse-1.jpg'), 'seeded nurse portrait missing');
 });

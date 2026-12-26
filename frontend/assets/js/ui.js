@@ -300,6 +300,7 @@ const DOCTOR_PORTRAITS = [
 // portrait pool and nurses/admins use their initials.
 const SEEDED_STAFF_PORTRAITS = new Map([
   ['admin@example.com', 'assets/images/staff/admin-1.jpg'],
+  ['системен администратор', 'assets/images/staff/admin-1.jpg'],
   ['администратор системен', 'assets/images/staff/admin-1.jpg'],
   ['doctor@example.com', 'assets/images/staff/doctor-1.jpg'],
   ['д-р георги иванов', 'assets/images/staff/doctor-1.jpg'],

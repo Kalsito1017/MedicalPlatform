@@ -802,4 +802,18 @@ await check('Admin permission policy renders and toggles nurse permissions with 
   assertEqualLocal(panel.hidden, true, 'clicking outside must close the permission dropdown');
 });
 
+await check('seeded admin display name resolves to the Admin portrait without an email', () => {
+  // Messages recipients expose display_name/roles only (no email), so the
+  // seeded Admin must still resolve to the dedicated demo portrait.
+  const conversationAvatar = ui.avatarForUser({
+    id: 'admin-row',
+    display_name: 'Системен Администратор',
+    roles: ['clinical_admin'],
+  });
+  assert(conversationAvatar.classList.contains('avatar--photo'), 'seeded admin conversation avatar must be a photo');
+  const img = conversationAvatar.querySelector('img');
+  assert(img, 'seeded admin avatar must contain an image');
+  assertContains(img.getAttribute('src'), 'assets/images/staff/admin-1.jpg', 'seeded admin portrait path wrong');
+});
+
 report();
