@@ -142,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css?v=20261226g"',
+    'href="/assets/css/styles.css?v=20261226h"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -1650,7 +1650,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261226g'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226h'), 'lab-review CSS cache token must be bumped');
   assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
@@ -1785,6 +1785,9 @@ await check('index.html: brand panel and sign-in form present', async () => {
   assert(!source.includes('Role-based access with server-side audit logging.'), 'landing sign-in info line must be removed');
   assert(!source.includes('landing-card__secure'), 'removed landing security note container must stay gone');
   assert(!source.includes('landing-card__note'), 'removed landing credentials note must stay gone');
+  assert(!source.includes('landing-lede'), 'landing hero lede paragraph must be removed');
+  const landingCss = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(!landingCss.includes('.landing-lede'), 'dead landing lede CSS must be removed');
 });
 
 await check('hidden and disabled boolean attributes cannot be overridden accidentally', async () => {

@@ -2262,14 +2262,6 @@ a.patient-card:hover {
   vertical-align: middle;
 }
 
-.landing-lede {
-  margin-top: var(--space-2);
-  max-width: 38rem;
-  font-size: clamp(1rem, 1.4vw, 1.2rem);
-  line-height: 1.7;
-  color: #a8b6ca;
-}
-
 .landing-auth {
   width: 100%;
   max-width: 27rem;
