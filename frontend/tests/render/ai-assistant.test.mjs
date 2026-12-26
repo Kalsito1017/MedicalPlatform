@@ -130,11 +130,10 @@ await check('AI Assistant submits a background job and keeps the composer usable
     'background job endpoint not called',
   );
   assert(!calls.some((call) => call.url.includes('/ai/ask')), 'job flow must not call the sync endpoint');
-  assertContains(
-    textOf(document.getElementById('ai-response-region')),
-    'working in the background',
-    'background status missing',
-  );
+  const pendingRegion = document.getElementById('ai-response-region');
+  assert(pendingRegion.querySelector('.ai-background-pending'), 'background pending panel missing');
+  assertEqualLocal(pendingRegion.querySelector('.ai-background-pending').getAttribute('aria-label'), 'Consulting the assistant…', 'pending panel accessible label missing');
+  assert(!textOf(pendingRegion).includes('working in the background'), 'removed background status copy must not render');
   assertEqualLocal(document.getElementById('ai-stop').hidden, false, 'stop button must show while the background job is pending');
   assertEqualLocal(document.getElementById('ai-submit').hidden, true, 'send button must yield to stop while the background job is pending');
   assertEqualLocal(document.getElementById('ai-question').disabled, false, 'composer input must remain usable');
@@ -259,7 +258,7 @@ await check('AI Assistant stop button cancels a pending background job', async (
   const text = textOf(region);
   assertContains(text, 'Which patients are on metformin?', 'stopped question must stay visible');
   assertContains(text, 'Request stopped.', 'stopped note missing');
-  assert(!text.includes('working in the background'), 'pending panel must clear after stop');
+  assert(!region.querySelector('.ai-background-pending'), 'pending panel must clear after stop');
   assertEqualLocal(document.getElementById('ai-stop').hidden, true, 'stop must hide after cancellation');
   assertEqualLocal(document.getElementById('ai-submit').hidden, false, 'send must return after cancellation');
 
@@ -324,7 +323,8 @@ await check('AI Assistant keeps a pending job when its session is selected and r
   await document.getElementById('ai-question-form').dispatch('submit');
   await settle();
   const region = document.getElementById('ai-response-region');
-  assertContains(textOf(region), 'working in the background', 'pending background state missing');
+  assert(region.querySelector('.ai-background-pending'), 'pending background state missing');
+  assert(!textOf(region).includes('working in the background'), 'removed background status copy must not render');
   const job = jobs[0];
   assert(job && job.thread_id, 'background job thread missing');
   const messageFetches = () => calls.filter(
@@ -338,7 +338,7 @@ await check('AI Assistant keeps a pending job when its session is selected and r
   await selectButton.dispatch('click');
   await settle();
   assert(!textOf(region).includes('Loading conversation'), 'selecting the active pending session must not reload it');
-  assertContains(textOf(region), 'working in the background', 'pending state lost after selecting its session');
+  assert(region.querySelector('.ai-background-pending'), 'pending state lost after selecting its session');
   assertEqualLocal(messageFetches(), 0, 'selecting the active pending session must not abort or reload the job');
 
   const renameButton = list.querySelector('.ai-thread__rename');
@@ -352,7 +352,7 @@ await check('AI Assistant keeps a pending job when its session is selected and r
   await clickButton(dialog, 'Save');
   await settle();
   assertContains(textOf(list), 'Renamed while pending', 'renamed title missing from the rail');
-  assertContains(textOf(region), 'working in the background', 'renaming must keep the pending job visible');
+  assert(region.querySelector('.ai-background-pending'), 'renaming must keep the pending job visible');
 
   job.status = 'completed';
   job.answer = 'The patient on metformin is Ann Test.';
@@ -388,7 +388,7 @@ await check('AI Assistant keeps a pending job when its session is selected and r
   dispatchWindowEvent('medicore:ai-job-finished', { detail: { job } });
   await settle();
   assertContains(textOf(region), 'The patient on metformin is Ann Test.', 'answer missing after renaming during generation');
-  assert(!textOf(region).includes('working in the background'), 'pending state must clear after the completed answer');
+  assert(!region.querySelector('.ai-background-pending'), 'pending state must clear after the completed answer');
 });
 
 await check('AI page fills suggestion chips in the active language', async () => {

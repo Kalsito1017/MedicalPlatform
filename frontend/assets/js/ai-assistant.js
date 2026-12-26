@@ -781,14 +781,10 @@ function renderBackgroundPending(container, job) {
   container.append(ui.el('div', {
     class: 'state-panel ai-background-pending',
     role: 'status',
+    'aria-label': i18n.t('Consulting the assistant…'),
     'data-job-id': job.id,
   },
     ui.el('div', { class: 'state-panel__media' }, ui.heartLoader({ size: 'lg', label: '' })),
-    ui.el('p', { class: 'state-panel__title', text: i18n.t('AI Assistant is working in the background.') }),
-    ui.el('p', {
-      class: 'state-panel__text',
-      text: i18n.t('You can continue using MediCore. We\'ll notify you when the response is ready.'),
-    }),
   ));
 }
 
@@ -1735,7 +1731,6 @@ async function askAssistant(
         renderThreadMessages();
       }
       setSending(false);
-      setAiStatus(i18n.t('AI Assistant is working in the background.'));
       aiJobs.notifyAiJobCreated();
       return;
     }

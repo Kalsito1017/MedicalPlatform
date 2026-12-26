@@ -564,6 +564,11 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(!assistant.includes('setReadingExpanded'), 'removed reading-view logic must not remain');
   assert(!assistant.includes('ai-rail-collapse'), 'removed in-rail Collapse listener must not remain');
   assert(!assistant.includes('ai-reading-toggle'), 'removed reading-view listener must not remain');
+  assert(
+    !assistant.includes('AI Assistant is working in the background.')
+      && !assistant.includes("You can continue using MediCore. We'll notify you when the response is ready."),
+    'removed AI Assistant background status copy must not remain',
+  );
 });
 
 await check('appointments uses a full-width calendar and guarded voice modal', async () => {

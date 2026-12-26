@@ -1490,7 +1490,6 @@ export const BG = {
   "Your question": "Вашият въпрос",
   "Your question about this patient": "Вашият въпрос относно този пациент",
   "Your question history was cleared.": "Историята на вашите въпроси беше изчистена.",
-  "AI Assistant is working in the background.": "AI Assistant работи във фонов режим.",
   "AI Patient is working in the background.": "AI Patient работи във фонов режим.",
   "You can continue using MediCore. We'll notify you when the response is ready.": "Можете да продължите да използвате MediCore. Ще ви уведомим, когато отговорът е готов.",
   "AI Assistant has finished!": "AI Assistant приключи!",
