@@ -76,9 +76,7 @@ const state = {
   recentTotal: 0,
   recentLimit: 20,
   drawerOpen: false,
-  railCollapsed: false,
-  readingExpanded: false,
-  preExpandRailCollapsed: false,
+  railCollapsed: true,
   denied: false,
 };
 
@@ -885,26 +883,11 @@ function updateRailToggle() {
   if (!toggle) return;
   const drawer = drawerBreakpointMatches();
   const expanded = drawer ? state.drawerOpen : !state.railCollapsed;
-  let label = 'Collapse conversations';
-  if (drawer) label = state.drawerOpen ? 'Close conversations' : 'Open conversations';
-  else if (state.readingExpanded || state.railCollapsed) label = 'Open conversations';
+  let label = 'Close conversations';
+  if (!expanded) label = 'Open conversations';
   toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
   toggle.setAttribute('aria-label', i18n.t(label));
   toggle.setAttribute('title', i18n.t(label));
-  const collapse = document.getElementById('ai-rail-collapse');
-  if (collapse) collapse.setAttribute('aria-expanded', state.railCollapsed ? 'false' : 'true');
-}
-
-function updateReadingToggle() {
-  const button = document.getElementById('ai-reading-toggle');
-  if (!button) return;
-  const text = i18n.t(state.readingExpanded ? 'Collapse view' : 'Expand view');
-  const label = button.querySelector('.ai-reading-toggle__label');
-  if (label) label.textContent = text;
-  const accessible = i18n.t(state.readingExpanded ? 'Collapse reading view' : 'Expand reading view');
-  button.setAttribute('aria-pressed', state.readingExpanded ? 'true' : 'false');
-  button.setAttribute('aria-label', accessible);
-  button.setAttribute('title', accessible);
 }
 
 function setRailCollapsed(collapsed, { focus = false } = {}) {
@@ -914,52 +897,21 @@ function setRailCollapsed(collapsed, { focus = false } = {}) {
   if (workspace) {
     workspace.classList.toggle(
       'is-rail-collapsed',
-      state.railCollapsed && !drawer && !state.readingExpanded,
+      state.railCollapsed && !drawer,
     );
   }
-  const collapse = document.getElementById('ai-rail-collapse');
-  if (collapse) collapse.setAttribute('aria-expanded', state.railCollapsed ? 'false' : 'true');
   updateRailToggle();
   if (focus) {
     const target = state.railCollapsed
       ? document.getElementById('ai-history-toggle')
-      : document.getElementById('ai-rail-collapse');
+      : document.getElementById('ai-new-conversation');
     if (target && typeof target.focus === 'function') target.focus();
   }
 }
 
-function setReadingExpanded(expanded, { focus = false } = {}) {
-  const next = Boolean(expanded);
-  if (next !== state.readingExpanded) {
-    if (next) {
-      state.preExpandRailCollapsed = state.railCollapsed;
-      state.readingExpanded = true;
-      const workspace = document.getElementById('ai-workspace');
-      if (workspace) workspace.classList.add('is-reading-expanded');
-      setRailCollapsed(true);
-    } else {
-      state.readingExpanded = false;
-      const workspace = document.getElementById('ai-workspace');
-      if (workspace) workspace.classList.remove('is-reading-expanded');
-      setRailCollapsed(state.preExpandRailCollapsed);
-    }
-  }
-  updateReadingToggle();
-  if (focus) {
-    const button = document.getElementById('ai-reading-toggle');
-    if (button && typeof button.focus === 'function') button.focus();
-  }
-}
-
 function toggleConversations() {
-  if (state.readingExpanded) {
-    setReadingExpanded(false);
-    if (drawerBreakpointMatches()) setDrawerOpen(true);
-    else setRailCollapsed(false);
-    return;
-  }
   if (drawerBreakpointMatches()) {
-    setDrawerOpen(true);
+    setDrawerOpen(!state.drawerOpen);
     return;
   }
   setRailCollapsed(!state.railCollapsed);
@@ -1003,9 +955,6 @@ function setDrawerOpen(open, { focus = true } = {}) {
 
 function syncDrawerMode() {
   if (drawerBreakpointMatches()) {
-    // Reading expansion is a desktop layout; do not leave it active behind a
-    // hidden control when the viewport changes to the drawer breakpoint.
-    if (state.readingExpanded) setReadingExpanded(false);
     const workspace = document.getElementById('ai-workspace');
     if (workspace) workspace.classList.remove('is-rail-collapsed');
     setDrawerOpen(state.drawerOpen, { focus: false });
@@ -1029,10 +978,7 @@ function syncDrawerMode() {
   }
   const workspace = document.getElementById('ai-workspace');
   if (workspace) {
-    workspace.classList.toggle(
-      'is-rail-collapsed',
-      state.railCollapsed && !state.readingExpanded,
-    );
+    workspace.classList.toggle('is-rail-collapsed', state.railCollapsed);
   }
   updateRailToggle();
   setBackgroundInert(false);
@@ -1893,8 +1839,6 @@ function showAiDeniedState() {
   if (topbarControls) topbarControls.hidden = true;
   const toggle = document.getElementById('ai-history-toggle');
   if (toggle) toggle.hidden = true;
-  const readingToggle = document.getElementById('ai-reading-toggle');
-  if (readingToggle) readingToggle.hidden = true;
   const workspace = document.getElementById('ai-workspace');
   if (workspace) workspace.classList.add('ai-workspace--no-rail');
   const region = document.getElementById('ai-response-region');
@@ -1930,8 +1874,6 @@ function initAiPage(user) {
 
   document.getElementById('ai-history-toggle')?.addEventListener('click', toggleConversations);
   document.getElementById('ai-history-close')?.addEventListener('click', () => closeDrawer());
-  document.getElementById('ai-rail-collapse')?.addEventListener('click', () => setRailCollapsed(true, { focus: true }));
-  document.getElementById('ai-reading-toggle')?.addEventListener('click', () => setReadingExpanded(!state.readingExpanded, { focus: true }));
   document.getElementById('ai-rail-backdrop')?.addEventListener('click', () => closeDrawer());
   document.getElementById('ai-new-conversation')?.addEventListener('click', newChat);
   document.getElementById('ai-history-clear')?.addEventListener('click', () => {
@@ -2004,7 +1946,6 @@ function initAiPage(user) {
   }
   setDrawerOpen(false);
   syncDrawerMode();
-  updateReadingToggle();
   syncQuestionCounter();
 
   document.addEventListener('medicore:languagechange', () => {
@@ -2016,7 +1957,6 @@ function initAiPage(user) {
     else if (!state.sending) renderThreadMessages({ preserveScroll: true });
     renderThreadLists();
     updateRailToggle();
-    updateReadingToggle();
   });
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

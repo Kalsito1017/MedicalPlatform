@@ -184,8 +184,6 @@ const AI_PAGE_IDS = [
   'ai-history-search',
   'ai-history-status',
   'ai-history-toggle',
-  { id: 'ai-rail-collapse', tag: 'button' },
-  { id: 'ai-reading-toggle', tag: 'button', attrs: { 'aria-pressed': 'false' }, children: [{ tag: 'span', class: 'ai-reading-toggle__label', text: 'Expand view' }] },
   'ai-history-close',
   'ai-new-conversation',
 ];

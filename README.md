@@ -53,7 +53,7 @@ The product surface includes a permission-scoped **My Day** dashboard, patient r
 - ✅ **Clinical records:** synthetic patients (first-visit registration for Doctor/Admin/policy-enabled Nurse), encounters, diagnoses with ICD-10 coding, labs, prescriptions and printable records.
 - ✅ **Appointments:** a full-width month/week/day/year/upcoming calendar, availability, conflict-safe writes under PostgreSQL advisory locks, history and CSV export.
 - ✅ **Voice scheduling:** an on-demand, focus-trapped modal with optional private whisper.cpp transcription, guarded discard and explicit doctor review before a transcript reaches the AI.
-- ✅ **AI Patient and AI Assistant:** a reading-first assistant workspace with a ChatGPT-style time-grouped conversation rail, concise server-generated titles, manual rename, collapsed-rail/expanded reading view, patient-labelled record citations, guarded tool calls, source references and XSS-safe Markdown.
+- ✅ **AI Patient and AI Assistant:** a reading-first assistant workspace with a time-grouped conversation history rail (minimized by default and opened from the topbar toggle), concise server-generated titles, manual rename, patient-labelled record citations, guarded tool calls, source references and XSS-safe Markdown.
 - ✅ **Background AI jobs:** durable PostgreSQL status rows, animated global completion toasts, a persistent topbar notification center and page-reload recovery.
 - ✅ **Internal messaging:** caller-private inbox/sent views, unread counts and bounded attachments.
 - ✅ **Lab review inbox:** abnormal lab worklist with acknowledge, linked follow-up creation, Admin-only doctor assignment and Doctor/Admin final sign-off; Nurse triage is Admin-configurable.

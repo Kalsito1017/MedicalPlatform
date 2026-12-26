@@ -142,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css?v=20261226b"',
+    'href="/assets/css/styles.css?v=20261226c"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -393,8 +393,6 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-new-conversation"',
     'id="ai-history-search"',
     'id="ai-history-toggle"',
-    'id="ai-rail-collapse"',
-    'id="ai-reading-toggle"',
     'class="ai-topbar-controls"',
     'id="ai-question-form"',
     'id="ai-stop"',
@@ -407,17 +405,16 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
-  for (const removed of ['id="ai-question-hint"', 'id="ai-keyboard-hint"', 'id="ai-char-count"']) {
-    assert(!source.includes(removed), `AI composer must not render ${removed}`);
+  for (const removed of ['id="ai-question-hint"', 'id="ai-keyboard-hint"', 'id="ai-char-count"', 'id="ai-rail-collapse"', 'id="ai-reading-toggle"']) {
+    assert(!source.includes(removed), `AI Assistant must not render ${removed}`);
   }
   assert(!source.includes('ai-card__header'), 'AI Assistant must not render a header band');
   assert(!source.includes('ai-card__context'), 'AI Assistant must not render a context subtitle');
   assert(!source.includes('ai-context-label'), 'AI Assistant must not render the removed context label');
   const topbarControls = source.indexOf('class="ai-topbar-controls"');
   const historyToggle = source.indexOf('id="ai-history-toggle"');
-  const readingToggle = source.indexOf('id="ai-reading-toggle"');
-  assert(topbarControls > 0 && historyToggle > topbarControls && readingToggle > topbarControls,
-    'AI topbar controls must live in the topbar');
+  assert(topbarControls > 0 && historyToggle > topbarControls,
+    'AI topbar history toggle must live in the topbar');
   assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
   assert(source.includes('ai-stop'), 'missing stop control style hook');
   assert(!source.includes('ai-voice-panel-host'), 'voice UI must not be a separate panel below the composer');
@@ -451,10 +448,8 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'grid-template-columns: var(--ai-rail-width) minmax(0, 1fr)',
     '.ai-viewport-page .ai-page-card',
     'is-rail-collapsed',
-    'is-reading-expanded',
     '.ai-topbar-controls',
     'min-height: 2.5rem',
-    '.ai-viewport-page .ai-reading-toggle',
     'flex-wrap: nowrap',
     '.ai-viewport-page .ai-suggestions .chip--action',
     'flex-direction: column;',
@@ -470,6 +465,9 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     assert(layoutCss.includes(marker), `AI viewport layout missing ${marker}`);
   }
   assert(!layoutCss.includes('.ai-viewport-page .ai-card__header'), 'AI header-band CSS must be removed');
+  assert(!layoutCss.includes('.ai-rail__collapse'), 'removed in-rail Collapse CSS must not remain');
+  assert(!layoutCss.includes('.ai-reading-toggle'), 'removed reading-view CSS must not remain');
+  assert(!layoutCss.includes('is-reading-expanded'), 'removed reading-view CSS must not remain');
   assert(css.includes('@media (max-width: 1180px)'), 'AI conversation drawer breakpoint missing');
   const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
@@ -487,15 +485,16 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   }
   for (const marker of [
     'setRailCollapsed',
-    'setReadingExpanded',
     'toggleConversations',
     'updateRailToggle',
-    'updateReadingToggle',
+    'railCollapsed: true',
     'is-rail-collapsed',
-    'is-reading-expanded',
   ]) {
-    assert(assistant.includes(marker), `AI reading-first layout missing ${marker}`);
+    assert(assistant.includes(marker), `AI collapsed-history layout missing ${marker}`);
   }
+  assert(!assistant.includes('setReadingExpanded'), 'removed reading-view logic must not remain');
+  assert(!assistant.includes('ai-rail-collapse'), 'removed in-rail Collapse listener must not remain');
+  assert(!assistant.includes('ai-reading-toggle'), 'removed reading-view listener must not remain');
 });
 
 await check('appointments uses a full-width calendar and guarded voice modal', async () => {
@@ -1601,7 +1600,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261226b'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226c'), 'lab-review CSS cache token must be bumped');
   assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));

@@ -308,26 +308,27 @@ headings 700 weight, tight leading.
   topbar, with the AI workspace in the main column:
   - shell: the normal permission-filtered navigation sidebar and topbar. The
     topbar keeps **Search & commands**, the real `#user-area` account chip
-    with language, theme and profile controls, and two compact icon-only AI
-    controls: **Conversations** (`#ai-history-toggle`) and **Expand view**
-    (`#ai-reading-toggle`), both with tooltips, translated accessible labels
-    and no vertical header band. The former large **Need help?** sidebar card
-    is removed; About/Privacy/Terms remain available as a compact bottom-left
-    legal link row in every app-shell page.
+    with language, theme and profile controls, and one compact icon-only AI
+    control: **Conversations** (`#ai-history-toggle`) with a tooltip and
+    translated accessible label and no vertical header band. There is no
+    separate **Expand view** topbar control. The former large **Need help?**
+    sidebar card is removed; About/Privacy/Terms remain available as a compact
+    bottom-left legal link row in every app-shell page.
   - main column: no visible duplicate page heading and no gradient header
     band; the semantic `h1` is visually hidden and the card is labelled
     `aria-label="AI Assistant"`. The two-pane workspace uses the full app
     column with a 16px gutter and no 1520px cap. The conversation rail is a
-    controlled `clamp(250px, 18vw, 280px)`; it can be collapsed from its
-    **Collapse** control or the topbar **Conversations** icon, and reopened
-    from the same topbar control. The rail becomes the existing off-canvas
-    drawer below 1180px so it cannot squeeze the reading surface. The left rail
-    is the conversation history: **Conversations**, **New conversation**,
-    server-backed search, time groups (**Today**, **Yesterday**, **Previous 7
-    days**, **Older**), pinned threads when present, per-thread hover actions
-    for rename/pin/unpin/delete, **Load more**, and **Clear history**. Each row
-    shows the concise title, relative timestamp and message count; the selected
-    row is explicit. Threads are owner-scoped server conversations. Titles are
+    controlled `clamp(250px, 18vw, 280px)`, **minimized by default on desktop**;
+    clicking the topbar **Conversations** icon unfolds/folds it dynamically
+    (there is no in-rail Collapse button). The rail becomes the existing
+    off-canvas drawer below 1180px so it cannot squeeze the reading surface.
+    The left rail is the conversation history: **Conversations**, **New
+    conversation**, server-backed search, time groups (**Today**,
+    **Yesterday**, **Previous 7 days**, **Older**), pinned threads when
+    present, per-thread hover actions for rename/pin/unpin/delete, **Load
+    more**, and **Clear history**. Each row shows the concise title, relative
+    timestamp and message count; the selected row is explicit. Threads are
+    owner-scoped server conversations. Titles are
     generated once on the server from the first question (`title_hint`) into a
     deterministic 1–5 word summary (target 3–5), supporting English and
     Bulgarian without an extra model call; a manual rename is stored by PATCH
@@ -370,11 +371,9 @@ headings 700 weight, tight leading.
     scrolling. Each thread's in-memory scroll position is saved when switching
     away and restored when returning; the transcript scrolls to bottom for new
     answers.
-  - expanded reading view: the topbar **Expand view** icon control collapses
-    the rail, hides the suggestions, widens the transcript to
-    1080px and the composer to match, and leaves the global nav/topbar/composer
-    intact. **Collapse view** restores the previous rail state. The control uses
-    `aria-pressed` and a translated accessibility label.
+  - the former **Expand view** reading-mode control and the in-rail
+    **Collapse** button are removed; the conversation rail starts minimized
+    and opens/folds from the topbar **Conversations** icon.
   - below 1180px the history rail becomes an off-canvas drawer opened from the
     topbar **Conversations** icon, with backdrop, Escape close, focus
     restoration, `inert` when closed and body scroll lock. At 960–1180px the AI page's topbar keeps
