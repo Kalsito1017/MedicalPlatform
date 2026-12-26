@@ -15,6 +15,7 @@ import * as ui from './ui.js';
 const MAX_CLIENT_EVENTS = 500;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
+const FILTER_DEBOUNCE_MS = 250;
 
 function makeTimeFormat(timeZone) {
   const options = {
@@ -47,6 +48,8 @@ const state = {
   directory: new Map(),
   renderedDay: null,
   filters: null,
+  filterTimer: null,
+  filterSeq: 0,
   lastEventId: null,
   autoScroll: true,
   paused: false,
@@ -609,12 +612,13 @@ async function loadStaffDirectory() {
   }
 }
 
-async function loadHistory(query) {
+async function loadHistory(query, seq = state.filterSeq) {
   const terminal = document.getElementById('logs-terminal');
   if (!terminal) return;
   setStatus('Loading historical events.');
   try {
     const page = await api.get('/admin/logs', { ...query, limit: 100, offset: 0 });
+    if (seq !== state.filterSeq) return;
     if (page.timezone) setTimezone(page.timezone);
     state.events = [];
     state.seen = new Set();
@@ -633,6 +637,7 @@ async function loadHistory(query) {
     setStatus(`${count(page.total)} matching event${count(page.total) === 1 ? '' : 's'} in the selected period.`);
     openStream(query);
   } catch (error) {
+    if (seq !== state.filterSeq) return;
     setConnection('disconnected', 'Disconnected');
     ui.renderErrorState(terminal, error, {
       describe: api.describeApiError,
@@ -643,8 +648,14 @@ async function loadHistory(query) {
 }
 
 function applyFilters() {
+  if (state.filterTimer) {
+    clearTimeout(state.filterTimer);
+    state.filterTimer = null;
+  }
   const query = buildQuery();
   if (!query) return;
+  state.filterSeq += 1;
+  const seq = state.filterSeq;
   state.filters = query;
   closeStream();
   state.events = [];
@@ -652,7 +663,25 @@ function applyFilters() {
   state.lastEventId = null;
   state.newCount = 0;
   showNewIndicator();
-  loadHistory(query);
+  loadHistory(query, seq);
+}
+
+function scheduleFilters(delay = FILTER_DEBOUNCE_MS) {
+  if (state.filterTimer) {
+    clearTimeout(state.filterTimer);
+    state.filterTimer = null;
+  }
+  if (delay <= 0) {
+    applyFilters();
+    return;
+  }
+  state.filterTimer = setTimeout(() => {
+    state.filterTimer = null;
+    applyFilters();
+  }, delay);
+  if (state.filterTimer && typeof state.filterTimer.unref === 'function') {
+    state.filterTimer.unref();
+  }
 }
 
 async function copyText(text) {
@@ -704,7 +733,16 @@ function wireControls() {
     if (end) end.value = localInputValue(new Date());
     range.addEventListener('change', () => {
       custom.hidden = range.value !== 'custom';
+      scheduleFilters(0);
     });
+    start?.addEventListener('change', () => scheduleFilters(0));
+    end?.addEventListener('change', () => scheduleFilters(0));
+  }
+  for (const id of ['logs-severity', 'logs-category', 'logs-outcome']) {
+    document.getElementById(id)?.addEventListener('change', () => scheduleFilters(0));
+  }
+  for (const id of ['logs-actor', 'logs-event-type', 'logs-request-id', 'logs-search']) {
+    document.getElementById(id)?.addEventListener('input', () => scheduleFilters());
   }
   document.getElementById('logs-filter-form')?.addEventListener('submit', (event) => {
     event.preventDefault();

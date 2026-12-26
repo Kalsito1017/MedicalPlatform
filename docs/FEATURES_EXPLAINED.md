@@ -922,7 +922,9 @@ sequenceDiagram
 ### 13.3 Filters and views
 
 - Category, severity, outcome, event type, actor, request ID, approved-metadata
-  search, and time range (≤7 days).
+  search, and time range (≤7 days) apply dynamically as controls change (selects
+  immediately, text debounced by 250 ms, no Apply button; Reset restores the
+  defaults), with stale-response protection.
 - Grouped counts from SQL, not client-side counting.
 - Live/paused stream state, reconnect status, auto-scroll, copy chat, CSV export,
   and a “Clear view” action that clears only the browser view — persisted events are

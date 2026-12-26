@@ -1560,7 +1560,13 @@ With JavaScript, the stored/system choice wins and updates live.
   focusable button that opens a safe field/metadata detail dialog; values are
   inserted as text, never HTML.
 - **Controls:** severity/category/period/custom-range/actor/event-type/request
-  ID/outcome filters and metadata search; Pause/Resume; Auto-scroll; Copy
+  ID/outcome filters and metadata search change the query **dynamically**:
+  selects and date changes apply immediately, text fields debounce (250 ms),
+  and there is no Apply filters button (Reset clears and reloads; Enter in a
+  text field still applies immediately). Request sequencing drops stale
+  responses so fast changes cannot overwrite newer results; invalid custom
+  ranges or actor UUIDs show the inline error without sending a request.
+  Pause/Resume; Auto-scroll; Copy
   visible; bounded CSV export; Clear View. Manual upward scrolling disables
   forced follow and shows “N new events — Resume”. Clear View only clears the
   browser display, behind an “Are you sure?” confirmation; it never deletes

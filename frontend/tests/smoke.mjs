@@ -931,6 +931,18 @@ await check('every page provides a first-focusable skip link and focusable main'
   assert(css.includes('#main:focus'), 'main focus outline must be handled');
 });
 
+await check('system logs filters apply dynamically without an Apply button', async () => {
+  const html = await readFile(path.join(frontendRoot, 'system-logs.html'), 'utf8');
+  assert(!html.includes('id="logs-apply"'), 'Apply filters button must be removed from System Logs');
+  assert(!html.includes('Apply filters'), 'System Logs must not render the Apply filters label');
+  const source = stripComments(await readFile(path.join(jsDir, 'system-logs.js'), 'utf8'));
+  for (const marker of ['FILTER_DEBOUNCE_MS', 'scheduleFilters', 'filterSeq']) {
+    assert(source.includes(marker), `dynamic System Logs filters missing ${marker}`);
+  }
+  assert(source.includes("'logs-severity', 'logs-category', 'logs-outcome'"), 'select filters must apply on change');
+  assert(source.includes("'logs-actor', 'logs-event-type', 'logs-request-id', 'logs-search'"), 'text filters must be debounced');
+});
+
 await check('accessibility fixes cover log naming and theme contrast pairs', async () => {
   const logs = await readFile(path.join(frontendRoot, 'system-logs.html'), 'utf8');
   assert(
