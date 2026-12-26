@@ -22,6 +22,7 @@ from app.errors import Forbidden, Unauthenticated
 # `analytics:read` is declared now for the upcoming analytics page.
 EXPECTED_MATRIX: dict[str, dict[str, bool]] = {
     "patient:read": {"doctor": True, "nurse": True, "clinical_admin": True},
+    "patient:create": {"doctor": True, "nurse": True, "clinical_admin": True},
     "patient:write": {"doctor": True, "nurse": False, "clinical_admin": True},
     "patient:delete": {"doctor": False, "nurse": False, "clinical_admin": True},
     "message:read": {"doctor": True, "nurse": True, "clinical_admin": True},
@@ -46,6 +47,7 @@ EXPECTED_MATRIX: dict[str, dict[str, bool]] = {
     "followup:write": {"doctor": True, "nurse": True, "clinical_admin": True},
     "labreview:read": {"doctor": True, "nurse": True, "clinical_admin": True},
     "labreview:triage": {"doctor": True, "nurse": True, "clinical_admin": True},
+    "labreview:assign": {"doctor": False, "nurse": False, "clinical_admin": True},
     "labreview:signoff": {"doctor": True, "nurse": False, "clinical_admin": True},
 }
 
@@ -86,6 +88,7 @@ def test_matrix_exactly_matches_expected_sets() -> None:
     expected_sets = {
         "doctor": {
             "patient:read",
+            "patient:create",
             "patient:write",
             "message:read",
             "message:write",
@@ -103,6 +106,7 @@ def test_matrix_exactly_matches_expected_sets() -> None:
         },
         "nurse": {
             "patient:read",
+            "patient:create",
             "message:read",
             "message:write",
             "lab:read",

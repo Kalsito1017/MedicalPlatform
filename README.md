@@ -49,14 +49,14 @@ The product surface includes a permission-scoped **My Day** dashboard, patient r
 ## Features
 
 - ✅ **My Day:** one bounded dashboard request with today's schedule, upcoming visits, recent completions, unread messages, AI activity and explicit follow-up requirements.
-- ✅ **Role-aware authorization:** Doctor, Nurse and Admin permissions enforced server-side; the UI is never the control.
-- ✅ **Clinical records:** synthetic patients, encounters, diagnoses with ICD-10 coding, labs, prescriptions and printable records.
+- ✅ **Role-aware authorization:** Doctor, Nurse and Admin permissions enforced server-side; the UI is never the control. Nurse permissions for patient registration, scheduling, follow-ups and lab triage are Admin-configurable.
+- ✅ **Clinical records:** synthetic patients (first-visit registration for Doctor/Admin/policy-enabled Nurse), encounters, diagnoses with ICD-10 coding, labs, prescriptions and printable records.
 - ✅ **Appointments:** a full-width month/week/day/year/upcoming calendar, availability, conflict-safe writes under PostgreSQL advisory locks, history and CSV export.
 - ✅ **Voice scheduling:** an on-demand, focus-trapped modal with optional private whisper.cpp transcription, guarded discard and explicit doctor review before a transcript reaches the AI.
 - ✅ **AI Patient and AI Assistant:** a reading-first assistant workspace with a ChatGPT-style time-grouped conversation rail, concise server-generated titles, manual rename, collapsed-rail/expanded reading view, patient-labelled record citations, guarded tool calls, source references and XSS-safe Markdown.
 - ✅ **Background AI jobs:** durable PostgreSQL status rows, animated global completion toasts, a persistent topbar notification center and page-reload recovery.
 - ✅ **Internal messaging:** caller-private inbox/sent views, unread counts and bounded attachments.
-- ✅ **Lab review inbox:** abnormal lab worklist with acknowledge, assign, linked follow-up creation and Doctor/Admin final sign-off; Nurse triage is Admin-configurable.
+- ✅ **Lab review inbox:** abnormal lab worklist with acknowledge, linked follow-up creation, Admin-only doctor assignment and Doctor/Admin final sign-off; Nurse triage is Admin-configurable.
 - ✅ **Patient timeline:** unified chronological view across encounters, labs, prescriptions, follow-ups, appointments and read-only clinical notes.
 - ✅ **Waiting room:** clinic-wide all-doctors check-in flow for Nurse/Admin, with arrived/in-room states and Doctor/Admin/Nurse actions governed by `appointment:write`.
 - ✅ **Admin operations:** staff/role management, clinic role-permission policy, active sessions, audit history, analytics and live system logs.
@@ -151,7 +151,7 @@ Credentials are never committed. They are seeded from the `DEMO_*` variables in 
 | Account | Environment variables | Role | Scope |
 |---|---|---|---|
 | Doctor | `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | `doctor` | Clinical reads/writes, own calendar, messaging, AI |
-| Nurse | `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | `nurse` | Clinical reads, clinic scheduling and follow-ups (Admin-configurable), staff messaging; no patient creation or availability/export administration |
+| Nurse | `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | `nurse` | Clinical reads, configurable patient registration, clinic scheduling, follow-ups and lab triage (Admin-configurable), staff messaging; no clinical-record edits, lab assignment or availability/export administration |
 | Admin | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | `clinical_admin` | All permissions, including staff, audit, logs and analytics |
 
 Nobody can assign roles to themselves. The full matrix is in `docs/SECURITY.md`.

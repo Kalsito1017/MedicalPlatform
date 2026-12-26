@@ -117,6 +117,7 @@ MediCore has exactly **three roles**:
 | Permission | Doctor | Nurse | Clinical Admin |
 |---|:---:|:---:|:---:|
 | `patient:read` | ✅ | ✅ | ✅ |
+| `patient:create` | ✅ | ✅* | ✅ |
 | `patient:write` | ✅ | — | ✅ |
 | `patient:delete` | — | — | ✅ |
 | `message:read` | ✅ | ✅ | ✅ |
@@ -131,6 +132,7 @@ MediCore has exactly **three roles**:
 | `followup:write` | ✅ | ✅* | ✅ |
 | `labreview:read` | ✅ | ✅ | ✅ |
 | `labreview:triage` | ✅ | ✅* | ✅ |
+| `labreview:assign` | — | — | ✅ |
 | `labreview:signoff` | ✅ | — | ✅ |
 | `staff:read` | — | — | ✅ |
 | `staff:manage` | — | — | ✅ |
@@ -177,10 +179,11 @@ Important details:
   confirms that a guessed UUID exists.
 - Role changes and clinic policy overrides take effect on the next permission
   check because effective permissions are recomputed from the database; there is
-  no stale permission cache in the cookie. The two starred Nurse defaults
-  (`appointment:write`, `followup:write`) are on by default and can be disabled
-  by an Admin in **Staff management → Role permissions**; only those curated
-  delegated keys are configurable, and every change is audited.
+  no stale permission cache in the cookie. The starred Nurse defaults
+  (`patient:create`, `appointment:write`, `followup:write`, `labreview:triage`)
+  are on by default and can be disabled by an Admin in **Staff management →
+  Role permissions**; only those curated delegated keys are configurable, and
+  every change is audited.
 - Nobody can grant a role to themselves (self-escalation is refused).
 
 ---
@@ -399,7 +402,7 @@ appointment from the calendar without deleting its record.
 ### 8.2 Booking an appointment manually
 
 1. Click **New appointment**.
-2. Search for a patient by name or MRN, or create a new patient inline (Doctor/Admin).
+2. Search for a patient by name or MRN, or register a new patient inline (Doctor/Admin/policy-enabled Nurse).
 3. Choose a date and an available slot.
 4. Set duration and visit type. The visit catalogue includes General Consultation,
    Follow-up Visit, Routine Check-up, Annual Physical Examination, Urgent Consultation,
@@ -663,9 +666,9 @@ sequenceDiagram
 - Deterministic input and output guardrails block secrets, DSNs, external URLs, raw
   HTML, internal prompt/config text, and record IDs outside the verified patient
   subject plus authorized tool-result citations.
-- Every AI answer is visibly labelled **AI-generated** with the short caution
-  "AI answers may be incomplete or wrong." across AI Patient, AI Assistant,
-  saved history and threads (see `frontend/DESIGN.md` §0). Facts come from tools,
+- Every AI answer is informational; appointment proposals are labelled
+  **AI-generated** until explicitly confirmed (AI answer headers themselves
+  carry no badge/caution; see `frontend/DESIGN.md` §0). Facts come from tools,
   and missing facts are acknowledged rather than invented.
 - If the LLM is disabled or unreachable, the endpoint returns `503` and the rest of the
   app continues to work.
@@ -802,8 +805,9 @@ The Admin page provides:
 - **Last-admin protection** — the final administrator cannot be removed.
 - **No self-escalation** — the server refuses a role change that would escalate the
   acting user’s own permissions.
-- **Role permissions dropdown** — in the page header, clinic-wide toggles for the two delegated Nurse writes
-  (`appointment:write` and `followup:write`). Changes confirm first, apply on the
+- **Role permissions dropdown** — in the page header, clinic-wide toggles for the
+  delegated Nurse permissions (`patient:create`, `appointment:write`,
+  `followup:write`, `labreview:triage`). Changes confirm first, apply on the
   account's next request and are audited; the server allows only the curated
   allowlist so this screen cannot grant administrative or clinical-record rights.
 - **Audit log** — a read-only table of audit events (when, actor, action, resource,
@@ -1077,7 +1081,7 @@ erDiagram
 | Auth | `POST /api/v1/auth/logout` | authenticated |
 | Auth | `GET /api/v1/auth/me` | authenticated |
 | Patients | `GET /api/v1/patients` | `patient:read` |
-| Patients | `POST /api/v1/patients` | `patient:write` |
+| Patients | `POST /api/v1/patients` | `patient:create` |
 | Patients | `GET /api/v1/patients/{id}` | `patient:read` |
 | Patients | `DELETE /api/v1/patients/{id}` | `patient:delete` |
 | Patients | `GET /api/v1/patients/{id}/summary` | `patient:read` |
@@ -1091,8 +1095,9 @@ erDiagram
 | Patients | `GET /api/v1/patients/{id}/timeline` | `patient:read` (+ domain reads) |
 | Patients | `GET /api/v1/patients/{id}/notes/{note_id}` | `patient:read` |
 | Lab reviews | `GET /api/v1/lab-reviews` | `labreview:read` |
+| Lab reviews | `GET /api/v1/lab-reviews/doctors` | `labreview:assign` |
 | Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/acknowledge` | `labreview:triage` |
-| Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/assign` | `labreview:triage` |
+| Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/assign` | `labreview:assign` |
 | Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/follow-up` | `labreview:triage` |
 | Lab reviews | `POST /api/v1/lab-reviews/{lab_result_id}/review` | `labreview:signoff` |
 | Appointments | `GET /api/v1/appointments/waiting-room` | `appointment:read` |
@@ -1311,7 +1316,7 @@ is a read-only assistant, and the clinician makes the decision.
 
 ## Lab review inbox, unified timeline and waiting room (2026-12-24)
 
-- **Lab review inbox (`lab-reviews.html`)** is a compact triage table of abnormal numeric lab results. Status tabs (`Active` default, `Open`, `Acknowledged`, `Follow-up linked`, `Reviewed`, `All`) replace the old status dropdown and counts text; `Active` is the sum of open + acknowledged + followed-up and `All` includes reviewed. A compact filter bar covers patient search, flag, test code, assignee, From, To, Sort (`Newest first` default / `Oldest first`), Apply and Clear; the sort choice is sent as `sort=newest|oldest` and uses the backend's stable `collected_at` + `id` ordering across pages. Table columns are select (only for `labreview:triage`), patient link + MRN, test + code, result with ↑/↓ + word and unit, reference range, collected date, assignee, workflow status and Details; rows expand to show previous value/change, follow-up status/due date, reviewed date, warnings and all actions. High/Low differ by arrow and word, and workflow status badges are visually distinct from the flag; no severity interpretation is added. `labreview:triage` covers acknowledge, assign to an active doctor and create/link a linked follow-up; `labreview:signoff` (Doctor/Admin) marks the result reviewed only after a linked follow-up exists; a cancelled linked follow-up blocks sign-off until a new follow-up is linked and the disabled reason is visible text. The bulk bar (only when rows are selected and only for `labreview:triage`) confirms counts, calls the existing per-result endpoints sequentially (skipping reviewed and already-acknowledged rows), reports succeeded/failed, keeps failures selected and stops on 401/403; select-all covers the current page only and selection clears on tab/filter/page change. The follow-up default due date is seven clinic-local calendar days, computed through `ui.isoCalendarDate` so midnight and DST cannot shift it. Follow-ups link both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) and appear on the patient's Follow-ups tab with a Linked lab badge. Audited as `labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review` and `followup.create`; never values or text in audit metadata.
+- **Lab review inbox (`lab-reviews.html`)** is a compact triage table of abnormal numeric lab results. Status tabs (`Active` default, `Open`, `Acknowledged`, `Follow-up linked`, `Reviewed`, `All`) replace the old status dropdown and counts text; `Active` is the sum of open + acknowledged + followed-up and `All` includes reviewed. A compact filter bar covers patient search, flag, test code, assignee, From, To, Sort (`Newest first` default / `Oldest first`), Apply and Clear; the sort choice is sent as `sort=newest|oldest` and uses the backend's stable `collected_at` + `id` ordering across pages. Table columns are select (only for `labreview:triage`/`labreview:assign`), patient link + MRN, test + code, result with ↑/↓ + word and unit, reference range, collected date, assignee, workflow status and Details; rows expand to show previous value/change, follow-up status/due date, reviewed date, warnings and all actions. High/Low differ by arrow and word, and workflow status badges are visually distinct from the flag; no severity interpretation is added. `labreview:triage` covers acknowledge and create/link a linked follow-up; `labreview:assign` is Admin-only and covers the doctor selector + Assign action; `labreview:signoff` (Doctor/Admin) marks the result reviewed only after a linked follow-up exists; a cancelled linked follow-up blocks sign-off until a new follow-up is linked and the disabled reason is visible text. The bulk bar shows while rows are selected for triage or assignment users: **N selected**, Acknowledge (triage), doctor dropdown + Assign (Admin-only), Clear selection. There is no bulk API; actions confirm result/patient counts, disable controls, call the existing per-result endpoints one after another (skipping reviewed rows and already-acknowledged rows for Acknowledge), reload once, report succeeded/failed counts, keep failed rows selected, and stop on 401/403. The follow-up default due date is seven clinic-local calendar days, computed through `ui.isoCalendarDate` so midnight and DST cannot shift it. Follow-ups link both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) and appear on the patient's Follow-ups tab with a Linked lab badge. Audited as `labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review` and `followup.create`; never values or text in audit metadata.
 - **Patient timeline** is a lazy-loaded tab on `patient.html` that merges encounters, labs, prescriptions, follow-ups, appointments and read-only clinical notes in chronological order. Filters cover event type and clinic-local From/To dates (maximum 366 days), with pagination. Each source requires its domain read permission; notes open in a read-only dialog via `GET /patients/{id}/notes/{note_id}`. Audit actions are `patient.timeline.read` and `clinical_note.read`.
 - **Waiting room / check-in** adds `arrived` and `in_room` appointment statuses with `arrived_at` and `roomed_at`. `POST /appointments/{id}/check-in` moves scheduled/confirmed to arrived and `POST /appointments/{id}/room` moves arrived to in-room; completion/cancellation use existing status actions. `GET /appointments/waiting-room` gives Doctors their own day and Admin/Nurse a clinic-wide all-doctors view with an optional doctor filter. Checked-in appointments stay visible past `end_at` until closed, and all transitions are audited (`appointment.check_in`, `appointment.room`) with lifecycle events.
 - **Mobile and accessibility**: new worklists/cards use touch targets of at least 44px at mobile breakpoints, visible focus styles, unique screen-reader action names, live-region announcements, semantic headings/lists and stacking cards instead of cramped tables. Charts now include a **Show data table** disclosure that reveals the exact values in a labelled focusable responsive scroll region, while the existing visually hidden table remains available to screen readers when collapsed.

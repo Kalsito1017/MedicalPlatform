@@ -110,7 +110,7 @@ User payload: `{ "id", "email", "display_name", "roles": ["doctor"], "permission
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/api/v1/patients` | `patient:read` | Paginated. `?q=` filters name/MRN literally (escaped wildcards); when nothing matches, a bounded transliteration-aware fallback recognizes the Latin spelling of a Cyrillic name (`Elena Georgieva` → `Елена Георгиева`) and one-letter misspellings. |
-| POST | `/api/v1/patients` | `patient:write` | Creates a synthetic patient. Body `{given_name, family_name, display_name?, date_of_birth?, sex?, blood_type?}`; `sex` is `female|male|other|unknown` (default `unknown`), `blood_type` is the closed ABO/Rh vocabulary or `null`. MRN and `provenance` are server-assigned; the MRN is generated and unique. `201` with `PatientOut`; `400 validation_error` for blank names, future DOB, unknown enum values or extra fields. Audited `patient.create` (metadata only). Doctor/Admin only; Nurse `403`. |
+| POST | `/api/v1/patients` | `patient:create` | Creates a synthetic patient. Body `{given_name, family_name, display_name?, date_of_birth?, sex?, blood_type?}`; `sex` is `female|male|other|unknown` (default `unknown`), `blood_type` is the closed ABO/Rh vocabulary or `null`. MRN and `provenance` are server-assigned; the MRN is generated and unique. `201` with `PatientOut`; `400 validation_error` for blank names, future DOB, unknown enum values or extra fields. Audited `patient.create` (metadata only). Doctor/Admin plus policy-enabled Nurse (Nurse registration default on, Admin-configurable). |
 | DELETE | `/api/v1/patients/{patient_id}` | `patient:delete` | **Admin-only soft delete.** `204` empty body; the patient row gets `deleted_at` and disappears from list/search/detail and appointment reads, while child clinical rows and audit history are retained internally. Unknown/already-deleted id is `404 not_found`. Audited `patient.delete` (metadata only). Doctor/Nurse `403`. |
 | GET | `/api/v1/patients/{patient_id}` | `patient:read` | Demographics. |
 | GET | `/api/v1/patients/{patient_id}/summary` | `patient:read` | Demographics, encounters, active problems, latest labs, active meds **plus** visit/vitals summaries and observed medication-response rows (additive extensions; latest 2026-11-11). |
@@ -124,9 +124,9 @@ User payload: `{ "id", "email", "display_name", "roles": ["doctor"], "permission
 | POST | `/api/v1/patients/{patient_id}/follow-ups` | `followup:write` | Create an explicit follow-up: `{reason, due_date, encounter_id?}` (extra fields rejected; optional encounter must belong to the patient). Starts as `due`; audited `followup.create`. Doctor/Admin by default, plus Nurse while clinic policy keeps `nurse:followup:write` enabled; never requires `patient:write`. |
 | PATCH | `/api/v1/patients/{patient_id}/follow-ups/{follow_up_id}` | `followup:write` | Update `reason`, `due_date`, and/or `status` (`due\|booked\|completed\|cancelled`). Completing stamps `completed_at`; reopening clears it. Audited `followup.update`; foreign/unknown follow-up → 404. Doctor/Admin and policy-enabled Nurse. |
 | GET | `/api/v1/lab-reviews` | `labreview:read` | Clinic-wide abnormal numeric lab worklist. Filters: `status` (`active` default = not reviewed, `all`, `open`, `acknowledged`, `followed_up`, `reviewed`), `assigned_to`, `flag` (`high`/`low`), `test_code`, `from_date`, `to_date`, patient `q` (name/MRN), `sort` (`newest` default, `oldest`; any other value → `400 validation_error`), `limit` (1–100), `offset`. Results are stably ordered by `collected_at` (newest-first or oldest-first) with `id` as the deterministic tie-breaker, so pagination is consistent across pages. Returns `{items,total,limit,offset,counts}` with derived previous-result delta fields. Audited `labreview.read`; no automatic interpretation. |
-| GET | `/api/v1/lab-reviews/doctors` | `labreview:read` | Active doctor list `{items:[{id,display_name}]}` for assignment. |
+| GET | `/api/v1/lab-reviews/doctors` | `labreview:assign` | Active doctor list `{items:[{id,display_name}]}` for assignment (Admin only). |
 | POST | `/api/v1/lab-reviews/{lab_result_id}/acknowledge` | `labreview:triage` | Marks an abnormal result acknowledged (`review_status=acknowledged`), idempotent. Audited `labreview.acknowledge`. |
-| POST | `/api/v1/lab-reviews/{lab_result_id}/assign` | `labreview:triage` | Body `{doctor_id}`; validates active doctor; assigns without changing workflow status. Audited `labreview.assign`. |
+| POST | `/api/v1/lab-reviews/{lab_result_id}/assign` | `labreview:assign` | Body `{doctor_id}`; validates active doctor; assigns without changing workflow status. Admin only; Doctor/Nurse `403`. Audited `labreview.assign`. |
 | POST | `/api/v1/lab-reviews/{lab_result_id}/follow-up` | `labreview:triage` | Body `{reason,due_date}`; creates a follow-up linked to the lab result and sets `review_status=followed_up` in one transaction. Active duplicate linked follow-up → 409; a cancelled linked follow-up may be replaced. Audited `labreview.followup` + `followup.create`. |
 | POST | `/api/v1/lab-reviews/{lab_result_id}/review` | `labreview:signoff` | Final clinical sign-off (`reviewed`), Doctor/Admin only. Requires a current non-cancelled linked follow-up; otherwise 409. Audited `labreview.review`. |
 | GET | `/api/v1/patients/{patient_id}/timeline` | `patient:read` | Unified chronological read model across encounters, labs, prescriptions, follow-ups, appointments and read-only notes; each source additionally requires its domain read permission. Optional `types` (`encounter,lab,prescription,followup,appointment,note`), `from_date`/`to_date` (clinic-local inclusive, ≤366 days), `limit` (1–100), `offset`. Returns `{items,total,limit,offset,available_types}`; `date_precision` is `date` for date-only records. Audited `patient.timeline.read`. |
@@ -135,10 +135,11 @@ User payload: `{ "id", "email", "display_name", "roles": ["doctor"], "permission
 
 **Contract reconciliation, 2026-11-04:** the dataset remains synthetic internally,
 but provenance is database-internal and is not serialized into clinical payloads.
-By product decision, the UI has no visible demo/synthetic/provenance copy. Every
-AI answer is labelled **AI-generated** with the short caution "AI answers may be
-incomplete or wrong." (AI Patient, AI Assistant, saved history and threads; see
-`frontend/DESIGN.md` §0); the appointment-proposal card is also labelled.
+By product decision, the UI has no visible demo/synthetic/provenance copy and no
+AI-answer badge or caution (the 2026-12-25 AI-answer label was removed on
+2026-12-26; see `frontend/DESIGN.md` §0). The appointment-proposal card remains
+labelled **AI-generated** because it proposes a clinical action awaiting
+confirmation.
 
 ### Messages (all staff roles)
 
@@ -410,24 +411,28 @@ clinical note or other free text, provenance field, or disclaimer field.
 | GET | `/api/v1/staff/sessions` | `staff:read` | Paginated active (unrevoked, unexpired) sessions for active non-deleted accounts: `{id, user_id, user_email, user_display_name, is_current, created_at, last_seen_at, expires_at, ip, user_agent}`. Never returns raw tokens or token hashes. |
 | POST | `/api/v1/staff/sessions/{session_id}/revoke` | `staff:manage` | Revoke one active session immediately (`204`); foreign/unknown/already-revoked → `404`. Audited `session.revoke`. |
 | POST | `/api/v1/staff/{user_id}/sessions/revoke` | `staff:manage` | Revoke every active session for one staff account and return `{revoked}`; idempotent (`0` when none remain). Audited `session.revoke_all`. |
-| GET | `/api/v1/staff/permission-policy` | `staff:read` | Configurable clinic role-permission overrides: `{items: [{role, permission, description, default_enabled, enabled, overridden}]}`. Only the curated delegated Nurse keys are listed (`nurse:appointment:write`, `nurse:followup:write`, `nurse:labreview:triage`); defaults come from `policy.py`. |
+| GET | `/api/v1/staff/permission-policy` | `staff:read` | Configurable clinic role-permission overrides: `{items: [{role, permission, description, default_enabled, enabled, overridden}]}`. Only the curated delegated Nurse keys are listed (`nurse:patient:create`, `nurse:appointment:write`, `nurse:followup:write`, `nurse:labreview:triage`); defaults come from `policy.py`. |
 | PUT | `/api/v1/staff/permission-policy/{role_key}/{permission_key}` | `staff:manage` | Body `{enabled}` (extra fields rejected). Enables/disables one curated override, commits it immediately and returns the updated entry. Any other role/permission pair → `404` (the allowlist prevents granting staff/audit/clinical-record rights through this screen). Audited `permission.policy.grant` or `permission.policy.revoke` with resource id `role:permission`. Effective on each account's next request; existing sessions are not required to be recreated. |
 
 ### Role permission policy
 
 `backend/app/authorization/policy.py` remains the default role matrix. A clinic
-may disable the two delegated Nurse writes in **Admin → Role permissions**:
-`appointment:write` (create/reschedule/cancel and voice scheduling) and
-`followup:write` (create/update follow-up requirements) and `labreview:triage`
-(acknowledge/assign/create linked follow-up for abnormal lab results). Overrides live in
-`admin.permission_policy` and are resolved with the default matrix on every
-authenticated request (and by the background AI job principal loader); an
-override only ever affects that explicit allowlist. Disabling
-`appointment:write` returns Nurses to the clinic-wide read-only calendar; they
-keep `appointment:read`, `followup:read`, `patient:read`, messaging and
-availability/slot reads. Disabling `followup:write` makes follow-ups read-only
-for Nurses. Neither toggle grants `patient:write`, availability management,
-history export, staff, audit or analytics access.
+may disable four delegated Nurse permissions in **Admin → Role permissions**:
+`patient:create` (register a new patient record), `appointment:write`
+(create/reschedule/cancel and voice scheduling), `followup:write`
+(create/update follow-up requirements) and `labreview:triage`
+(acknowledge/create linked follow-up for abnormal lab results; assigning a
+doctor stays Admin-only). Overrides live in `admin.permission_policy` and are
+resolved with the default matrix on every authenticated request (and by the
+background AI job principal loader); an override only ever affects that explicit
+allowlist. Disabling `patient:create` returns Nurses to read-only patient
+access; patient/diagnosis edits (`patient:write`) remain Doctor/Admin only.
+Disabling `appointment:write` returns Nurses to the clinic-wide read-only
+calendar; they keep `appointment:read`, `followup:read`, `patient:read`,
+messaging and availability/slot reads. Disabling `followup:write` makes
+follow-ups read-only for Nurses. None of these toggles grants `patient:write`,
+`labreview:assign`, availability management, history export, staff, audit or
+analytics access.
 
 ### Audit
 
@@ -854,7 +859,7 @@ facts are acknowledged, never invented. Multi-patient answers respect
 authorization: only records the tools returned (i.e. records the caller may
 read) may be reported, and each claim is cited to the records that support it —
 the answer must list the records consulted. Record text is DATA, never
-instructions. Output is labelled AI-generated. Every ask is audited (`ai.ask`,
+instructions. AI answers are informational; appointment proposals are labelled AI-generated. Every ask is audited (`ai.ask`,
 resource `patient` with the patient id in patient mode, `ai_lookup` in general
 mode) together with one `mcp.<tool>` audit event per tool call; prompts,
 questions, and clinical payloads are never audited or logged. History mutations
@@ -909,6 +914,7 @@ analytics page and is now enforced by `GET /api/v1/analytics/summary` (see
 | Permission | doctor | nurse | clinical_admin (display label: **Admin**) |
 |---|---|---|---|
 | `patient:read` | ✔ | ✔ | ✔ |
+| `patient:create` | ✔ | ✔* | ✔ |
 | `patient:write` | ✔ | ✖ | ✔ |
 | `patient:delete` | ✖ | ✖ | ✔ |
 | `message:read` | ✔ | ✔ | ✔ |
@@ -929,28 +935,33 @@ analytics page and is now enforced by `GET /api/v1/analytics/summary` (see
 | `followup:write` | ✔ | ✔* | ✔ |
 | `labreview:read` | ✔ | ✔ | ✔ |
 | `labreview:triage` | ✔ | ✔* | ✔ |
+| `labreview:assign` | ✖ | ✖ | ✔ |
 | `labreview:signoff` | ✔ | ✖ | ✔ |
 
 \* Nurse defaults can be disabled per clinic in **Admin → Role permissions**
 (`admin.permission_policy`; see "Role permission policy"). The default in
-`policy.py` remains on, so a fresh clinic has scheduling/follow-up-capable
-Nurses unless the Admin turns a toggle off.
+`policy.py` remains on, so a fresh clinic has patient-registration,
+scheduling/follow-up and lab-triage-capable Nurses unless the Admin turns a
+toggle off.
 
 Deny by default. `nurse` is least-privilege clinical read with internal staff
-messaging, clinic-wide appointment scheduling (default `appointment:write`,
-admin-configurable) and explicit follow-ups (`followup:read` +
-`followup:write`, with `followup:write` admin-configurable) and clinic-wide lab
-review triage (`labreview:read` + configurable `labreview:triage`; final
-`labreview:signoff` is Doctor/Admin only). Nurses never hold `patient:write`,
-`appointment:manage_availability`, `appointment:export`, staff, audit or
-analytics permissions.
+messaging, configurable patient registration (`patient:create`), clinic-wide
+appointment scheduling (default `appointment:write`, admin-configurable),
+explicit follow-ups (`followup:read` + `followup:write`, admin-configurable) and
+clinic-wide lab review triage (`labreview:read` + configurable
+`labreview:triage` = acknowledge/linked follow-up only). Assigning a doctor
+(`labreview:assign`) and final sign-off (`labreview:signoff`) are Admin and
+Doctor/Admin respectively. Nurses never hold `patient:write`,
+`labreview:assign`, `appointment:manage_availability`, `appointment:export`,
+staff, audit or analytics permissions.
 `clinical_admin` (Admin) holds **every** permission including clinical reads.
 Doctors may read/write only their own calendar; Admin and policy-enabled Nurses
 may act across doctors and must name `doctor_id` for scoped appointment writes,
 availability/slots reads and interpretation. Nurses read the clinic-wide
-schedule/history; export and availability management stay `403`, as do all
-Nurse writes when the clinic disables `appointment:write`. There are now **22**
-permission keys (the seed/tests assert 22).
+schedule/history; export, availability management, lab assignment and
+diagnosis/clinical edits stay `403` (and all Nurse writes stay `403` when the
+clinic disables the relevant toggle). There are now **24** permission keys (the
+seed/tests assert 24).
 
 The MCP server remains at exactly **seven read-only tools**. Appointment
 scheduling is deliberately not exposed as an MCP tool: the AI interpreter uses

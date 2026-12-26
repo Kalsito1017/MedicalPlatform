@@ -31,8 +31,11 @@ decision. The separate appointment-proposal card remains explicitly labelled
 **AI-generated** because it is a proposed clinical action awaiting human
 confirmation.
 
-On **2026-12-25 the owner reversed that part of the decision for AI answers
-only** — see "AI answer labelling (2026-12-25)" below. All other demo,
+On **2026-12-25 the owner briefly reversed that part of the decision for AI
+answers only**; on **2026-12-26 the AI-answer badge and caution were removed
+again**, restoring the original no-badge/no-caution AI-answer surface. The
+appointment-proposal card remains explicitly labelled **AI-generated** because
+it is a proposed clinical action awaiting confirmation. All other demo,
 synthetic, provenance and disclaimer de-marking remains in force.
 
 Internal documentation stays honest: `docs/API.md`, the backend, and the repo
@@ -50,22 +53,21 @@ word-bounded so "demographics" terminology is deliberately not matched.
 `terms.html` must state the synthetic-data scope, the absence of clinical
 approval, and clearly marked legal placeholders. They are excluded from the
 de-marking sweep and must be reviewed by qualified counsel before real use.
-Clinical and marketing surfaces remain de-marked except for the AI answer
-labelling below.
+Clinical and marketing surfaces remain de-marked.
 
-### AI answer labelling (owner, 2026-12-25)
+### AI answer labelling removed (owner, 2026-12-26)
 
-Reversing only the AI-answer portion of the 2026-10-30 de-marking decision,
-every AI answer — AI Patient, AI Assistant, saved history and threads — renders
-through `ui.assistantTurnHead()` and shows a visible **AI-generated** badge
-(`.badge--ai`) plus the short caution "AI answers may be incomplete or wrong."
+The 2026-12-25 AI-answer badge and caution were removed from
+`ui.assistantTurnHead()` on 2026-12-26. AI Patient, AI Assistant, saved history
+and threads render only the assistant avatar and **Assistant** name — no
+**AI-generated** badge and no "AI answers may be incomplete or wrong." caution.
 No model name or model footer is exposed. The appointment-proposal card remains
 labelled **AI-generated** because it is a proposed clinical action awaiting
 explicit confirmation. Demo/synthetic/provenance and broad disclaimer copy
 stays removed from all other surfaces; `privacy.html` and `terms.html` remain
 the legal exception. `tests/smoke.mjs` enforces the shared helper and the
-de-marking sweep, and the render tests assert the badge and caution on live
-answers, saved history and threads.
+de-marking sweep, and the render tests assert the badge and caution are absent
+from live answers, saved history and threads.
 
 ---
 
@@ -1490,9 +1492,11 @@ With JavaScript, the stored/system choice wins and updates live.
 ## 17. Patient creation (2026-11-09)
 
 - The Patients page header exposes **Add patient** only when the signed-in
-  payload includes `patient:write` (Doctor/Admin; Nurse never receives it).
-  The command palette on that page also offers **Add patient** under the same
-  permission gate.
+  payload includes `patient:create` (Doctor/Admin plus policy-enabled Nurse;
+  Nurse patient registration is default on and Admin-configurable). The
+  command palette on that page also offers **Add patient** under the same
+  permission gate. Diagnosis/clinical editing stays `patient:write`
+  (Doctor/Admin only).
 - The modal form collects given name, family name, optional date of birth,
   sex (closed vocabulary) and optional blood type (closed ABO/Rh vocabulary).
   Names are free UTF-8 text; validation strips whitespace and requires both
@@ -1502,18 +1506,19 @@ With JavaScript, the stored/system choice wins and updates live.
   `synthetic`; neither is trusted from the client. On success the browser opens
   the new patient's record (`patient.html?id=…`).
 - Creation is a normal CSRF-protected, audited `POST /api/v1/patients`
-  (`patient.create`); the backend re-checks `patient:write` regardless of the
-  button visibility.
+  (`patient.create`); the backend re-checks `patient:create` regardless of the
+  button visibility. An Admin can disable `nurse:patient:create` at any time;
+  it then applies to all Nurses on their next request.
 - The patient header exposes **Remove patient** only to Admin
   (`patient:delete`). It confirms with the patient name/identifier, performs a
   soft delete through `DELETE /api/v1/patients/{id}`, clears patient caches and
   returns to the patient list. Doctor/Nurse never see the control; the backend
   enforces the permission. The row and audit history remain internally.
 - The appointment patient picker reuses the same shared form inline. When a
-  search returns no matches and the signed-in Doctor/Admin holds
-  `patient:write`, it offers **Add new patient**; creation selects the new
-  patient in the open appointment form without closing or losing the chosen
-  date/time. Nurse never sees the fallback.
+  search returns no matches and the signed-in scheduler holds `patient:create`,
+  it offers **Add new patient**; creation selects the new patient in the open
+  appointment form without closing or losing the chosen date/time (Nurse also
+  needs appointment scheduling access to open the appointment form).
 
 ## 18. System Logs chat (2026-11-10)
 
@@ -1630,15 +1635,16 @@ dropdown disclosure next to **Add Staff**, not a separate page section. The
 panel is hidden by default, lazy-loads `GET /api/v1/staff/permission-policy`
 on first open, closes on Escape (restoring focus to the trigger) and on an
 outside click, and stays open while its confirmation dialog is active. It
-exposes only the two curated clinic toggles — whether Nurses can book/manage
-appointments and whether Nurses can record/update follow-ups — with the
-default, effective and override state, a confirmation dialog stating the
-consequence, and an `aria-live` status announcement. Changes take effect on
-each account's next request and are audited (`permission.policy.grant`/`revoke`).
-The backend allowlist keeps the screen from granting staff, audit,
-clinical-record or availability/export permissions; non-curated pairs return
-`404`. The trigger is hidden from accounts without `staff:read` and write
-controls require `staff:manage`.
+exposes only the four curated clinic toggles — whether Nurses can register new
+patients, book/manage appointments, record/update follow-ups, and triage
+abnormal lab results — with the default, effective and override state, a
+confirmation dialog stating the consequence, and an `aria-live` status
+announcement. Changes take effect on each account's next request and are
+audited (`permission.policy.grant`/`revoke`). The backend allowlist keeps the
+screen from granting staff, audit, clinical-record, lab-assignment or
+availability/export permissions; non-curated pairs return `404`. The trigger is
+hidden from accounts without `staff:read` and write controls require
+`staff:manage`.
 
 ## 21. Global AI completion notifications (2026-12-09)
 
@@ -1682,7 +1688,7 @@ controls require `staff:manage`.
 
 ## 22. Lab review inbox, patient timeline and waiting room (2026-12-24)
 
-- **Lab review inbox** (`lab-reviews.html`, `lab-reviews.js`, `tests/render/lab-reviews.test.mjs`): a compact triage table replaces the large result cards, so staff can scan many results at once. The header keeps **Lab reviews**, the workflow-only context line and **Refresh** (the longer lede is removed). Status tabs (**Active** default, **Open**, **Acknowledged**, **Follow-up linked**, **Reviewed**, **All**) replace the status dropdown and counts text; counts come from the list response (`Active = open + acknowledged + followed_up`, `All` sums all four), tabs expose `role="tab"`/`aria-selected` plus arrow/Home/End keys, and selecting a tab sends `status=`, resets pagination and clears selection/expanded rows. The compact filter bar holds patient search, flag, test code, assignee, From, To, Sort (Newest first default / Oldest first), Apply and Clear; changes refresh after a 250ms debounce, Apply applies immediately, and Clear resets the fields, sort and Active tab. The sort control sends `sort=newest|oldest`; the backend keeps stable `collected_at` + `id` ordering across pages. The table uses `.table`, `.table-scroll` and `.table-stack`: optional select checkbox (only with `labreview:triage`), patient name link + MRN, test name + code, result with ↑/↓ + word and unit, reference range, collected date, assignee, workflow status and a keyboard-operable Details toggle (`aria-expanded`/`aria-controls`). High/Low differ by arrow and word, never colour alone, and workflow status badges are visually distinct from the flag; no severity levels or result interpretation are added. Row details expand under the row with everything the card had: previous value/change, collected datetime, follow-up status/due date/link, reviewed date, cancelled-follow-up warning (also marked on the collapsed row), Acknowledge, Assign doctor, Create/Link follow-up (same dialog), Mark reviewed, and Open patient. Existing role rules are preserved: triage actions only for `labreview:triage`, sign-off only for `labreview:signoff`, and a disabled **Mark reviewed** shows its reason as visible text (not only a tooltip). An expanded row stays open after an action reloads the list. The bulk bar shows only while rows are selected and only for `labreview:triage`: **N selected**, Acknowledge, doctor dropdown + Assign, Clear selection. There is no bulk API; actions confirm result/patient counts, disable controls, call the existing per-result endpoints one after another (skipping reviewed rows and already-acknowledged rows for Acknowledge), reload once, report succeeded/failed counts, keep failed rows selected, and stop on 401/403. Select all covers only the current page; tab/filter/page changes clear selection. Mobile rows stack with column labels and 44px targets; loading, empty, error and permission-denied states remain, and all new text has Bulgarian strings (cache tokens bumped for the changed CSS/JS). Follow-up creation still links both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) in one transaction; the default due date is seven clinic-local calendar days through `ui.isoCalendarDate`. A cancelled linked follow-up blocks sign-off until a new follow-up is linked. Audited as `labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review` and `followup.create`; never values or text in audit metadata.
+- **Lab review inbox** (`lab-reviews.html`, `lab-reviews.js`, `tests/render/lab-reviews.test.mjs`): a compact triage table replaces the large result cards, so staff can scan many results at once. The header keeps **Lab reviews**, the workflow-only context line and **Refresh** (the longer lede is removed). Status tabs (**Active** default, **Open**, **Acknowledged**, **Follow-up linked**, **Reviewed**, **All**) replace the status dropdown and counts text; counts come from the list response (`Active = open + acknowledged + followed_up`, `All` sums all four), tabs expose `role="tab"`/`aria-selected` plus arrow/Home/End keys, and selecting a tab sends `status=`, resets pagination and clears selection/expanded rows. The compact filter bar holds patient search, flag, test code, assignee, From, To, Sort (Newest first default / Oldest first), Apply and Clear; changes refresh after a 250ms debounce, Apply applies immediately, and Clear resets the fields, sort and Active tab. The sort control sends `sort=newest|oldest`; the backend keeps stable `collected_at` + `id` ordering across pages. The table uses `.table`, `.table-scroll` and `.table-stack`: optional select checkbox (only with `labreview:triage` or `labreview:assign`), patient name link + MRN, test name + code, result with ↑/↓ + word and unit, reference range, collected date, assignee, workflow status and a keyboard-operable Details toggle (`aria-expanded`/`aria-controls`). High/Low differ by arrow and word, never colour alone, and workflow status badges are visually distinct from the flag; no severity levels or result interpretation are added. Row details expand under the row with everything the card had: previous value/change, collected datetime, follow-up status/due date/link, reviewed date, cancelled-follow-up warning (also marked on the collapsed row), Acknowledge, Assign doctor, Create/Link follow-up (same dialog), Mark reviewed, and Open patient. Role rules: Acknowledge and linked follow-up require `labreview:triage` (Doctor/Admin and policy-enabled Nurse); **Assign doctor** requires `labreview:assign` (**Admin only** — Doctor/Nurse never see the doctor selector/Assign and never call `/lab-reviews/doctors`); sign-off requires `labreview:signoff` (Doctor/Admin), and a disabled **Mark reviewed** shows its reason as visible text (not only a tooltip). An expanded row stays open after an action reloads the list. The bulk bar shows only while rows are selected and only when the user can triage or assign: **N selected**, Acknowledge (hidden without `labreview:triage`), doctor dropdown + Assign (hidden without `labreview:assign`), Clear selection. There is no bulk API; actions confirm result/patient counts, disable controls, call the existing per-result endpoints one after another (skipping reviewed rows and already-acknowledged rows for Acknowledge), reload once, report succeeded/failed counts, keep failed rows selected, and stop on 401/403. Select all covers only the current page; tab/filter/page changes clear selection. Mobile rows stack with column labels and 44px targets; loading, empty, error and permission-denied states remain, and all new text has Bulgarian strings (cache tokens bumped for the changed CSS/JS). Follow-up creation still links both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) in one transaction; the default due date is seven clinic-local calendar days through `ui.isoCalendarDate`. A cancelled linked follow-up blocks sign-off until a new follow-up is linked. Audited as `labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review` and `followup.create`; never values or text in audit metadata.
 - **Patient timeline** (`patient.html` `Timeline` tab, lazy-loaded): merges encounters, labs, prescriptions, follow-ups, appointments and read-only clinical notes in descending chronological order with type/date filters, pagination and date-only precision for prescriptions. Notes open in a read-only dialog fetched from `GET /patients/{id}/notes/{note_id}`. Each source requires its domain read permission; events are omitted when the caller lacks it.
 - **Waiting room** (`appointments.html` `Waiting room` mode): adds `arrived` and `in_room` statuses with `arrived_at`/`roomed_at`, `POST /appointments/{id}/check-in`, `POST /appointments/{id}/room` and `GET /appointments/waiting-room`. Doctors see only their calendar; Admin/Nurse default to clinic-wide all-doctors with an optional doctor filter. Arrived/in-room visits stay visible past `end_at` until completed or cancelled.
 - **Mobile and accessibility**: new list/cards use touch targets ≥44px at mobile widths, visible focus states, unique accessible action names, live-region announcements, semantic headings/lists and screen-reader-friendly empty/error states. Every chart now includes a **Show data table** disclosure that reveals the exact data inside a labelled focusable responsive scroll region while keeping the table screen-reader accessible when collapsed.

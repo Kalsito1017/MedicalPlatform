@@ -60,9 +60,8 @@ const out = (text) => process.stdout.write(text);
 
 /* ------------------------------------------------------ de-marking hygiene */
 // Decision (owner, 2026-10-30; DESIGN.md "De-marking"): the product surface
-// carries no demo/synthetic origin labelling and no disclaimer copy. AI answer
-// labelling is the explicit 2026-12-25 exception (DESIGN.md §0): every AI
-// answer carries a visible "AI-generated" badge and a short caution, while the
+// carries no demo/synthetic origin labelling and no disclaimer copy. The
+// AI-answer badge/caution exception was removed again on 2026-12-26; the
 // appointment-proposal card remains labelled. The banned fragments are
 // assembled from string pieces so this test file does not itself contain the
 // banned literals (a raw sweep over the tree stays clean). The first fragment
@@ -617,11 +616,12 @@ await check('voice-input component is integrated and AI-independent', async () =
   }
 });
 
-await check('ui.js: shared AI answer head carries the AI-generated badge and caution', async () => {
+await check('ui.js: shared AI answer head has no badge or caution', async () => {
   const source = stripComments(await readFile(path.join(jsDir, 'ui.js'), 'utf8'));
-  assert(source.includes("class: 'badge badge--ai'"), 'AI answer badge styling hook missing');
-  assert(source.includes("'AI-generated'"), 'AI answer badge text missing');
-  assert(source.includes("'AI answers may be incomplete or wrong.'"), 'AI answer caution text missing');
+  assert(source.includes('assistantTurnHead'), 'shared AI answer head missing');
+  assert(!source.includes("'AI-generated'"), 'AI answer must not render an AI-generated badge');
+  assert(!source.includes("'AI answers may be incomplete or wrong.'"), 'AI answer must not render a caution');
+  assert(!source.includes('ai-turn__note'), 'AI answer caution styling hook must be removed');
 });
 
 await check('ai-history.js: saved history and threads render the shared labelled answer head', async () => {
@@ -1520,6 +1520,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'id="lab-review-bulk"',
     'id="lab-review-bulk-count"',
     'id="lab-review-bulk-ack"',
+    'id="lab-review-bulk-assign-group"',
     'id="lab-review-bulk-doctor"',
     'id="lab-review-bulk-assign"',
     'id="lab-review-bulk-clear"',
@@ -1541,8 +1542,8 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261225a'), 'lab-review CSS cache token must be bumped');
-  assert(source.includes('lab-reviews.js?v=20261225c'), 'lab-review JS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226a'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
   for (const marker of [

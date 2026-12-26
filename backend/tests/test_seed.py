@@ -331,8 +331,8 @@ async def test_seed_clinical_layer_counts(db_engine) -> None:
     async with AsyncSession(db_engine, expire_on_commit=False) as session:
         counts = await _counts(session)
 
-        # Reference data: exact catalog counts (22 permission keys, 17 tests).
-        assert counts["permissions"] == PERMISSION_COUNT == 22
+        # Reference data: exact catalog counts (24 permission keys, 17 tests).
+        assert counts["permissions"] == PERMISSION_COUNT == 24
         assert counts["test_catalog"] == TEST_CATALOG_COUNT == 17
         assert counts["reference_ranges"] == REFERENCE_RANGE_COUNT
 

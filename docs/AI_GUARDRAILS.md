@@ -26,7 +26,7 @@ demo-scoped; **Gap** = not implemented; **N/A** = no such feature/data flow.
 | Fail closed | **Yes, with gaps** | Missing sessions deny; MCP/LLM/voice dependency failures map to controlled 403/503. Some audit paths are deliberately best-effort (for example denial records), so an audit-sink failure there does not block the original response; audit tamper-resistance is absent. |
 | No silent privilege escalation | **Yes** | All MCP tools are read-only; self role assignment is blocked; the LLM cannot write; appointment creation requires an explicit doctor-confirmed REST call. |
 | Privacy by design | **Yes for demo scope** | The seed is synthetic-only; provenance stays database-internal; no real data is present. |
-| Human oversight | **Partial** | AI answers are labelled AI-generated and informational; appointment AI only proposes and requires explicit confirmation. There is no clinician-approval workflow for AI answer content and no monitoring for automation bias. |
+| Human oversight | **Partial** | AI answers are informational; appointment AI only proposes, is labelled AI-generated and requires explicit confirmation. There is no clinician-approval workflow for AI answer content and no monitoring for automation bias. |
 
 ## 2. Data classification and inventory
 
@@ -52,7 +52,7 @@ in that inventory before real-data use.
 | Row-level security | **Gap** | No PostgreSQL RLS; authorization is in the application layer only. |
 | Re-check authorization in background jobs | **N/A** | No queued/background patient-data jobs; the seed is an administrative script. |
 | Break-glass | **N/A** | Deliberately not implemented; no hidden bypass exists. |
-| Explicit permission matrix | **Partial** | 11 permissions with doctor/nurse/admin tests. There is **no separate export/print/share permission**; any `patient:read` user can use the print workflow. |
+| Explicit permission matrix | **Partial** | 24 permissions with doctor/nurse/admin tests, including configurable Nurse `patient:create` and Admin-only `labreview:assign`. There is **no separate export/print/share permission**; any `patient:read` user can use the print workflow. |
 | Default deny | **Yes** | Unspecified role/permission combinations are denied and tested. |
 
 ## 4. Database and data-layer protections
@@ -87,13 +87,14 @@ in that inventory before real-data use.
 | Cross-patient leakage prevention | **Partial** | Patient-scoped mode binds the exact patient; general mode is authorized. AI conversation history is per-user, but its stored patient facts are **not re-authorized against current patient access when read** (demo policy grants all patients, so this is latent). |
 | Ambiguity → stop/clarify | **Yes** | Patient-scoped identifiers are exact; appointment interpreter returns candidates/missing fields instead of guessing. |
 | Output validation / no invented facts | **Yes / Partial** | Deterministic output guardrails, citations, prompt rules, and structured appointment proposals. This is not clinical validation and cannot prove correctness. |
-| Distinguish facts vs interpretation | **Partial** | Answers are labelled AI-generated and cite records; appointment proposals are labelled AI-generated. There is no formal clinician approval state for answers. |
+| Distinguish facts vs interpretation | **Partial** | Answers cite records and are informational; appointment proposals are labelled AI-generated. There is no formal clinician approval state for answers. |
 
 ## 6. Clinical safety and human oversight
 
 **Partial.** The product is documented as an informational clinical-records demo,
 not a diagnostic/prescribing device. AI tools are read-only; AI answers are
-labelled; appointment AI cannot write and requires an explicit confirmed
+informational with citations; appointment AI is labelled AI-generated, cannot
+write and requires an explicit confirmed
 `POST /appointments`. There is **no validated intended-use/clinical-risk file,
 no clinician review/approval workflow for AI content, no subgroup/clinical
 performance validation, and no automation-bias monitoring**. Emergency

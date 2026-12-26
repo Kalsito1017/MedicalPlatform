@@ -114,16 +114,20 @@ await check('AI page thread rail selects saved answers, filters, and clears behi
   const region = document.getElementById('ai-response-region');
   assertContains(textOf(region), 'What is the latest haemoglobin?', 'selected question missing from the main pane');
   assertContains(textOf(region), 'The latest haemoglobin is 13.5 g/dL.', 'selected answer missing');
-  assertContains(textOf(region), 'AI-generated', 'selected thread answer lacks AI-generated badge');
-  assertContains(
-    textOf(region),
-    'AI answers may be incomplete or wrong.',
-    'selected thread answer lacks AI answer caution',
+  assert(!textOf(region).includes('AI-generated'), 'selected thread answer must not carry an AI-generated badge');
+  assert(
+    !textOf(region).includes('AI answers may be incomplete or wrong.'),
+    'selected thread answer must not carry the removed caution text',
   );
   assertEqualLocal(
     region.querySelectorAll('.badge--ai').length,
-    1,
-    'selected thread answer must carry exactly one AI-generated badge',
+    0,
+    'selected thread answer must not carry an AI-generated badge',
+  );
+  assertEqualLocal(
+    region.querySelectorAll('.ai-turn__note').length,
+    0,
+    'selected thread answer must not carry an AI answer caution',
   );
   assertContains(textOf(region), 'Records consulted', 'selected citations label missing');
   assertContains(textOf(region), 'Laboratory result', 'selected citation missing');

@@ -2262,7 +2262,7 @@ function patientPicker(initialPatient, initialQuery = '') {
   const results = ui.el('ul', { class: 'patient-results', hidden: true });
   const selected = ui.el('p', { class: 'patient-selected', hidden: true });
   const canCreatePatient = Boolean(
-    state.me && auth.hasPermission(state.me, 'patient:write') && state.canWrite
+    state.me && auth.hasPermission(state.me, 'patient:create') && state.canWrite
   );
   const createFields = canCreatePatient ? buildPatientCreateForm() : null;
   const createPanel = createFields

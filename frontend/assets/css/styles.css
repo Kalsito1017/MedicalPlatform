@@ -5531,11 +5531,6 @@ h2,
   color: var(--color-text-muted);
 }
 
-.ai-turn__note {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
 .state-panel__media {
   display: flex;
   align-items: center;
