@@ -3,7 +3,7 @@ const DOCTOR = {
   email: 'doctor@example.com',
   display_name: 'Dr Ada Example',
   roles: ['doctor'],
-  permissions: ['patient:read', 'lab:read', 'prescription:read'],
+  permissions: ['patient:read', 'patient:create', 'lab:read', 'prescription:read'],
   is_active: true,
 };
 
@@ -12,7 +12,7 @@ const PATIENT_NURSE = {
   id: 'u-nurse',
   display_name: 'Nora Nurse',
   roles: ['nurse'],
-  permissions: ['patient:read', 'lab:read', 'prescription:read'],
+  permissions: ['patient:read', 'patient:create', 'lab:read', 'prescription:read'],
 };
 
 const CLIN_ADMIN = {
@@ -22,6 +22,7 @@ const CLIN_ADMIN = {
   roles: ['clinical_admin'],
   permissions: [
     'patient:read',
+    'patient:create',
     'patient:write',
     'patient:delete',
     'lab:read',
@@ -42,6 +43,7 @@ const CLIN_ADMIN = {
     'followup:write',
     'labreview:read',
     'labreview:triage',
+    'labreview:assign',
     'labreview:signoff',
   ],
   is_active: true,
@@ -54,6 +56,7 @@ const NURSE = {
   roles: ['nurse'],
   permissions: [
     'patient:read',
+    'patient:create',
     'message:read',
     'message:write',
     'lab:read',

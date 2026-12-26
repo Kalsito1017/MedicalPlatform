@@ -206,7 +206,10 @@ async def test_navigation_fallback_serves_the_custom_404_page(client) -> None:
     # The page is served at arbitrary depths, so every asset/page URL must be
     # root-absolute; otherwise /some/missing/assets/... would 404 as JSON.
     assert 'src="/assets/images/error-404.svg"' in page.text
-    assert 'href="/assets/css/styles.css"' in page.text
+    assert re.search(
+        r'href="/assets/css/styles\.css(?:\?v=[^"]+)?"',
+        page.text,
+    ), "404 page stylesheet link must be root-absolute (cache token allowed)"
     assert 'src="/assets/js/theme-init.js"' in page.text
     assert 'href="/dashboard.html"' in page.text
 

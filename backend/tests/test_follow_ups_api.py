@@ -131,13 +131,10 @@ async def test_follow_up_permissions_validation_and_concealment(
     assert nurse_update.status_code == 200, nurse_update.text
     assert nurse_update.json()["status"] == "completed"
 
-    # The dedicated follow-up permission does not grant patient creation.
-    patient_write = await nurse_client.post(
-        "/api/v1/patients",
-        json={"given_name": "Blocked", "family_name": "Nurse", "sex": "unknown"},
-        headers=csrf_headers(nurse_client),
-    )
-    assert patient_write.status_code == 403
+    # The dedicated follow-up permission does not widen into clinical-record
+    # edits (`patient:write`, e.g. ICD-10 search/assignment stay 403).
+    icd_search = await nurse_client.get("/api/v1/icd10/search", params={"q": "I10"})
+    assert icd_search.status_code == 403
 
     missing_patient = await doctor_client.get(
         _followups_path(clinical_data.soft_deleted_patient_id)

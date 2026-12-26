@@ -198,6 +198,7 @@ await check('dynamic counts, durations and status transitions are localized', as
     document.createTextNode('7 patients found.'),
     document.createTextNode('5 minutes ago'),
     document.createTextNode('Status: Scheduled → Completed'),
+    document.createTextNode('Clinic timezone: Europe/Sofia · Your calendar'),
   );
   document.body.append(host);
   i18n.applyLanguage(host);
@@ -205,6 +206,10 @@ await check('dynamic counts, durations and status transitions are localized', as
   assert(text.includes('Намерени пациенти: 7.'), `count pattern missing: ${text}`);
   assert(text.includes('преди 5 минути'), `relative time pattern missing: ${text}`);
   assert(text.includes('Статус: Планиран → Завършен'), `status pattern missing: ${text}`);
+  assert(
+    text.includes('Часова зона на клиниката: Europe/Sofia · Вашият календар'),
+    `timezone context pattern missing: ${text}`,
+  );
   i18n.setLanguage('en');
 });
 
@@ -274,18 +279,28 @@ function assertContainsText(text, expected) {
   }
 }
 
+await check('AI Assistant icon rail labels are localized', async () => {
+  for (const key of [
+    'AI Assistant navigation',
+    'New conversation',
+    'Open conversations',
+    'Close conversations',
+  ]) {
+    assert(BG[key] && BG[key].trim(), `missing Bulgarian AI rail string: ${key}`);
+  }
+});
+
 await check('messages chat labels are localized', async () => {
   for (const key of [
     'Chats',
-    'New chat',
     'Search chats',
     'Search chats…',
     'Load more chats',
     'Load older messages',
     'Loading older messages…',
     'Select a chat',
-    'Choose a colleague',
     'No conversations yet.',
+    'No colleagues are available for internal messages.',
     'No conversations match your search.',
     'No messages yet',
     'Contact details',
@@ -338,7 +353,6 @@ await check('AI Patient workspace labels and record counts are localized', async
     'Other records',
     'Sources consulted',
     'AI-generated',
-    'AI answers may be incomplete or wrong.',
     'What recent encounters are recorded?',
     'Enter to send · Shift+Enter for a new line',
     'Voice transcript ready. Review and edit it, then press Send voice message.',
@@ -359,20 +373,15 @@ await check('AI Patient workspace labels and record counts are localized', async
   assertContainsText(textOf(host), 'Records consulted · 5 records');
 });
 
-await check('AI answer badge and caution translate and restore', async () => {
+await check('AI answer head has no AI-generated badge or caution', async () => {
   installDom();
-  const i18n = await import('../assets/js/i18n.js');
   const ui = await import('../assets/js/ui.js');
-  i18n.setLanguage('bg');
   const head = ui.assistantTurnHead();
   document.body.append(head);
-  i18n.applyLanguage(head);
-  assertContainsText(textOf(head), 'Генерирано от AI');
-  assertContainsText(textOf(head), BG['AI answers may be incomplete or wrong.']);
-  i18n.setLanguage('en');
-  i18n.applyLanguage(head);
-  assertContainsText(textOf(head), 'AI-generated');
-  assertContainsText(textOf(head), 'AI answers may be incomplete or wrong.');
+  const text = textOf(head);
+  assertContainsText(text, 'Assistant');
+  assert(!text.includes('AI-generated'), 'AI answer head must not have an AI-generated badge');
+  assert(!text.includes('AI answers may be incomplete or wrong.'), 'AI answer head must not have a caution');
 });
 
 await check('lab review triage labels and bulk messages are localized', () => {

@@ -135,7 +135,7 @@ async def test_admin_soft_deletes_patient_but_doctor_and_nurse_cannot(
 
 
 @pytest.mark.postgres
-async def test_doctor_and_admin_create_patients_but_nurse_cannot(
+async def test_doctor_admin_and_nurse_create_patients(
     db_engine, auth_client, make_user
 ) -> None:
     doctor = await make_user(roles=("doctor",))
@@ -153,11 +153,14 @@ async def test_doctor_and_admin_create_patients_but_nurse_cannot(
         "sex": "female",
         "blood_type": "A+",
     }
-    denied = await nurse_client.post(
-        "/api/v1/patients", json=body, headers=csrf_headers(nurse_client)
+    nurse_created = await nurse_client.post(
+        "/api/v1/patients",
+        json={**body, "given_name": f"Сестра {suffix}"},
+        headers=csrf_headers(nurse_client),
     )
-    assert denied.status_code == 403
-    assert denied.json()["error"]["code"] == "forbidden"
+    assert nurse_created.status_code == 201, nurse_created.text
+    assert nurse_created.json()["mrn"].startswith("MRN-")
+    nurse_patient_id = nurse_created.json()["id"]
 
     created = await doctor_client.post(
         "/api/v1/patients", json=body, headers=csrf_headers(doctor_client)
@@ -202,6 +205,9 @@ async def test_doctor_and_admin_create_patients_but_nurse_cannot(
     created_audit = await audit_rows(action="patient.create", resource_id=payload["id"])
     assert len(created_audit) == 1
     assert created_audit[0].actor_user_id == doctor.id
+    nurse_audit = await audit_rows(action="patient.create", resource_id=nurse_patient_id)
+    assert len(nurse_audit) == 1
+    assert nurse_audit[0].actor_user_id == nurse.id
 
 
 @pytest.mark.postgres

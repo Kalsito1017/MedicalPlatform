@@ -38,7 +38,7 @@ await check('patients list renders Page shape with search + pagination', async (
   assert(!nav.includes('Staff Management'), 'doctor must not see Staff Management nav');
 });
 
-await check('doctor creates a patient and nurse does not get the control', async () => {
+await check('doctor and nurse create patients; nurse without patient:create does not get the control', async () => {
   const calls = [];
   const created = [];
   const newPatient = {
@@ -71,7 +71,7 @@ await check('doctor creates a patient and nurse does not get the control', async
   await settle();
 
   const newButton = document.getElementById('patient-new');
-  assertEqualLocal(newButton.hidden, false, 'doctor with patient:write must see Add patient');
+  assertEqualLocal(newButton.hidden, false, 'doctor with patient:create must see Add patient');
   await newButton.dispatch('click');
   await settle();
   assertContains(textOf(document.getElementById('app-dialog-title')), 'Add patient', 'dialog title missing');
@@ -95,15 +95,49 @@ await check('doctor creates a patient and nurse does not get the control', async
   assertEqualLocal(created[0].blood_type, 'O+', 'blood type missing from request');
   assertEqualLocal(globalThis.location.redirectedTo, 'patient.html?id=p-new', 'must open the new record');
 
+  const nurseCreated = [];
   globalThis.fetch = makeFetch({
     me: NURSE,
     calls: [],
     patients: { items: [PATIENT], total: 1, limit: 20, offset: 0 },
+    routes: [{
+      method: 'POST',
+      match: '/api/v1/patients',
+      response: ({ body }) => {
+        nurseCreated.push(body);
+        return { status: 201, ok: true, body: newPatient };
+      },
+    }],
   });
   const nurseDocument = bootDom(pageIds);
   await freshPage('patients.js');
   await settle();
-  assertEqualLocal(nurseDocument.getElementById('patient-new').hidden, true, 'nurse must not see Add patient');
+  assertEqualLocal(nurseDocument.getElementById('patient-new').hidden, false, 'nurse with patient:create must see Add patient');
+  await nurseDocument.getElementById('patient-new').dispatch('click');
+  await settle();
+  nurseDocument.getElementById('new-patient-given').value = 'Nora';
+  nurseDocument.getElementById('new-patient-family').value = 'Newpatient';
+  nurseDocument.getElementById('new-patient-sex').value = 'unknown';
+  await clickButton(nurseDocument.getElementById('app-dialog-actions'), 'Create patient');
+  await settle();
+  assertEqualLocal(nurseCreated.length, 1, 'nurse registration must POST once');
+  assertEqualLocal(nurseCreated[0].given_name, 'Nora', 'nurse registration given name missing');
+
+  const noRegistration = {
+    ...NURSE,
+    id: 'u-nurse-no-reg',
+    permissions: NURSE.permissions.filter((permission) => permission !== 'patient:create'),
+  };
+  globalThis.fetch = makeFetch({
+    me: noRegistration,
+    calls: [],
+    patients: { items: [PATIENT], total: 1, limit: 20, offset: 0 },
+  });
+  const blockedDocument = bootDom(pageIds);
+  await freshPage('patients.js');
+  await settle();
+  assertEqualLocal(blockedDocument.getElementById('patient-new').hidden, true,
+    'nurse without patient:create must not see Add patient');
 });
 
 await check('patients search debounces and sends q/limit/offset', async () => {

@@ -520,10 +520,12 @@ else
   fail "nurse role boundary broken (expected /staff 403, /audit 403, analytics 403, appointments GET 200, /patients 200)"
 fi
 
-# The nurse's effective permissions include the default scheduling and
-# follow-up writes, but never availability/export/admin capabilities.
+# The nurse's effective permissions include the default patient registration,
+# scheduling and follow-up writes, but never availability/export/admin
+# capabilities or clinical-record edits.
 api_status "$JAR_N" GET /api/v1/auth/me "$WORKDIR/me_nurse.json" >/dev/null
 if grep -q '"patient:read"' "$WORKDIR/me_nurse.json" \
+   && grep -q '"patient:create"' "$WORKDIR/me_nurse.json" \
    && grep -q '"appointment:read"' "$WORKDIR/me_nurse.json" \
    && grep -q '"appointment:write"' "$WORKDIR/me_nurse.json" \
    && grep -q '"followup:read"' "$WORKDIR/me_nurse.json" \
@@ -531,12 +533,13 @@ if grep -q '"patient:read"' "$WORKDIR/me_nurse.json" \
    && grep -q '"message:read"' "$WORKDIR/me_nurse.json" \
    && grep -q '"message:write"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"patient:write"' "$WORKDIR/me_nurse.json" \
+   && ! grep -q '"labreview:assign"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"appointment:manage_availability"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"appointment:export"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"staff:read"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"audit:read"' "$WORKDIR/me_nurse.json" \
    && ! grep -q '"logs:read"' "$WORKDIR/me_nurse.json"; then
-  pass "nurse /auth/me permissions: clinical reads + default scheduling/follow-ups + messaging, no admin/patient writes"
+  pass "nurse /auth/me permissions: clinical reads + configurable registration/scheduling/follow-ups + messaging, no admin/clinical writes/lab assignment"
 else
   fail "nurse /auth/me permissions wrong"
 fi
@@ -544,6 +547,7 @@ fi
 # Admin-configurable role permissions: disabling nurse:appointment:write takes
 # effect immediately for the existing session; re-enabling restores scheduling.
 if [ "$(api_status "$JAR_A" GET /api/v1/staff/permission-policy "$WORKDIR/policy.json")" = "200" ] \
+   && grep -q '"patient:create"' "$WORKDIR/policy.json" \
    && grep -q '"appointment:write"' "$WORKDIR/policy.json" \
    && grep -q '"followup:write"' "$WORKDIR/policy.json" \
    && grep -q '"default_enabled":true' "$WORKDIR/policy.json"; then
@@ -1015,10 +1019,10 @@ patient_denied=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/v
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: $(csrf_token "$JAR_N")" \
   --data '{"given_name":"E2E","family_name":"NurseDenied"}')
-if [ "$patient_denied" = "403" ]; then
-  pass "nurse cannot create patients -> 403"
+if [ "$patient_denied" = "400" ]; then
+  pass "nurse reaches patient-create validation -> 400 (item 6: patient:create)"
 else
-  fail "nurse patient creation -> $patient_denied (expected 403)"
+  fail "nurse patient creation -> $patient_denied (expected 400)"
 fi
 patient_doctor=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/v1/patients" \
   -b "$JAR_D" -c "$JAR_D" \
@@ -1026,7 +1030,7 @@ patient_doctor=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/v
   -H "X-CSRF-Token: $(csrf_token "$JAR_D")" \
   --data '{}')
 if [ "$patient_doctor" = "400" ]; then
-  pass "doctor reaches patient-create validation -> 400 (patient:write)"
+  pass "doctor reaches patient-create validation -> 400 (patient:create)"
 else
   fail "doctor patient creation -> $patient_doctor (expected 400)"
 fi

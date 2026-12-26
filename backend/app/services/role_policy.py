@@ -41,6 +41,15 @@ class ConfigurablePermission:
 CONFIGURABLE_PERMISSIONS: tuple[ConfigurablePermission, ...] = (
     ConfigurablePermission(
         role="nurse",
+        permission="patient:create",
+        description=(
+            "Register new synthetic patient records when a patient arrives for the "
+            "first time. Diagnosis/clinical edits remain restricted to Doctors and "
+            "Admins."
+        ),
+    ),
+    ConfigurablePermission(
+        role="nurse",
         permission="appointment:write",
         description=(
             "Create, reschedule and cancel appointments for any doctor, including "
@@ -53,17 +62,17 @@ CONFIGURABLE_PERMISSIONS: tuple[ConfigurablePermission, ...] = (
         permission="followup:write",
         description=(
             "Create follow-up requirements for patients and update their status "
-            "(due, booked, completed, cancelled). Patient creation and diagnosis "
-            "edits remain restricted to Doctors and Admins."
+            "(due, booked, completed, cancelled). Diagnosis/clinical edits remain "
+            "restricted to Doctors and Admins."
         ),
     ),
     ConfigurablePermission(
         role="nurse",
         permission="labreview:triage",
         description=(
-            "Acknowledge abnormal lab results, assign them to a doctor and create "
-            "linked follow-ups. Final clinical review sign-off remains restricted "
-            "to Doctors and Admins."
+            "Acknowledge abnormal lab results and create linked follow-ups. "
+            "Assigning a doctor and final clinical review sign-off remain "
+            "restricted to Admins and Doctors respectively."
         ),
     ),
 )

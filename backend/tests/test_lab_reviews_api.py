@@ -36,8 +36,10 @@ async def test_lab_review_workflow_linked_followup_and_audit(
 ) -> None:
     doctor = await make_user(roles=("doctor",), display_name="Lab Doctor")
     nurse = await make_user(roles=("nurse",), display_name="Lab Nurse")
+    admin = await make_user(roles=("clinical_admin",), display_name="Lab Admin")
     doctor_client = await auth_client(doctor)
     nurse_client = await auth_client(nurse)
+    admin_client = await auth_client(admin)
     lab_id = str(clinical_data.lab_ids[1])  # abnormal high glucose
     await _clear_review(db_engine, clinical_data.lab_ids[1])
 
@@ -76,19 +78,28 @@ async def test_lab_review_workflow_linked_followup_and_audit(
     assert acknowledged.json()["review_status"] == "acknowledged"
     assert acknowledged.json()["acknowledged_at"] is not None
 
-    assigned = await nurse_client.post(
+    # Doctor and Nurse can acknowledge, but assigning a doctor is Admin-only.
+    for client, label in ((doctor_client, "doctor"), (nurse_client, "nurse")):
+        denied_assign = await client.post(
+            f"{LAB_REVIEWS}/{lab_id}/assign",
+            json={"doctor_id": str(doctor.id)},
+            headers=csrf_headers(client),
+        )
+        assert denied_assign.status_code == 403, f"{label} must not assign lab reviews"
+
+    assigned = await admin_client.post(
         f"{LAB_REVIEWS}/{lab_id}/assign",
         json={"doctor_id": str(doctor.id)},
-        headers=csrf_headers(nurse_client),
+        headers=csrf_headers(admin_client),
     )
     assert assigned.status_code == 200, assigned.text
     assert assigned.json()["assigned_to"] == str(doctor.id)
     assert assigned.json()["assigned_to_display_name"] == "Lab Doctor"
 
-    bad_doctor = await nurse_client.post(
+    bad_doctor = await admin_client.post(
         f"{LAB_REVIEWS}/{lab_id}/assign",
         json={"doctor_id": "00000000-0000-0000-0000-000000000001"},
-        headers=csrf_headers(nurse_client),
+        headers=csrf_headers(admin_client),
     )
     assert bad_doctor.status_code == 400
 
@@ -205,9 +216,12 @@ async def test_lab_review_list_permissions_and_doctors(
     lab_id = str(clinical_data.lab_ids[1])
     await _clear_review(db_engine, clinical_data.lab_ids[1])
 
-    doctors = await nurse_client.get(f"{LAB_REVIEWS}/doctors")
-    assert doctors.status_code == 200
-    assert any(item["id"] == str(doctor.id) for item in doctors.json()["items"])
+    admin_doctors = await admin_client.get(f"{LAB_REVIEWS}/doctors")
+    assert admin_doctors.status_code == 200
+    assert any(item["id"] == str(doctor.id) for item in admin_doctors.json()["items"])
+    for client in (doctor_client, nurse_client):
+        denied = await client.get(f"{LAB_REVIEWS}/doctors")
+        assert denied.status_code == 403
 
     # Clinic policy can disable nurse triage; read access remains.
     disabled = await admin_client.put(

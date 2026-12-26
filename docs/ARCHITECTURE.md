@@ -114,7 +114,7 @@ Hard rules (enforced in code and tests, not by convention):
    - same authn/authz; opaque UUID; if the record must be concealed from this
      user the API returns 404 not_found (never 403, which would confirm existence)
    - audit_event: patient-record read
-4. POST /api/v1/patients  (Doctor/Admin; patient:write)
+4. POST /api/v1/patients  (Doctor/Admin/policy-enabled Nurse; patient:create)
    - synthetic patient creation only; name fields + optional DOB/sex/blood type
    - server assigns the MRN and `provenance='synthetic'`; DB constraints are
      the final guard (unique MRN, closed vocabularies)
@@ -165,8 +165,9 @@ gets `401` (no session) or `403` (no permission) from the server.
      subject plus authorized tool-result citations
    - response: {answer, used_tools, citations, model, ai_generated: true}
      (+ X-AI-Thread-Id when a thread was used)
-   - answer is labelled AI-generated; tool-retrieved facts are distinguished
-     from general explanation; missing facts are acknowledged, not invented
+   - answer is informational with tool-retrieved facts distinguished
+     from general explanation; missing facts are acknowledged, not invented;
+     only the appointment-proposal card is labelled AI-generated
 5. Persistence (same request/transaction lifecycle):
    - legacy exchange row in admin.ai_conversation (per-user private history)
    - when thread_id was supplied: user + assistant rows in admin.ai_message

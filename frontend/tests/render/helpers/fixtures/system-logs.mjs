@@ -58,7 +58,6 @@ const SYSTEM_LOG_IDS = [
   'logs-request-id',
   'logs-outcome',
   'logs-search',
-  'logs-apply',
   'logs-reset',
   'logs-filter-error',
   'logs-timezone',

@@ -114,7 +114,6 @@ const MESSAGES_IDS = [
   'messages-loading',
   'messages-status',
   'messages-heading',
-  'messages-new',
   'messages-search-form',
   'messages-search',
   'messages-workspace',

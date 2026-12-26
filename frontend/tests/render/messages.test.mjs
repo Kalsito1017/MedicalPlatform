@@ -109,7 +109,7 @@ await check('messages page renders two-column chat, marks read, and sends inline
 
   const region = document.getElementById('messages-region');
   const rows = region.querySelectorAll('.conversation-row');
-  assertEqualLocal(rows.length, 2, 'one row per conversation missing');
+  assertEqualLocal(rows.length, 3, 'all colleague chats must render even without messages');
   assertContains(textOf(rows[0]), 'Doc Sender', 'conversation name missing');
   assertContains(textOf(rows[0]), 'Please review the rota for next week.', 'latest incoming preview missing');
   assertContains(textOf(rows[0]), '1', 'unread count indicator missing');
@@ -118,6 +118,8 @@ await check('messages page renders two-column chat, marks read, and sends inline
   assertContains(textOf(rows[1]), 'You:', 'outgoing preview must use You prefix');
   assertContains(textOf(rows[1]), 'Attachment', 'attachment-only preview label missing');
   assertContains(textOf(rows[1]), 'notes.txt', 'attachment-only preview filename missing');
+  assertContains(textOf(rows[2]), 'Admin Person', 'empty colleague chat missing from the list');
+  assertContains(textOf(rows[2]), 'No messages yet', 'empty chat preview missing');
   assert(document.getElementById('messages-load-more'), 'conversation pagination control missing');
   await document.getElementById('messages-load-more').dispatch('click');
   await settle();
@@ -202,13 +204,22 @@ await check('messages page renders two-column chat, marks read, and sends inline
   assertEqualLocal(sentAttachments[0].get('file').name, 'notes.txt', 'attachment file missing');
   assertEqualLocal(sentAttachments[0].get('body'), 'Attached notes.', 'attachment body missing');
 
-  // Bounded conversation search uses the conversations endpoint, no count header.
+  // Bounded live conversation search updates from typed input, not a submit,
+  // and never swaps the list for the custom loading animation.
   document.getElementById('messages-search').value = 'rota';
-  await document.getElementById('messages-search-form').dispatch('submit');
-  await settle(30);
+  await document.getElementById('messages-search').dispatch('input');
+  await settle(300);
   assert(
     calls.some((call) => call.url.includes('/messages/conversations') && call.url.includes('q=rota')),
-    'conversation search request missing',
+    'live conversation search request missing',
+  );
+  assert(
+    calls.filter((call) => call.url.includes('/messages/conversations') && call.url.includes('q=rota')).length === 1,
+    'live conversation search must debounce to one request',
+  );
+  assert(
+    !document.getElementById('messages-region').querySelector('.loading-block, .heart-loader'),
+    'conversation search must not show the custom loading animation',
   );
   assert(!textOf(document.getElementById('messages-workspace')).includes('message found'), 'legacy count text must stay removed');
   assert(!textOf(document.getElementById('messages-workspace')).includes('0 unread'), 'legacy unread text must stay removed');
@@ -319,7 +330,7 @@ await check('messages conversation paginates older bubbles and disables sending 
   assertContains(textOf(inactiveDetail), 'sending is disabled', 'inactive history notice missing');
 });
 
-await check('messages new chat sends to a chosen recipient and all staff roles can use chats', async () => {
+await check('messages lists all colleague chats without messages and sends without a recipient picker', async () => {
   const calls = [];
   const sentMessages = [];
   const routes = [
@@ -356,66 +367,114 @@ await check('messages new chat sends to a chosen recipient and all staff roles c
   });
   const document = bootDom([...CHROME_IDS, ...MESSAGES_IDS]);
   await freshPage('messages.js');
-  await settle();
-  assertContains(textOf(document.getElementById('messages-region')), 'No conversations yet.', 'empty chat list missing');
-  await document.getElementById('messages-new').dispatch('click');
-  await settle();
-  assertContains(textOf(document.getElementById('messages-detail')), 'New chat', 'new chat header missing');
-  const recipientSelect = document.getElementById('message-recipient');
-  assert(recipientSelect, 'new chat recipient selector missing');
-  const labels = recipientSelect.querySelectorAll('option').map((option) => option.textContent);
-  assert(labels.some((label) => label.includes('Admin Person')), 'recipient options missing');
-  recipientSelect.value = 'u11';
-  await recipientSelect.dispatch('change');
+  await settle(30);
+  assert(!document.getElementById('messages-new'), 'New chat button must be removed');
+  assert(!document.getElementById('message-recipient'), 'recipient picker must be removed');
+  const region = document.getElementById('messages-region');
+  let rows = region.querySelectorAll('.conversation-row');
+  assertEqualLocal(rows.length, 3, 'all colleague chats must be openable even with no messages');
+  for (const expected of ['Doc Sender', 'Nurse Person', 'Admin Person']) {
+    assertContains(textOf(region), expected, `empty chat list missing ${expected}`);
+  }
+  assertContains(textOf(region), 'No messages yet', 'empty chat preview missing');
+  assert(
+    calls.some((call) => call.url.includes('/messages/recipients')),
+    'chat list must load the recipient directory',
+  );
+
+  // Dynamic search narrows the list immediately from the directory with no loader.
+  document.getElementById('messages-search').value = 'Admin';
+  await document.getElementById('messages-search').dispatch('input');
+  rows = region.querySelectorAll('.conversation-row');
+  assertEqualLocal(rows.length, 1, 'live search must filter directory chats immediately');
+  assertContains(textOf(rows[0]), 'Admin Person', 'filtered empty chat wrong');
+  assert(
+    !region.querySelector('.loading-block, .heart-loader'),
+    'live search must not render the custom loading animation',
+  );
+  await settle(300);
+  rows = region.querySelectorAll('.conversation-row');
+  assertEqualLocal(rows.length, 1, 'server search must keep matching directory chat');
+  assertContains(textOf(rows[0]), 'Admin Person', 'matching directory chat lost after server search');
+  document.getElementById('messages-search').value = '';
+  await document.getElementById('messages-search').dispatch('input');
+  await settle(300);
+  rows = region.querySelectorAll('.conversation-row');
+  assertEqualLocal(rows.length, 3, 'clearing search must restore all chats');
+
+  const adminRow = rows.find((row) => textOf(row).includes('Admin Person'));
+  assert(adminRow, 'Admin Person chat row missing');
+  await adminRow.dispatch('click');
+  await settle(30);
+  const detail = document.getElementById('messages-detail');
+  assertContains(textOf(detail), 'Admin Person', 'empty chat header missing');
+  assertContains(textOf(detail), 'No messages yet', 'empty chat state missing');
+  assert(!document.getElementById('message-recipient'), 'opened empty chat must not show a recipient picker');
   document.getElementById('message-body').value = 'Hello Admin.';
   await document.getElementById('message-body').dispatch('input');
   await document.getElementById('message-composer').dispatch('submit');
   await settle(40);
-  assertEqualLocal(sentMessages.length, 1, 'new chat send request missing');
-  assertEqualLocal(sentMessages[0].recipient_id, 'u11', 'new chat recipient missing');
-  assertEqualLocal(sentMessages[0].subject, null, 'new chat must not send a subject');
-  assertEqualLocal(sentMessages[0].body, 'Hello Admin.', 'new chat body missing');
+  assertEqualLocal(sentMessages.length, 1, 'empty chat send request missing');
+  assertEqualLocal(sentMessages[0].recipient_id, 'u11', 'empty chat recipient missing');
+  assertEqualLocal(sentMessages[0].subject, null, 'message must not send a subject');
+  assertEqualLocal(sentMessages[0].body, 'Hello Admin.', 'message body missing');
+  assertContains(textOf(detail), 'Hello Admin.', 'sent bubble missing in empty chat');
   assert(
-    calls.some((call) => call.url.includes('/messages/recipients')),
-    'new chat must load the recipient directory',
+    calls.some((call) => call.url.includes('/messages/conversations/u11')),
+    'opening an empty chat must load its empty history',
   );
 
-  // Doctors share the same chat surface but no Staff Management nav.
+  // Doctors share the same chat surface (all colleague chats) but no Staff Management nav.
   globalThis.fetch = makeFetch({
     me: MESSAGING_DOCTOR,
     messages: { items: [], total: 0, limit: 50, offset: 0 },
+    conversationMessages: { u9: { items: [], total: 0, limit: 50, offset: 0 } },
     messageRecipients: MESSAGE_RECIPIENTS,
   });
   const doctorDocument = bootDom([...CHROME_IDS, ...MESSAGES_IDS]);
   await freshPage('messages.js');
-  await settle();
+  await settle(30);
   const doctorNav = textOf(doctorDocument.getElementById('site-nav'));
   assertContains(doctorNav, 'Messages', 'doctor nav item missing');
   assert(!doctorNav.includes('Staff Management'), 'doctor must not see Staff Management nav');
-  assertContains(textOf(doctorDocument.getElementById('messages-region')), 'No conversations yet.', 'doctor empty chats missing');
+  const doctorText = textOf(doctorDocument.getElementById('messages-region'));
+  for (const expected of ['Doc Sender', 'Nurse Person', 'Admin Person']) {
+    assertContains(doctorText, expected, `doctor empty chat list missing ${expected}`);
+  }
 
-  // Nurses share the chats surface and recipient directory.
+  // Nurses share the chats surface and can open any colleague chat, even empty.
   const nurseCalls = [];
   globalThis.fetch = makeFetch({
     me: NURSE,
     calls: nurseCalls,
     messages: { items: [], total: 0, limit: 50, offset: 0 },
+    conversationMessages: {
+      u9: { items: [], total: 0, limit: 50, offset: 0 },
+      u10: { items: [], total: 0, limit: 50, offset: 0 },
+      u11: { items: [], total: 0, limit: 50, offset: 0 },
+    },
     messageRecipients: MESSAGE_RECIPIENTS,
   });
   const nurseDocument = bootDom([...CHROME_IDS, ...MESSAGES_IDS]);
   await freshPage('messages.js');
-  await settle();
+  await settle(30);
   const nurseNav = textOf(nurseDocument.getElementById('site-nav'));
   assertContains(nurseNav, 'Messages', 'nurse nav item missing');
   assert(!nurseNav.includes('Staff Management'), 'nurse must not see Staff Management nav');
-  assertContains(textOf(nurseDocument.getElementById('messages-region')), 'No conversations yet.', 'nurse empty chats missing');
-  await nurseDocument.getElementById('messages-new').dispatch('click');
-  await settle();
-  const nurseSelect = nurseDocument.getElementById('message-recipient');
-  const recipientLabels = nurseSelect.querySelectorAll('option').map((option) => option.textContent);
-  assert(recipientLabels.includes('Doc Sender · Doctor'), 'nurse must be able to choose a Doctor');
-  assert(recipientLabels.includes('Nurse Person · Nurse'), 'nurse must be able to choose a Nurse');
-  assert(recipientLabels.includes('Admin Person · Admin'), 'nurse must be able to choose an Admin');
+  const nurseText = textOf(nurseDocument.getElementById('messages-region'));
+  for (const expected of ['Doc Sender', 'Nurse Person', 'Admin Person']) {
+    assertContains(nurseText, expected, `nurse empty chat list missing ${expected}`);
+  }
+  assert(!nurseDocument.getElementById('messages-new'), 'nurse must not get the removed New chat button');
+  const nurseRows = nurseDocument.getElementById('messages-region').querySelectorAll('.conversation-row');
+  assertEqualLocal(nurseRows.length, 3, 'nurse must see all three colleague chats');
+  await nurseRows.find((row) => textOf(row).includes('Doc Sender')).dispatch('click');
+  await settle(30);
+  assert(
+    nurseCalls.some((call) => call.url.includes('/messages/conversations/u9')),
+    'nurse must open an empty Doctor chat',
+  );
+  assertContains(textOf(nurseDocument.getElementById('messages-detail')), 'Doc Sender', 'nurse empty chat header missing');
 });
 
 report();

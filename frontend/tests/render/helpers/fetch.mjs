@@ -99,6 +99,14 @@ export function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses =
         items: [
           {
             role: 'nurse',
+            permission: 'patient:create',
+            description: 'Register new patient records when a patient arrives for the first time.',
+            default_enabled: true,
+            enabled: true,
+            overridden: false,
+          },
+          {
+            role: 'nurse',
             permission: 'appointment:write',
             description: 'Create, reschedule and cancel appointments for any doctor, including voice scheduling.',
             default_enabled: true,
@@ -116,7 +124,7 @@ export function makeFetch({ me = DOCTOR, patients, patient, summary, diagnoses =
           {
             role: 'nurse',
             permission: 'labreview:triage',
-            description: 'Acknowledge abnormal lab results, assign them to a doctor and create linked follow-ups.',
+            description: 'Acknowledge abnormal lab results and create linked follow-ups.',
             default_enabled: true,
             enabled: true,
             overridden: false,

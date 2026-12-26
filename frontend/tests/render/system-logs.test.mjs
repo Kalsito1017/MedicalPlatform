@@ -31,14 +31,51 @@ await check('system logs render history, stats, filters, clear, and deny non-adm
   assertEqualLocal(textOf(document.getElementById('logs-stat-total')), '1', 'total counter wrong');
   assertEqualLocal(textOf(document.getElementById('logs-connection')), 'Disconnected', 'status must not claim live');
   assertContains(textOf(document.getElementById('logs-last-event')), '10:00:00.123', 'last-event timestamp missing');
+  assertEqualLocal(document.getElementById('logs-apply'), null, 'Apply filters button must be removed');
 
+  const logListCalls = () => calls.filter((call) => /\/admin\/logs(\?|$)/.test(call.url));
+  const beforeSeverity = logListCalls().length;
   document.getElementById('logs-severity').value = 'error';
-  await document.getElementById('logs-filter-form').dispatch('submit');
+  await document.getElementById('logs-severity').dispatch('change');
   await settle();
-  assert(
-    calls.some((call) => call.url.includes('/admin/logs') && call.url.includes('severity=error')),
-    'severity filter was not sent',
-  );
+  assertEqualLocal(logListCalls().length, beforeSeverity + 1, 'select change must apply filters immediately');
+  assertContains(logListCalls().at(-1).url, 'severity=error', 'severity filter was not sent');
+
+  const beforeSearch = logListCalls().length;
+  const search = document.getElementById('logs-search');
+  search.value = 'patient';
+  await search.dispatch('input');
+  search.value = 'patient.read';
+  await search.dispatch('input');
+  await settle(100);
+  assertEqualLocal(logListCalls().length, beforeSearch, 'text filters must debounce before reloading');
+  await settle(250);
+  assertEqualLocal(logListCalls().length, beforeSearch + 1, 'debounced text filter must trigger one request');
+  assertContains(logListCalls().at(-1).url, 'q=patient.read', 'metadata search was not sent');
+
+  const beforeInvalid = logListCalls().length;
+  const actor = document.getElementById('logs-actor');
+  actor.value = 'not-a-uuid';
+  await actor.dispatch('input');
+  await settle(300);
+  assertContains(textOf(document.getElementById('logs-filter-error')), 'Actor must be a full user UUID.', 'invalid actor validation missing');
+  assertEqualLocal(logListCalls().length, beforeInvalid, 'invalid actor must not send a request');
+  actor.value = '';
+  await actor.dispatch('input');
+  await settle(300);
+  assertEqualLocal(textOf(document.getElementById('logs-filter-error')), '', 'validation error must clear after fixing the actor');
+  assertEqualLocal(logListCalls().length, beforeInvalid + 1, 'clearing the actor must reload dynamically');
+
+  const beforeReset = logListCalls().length;
+  search.value = 'pending reset';
+  await search.dispatch('input');
+  await document.getElementById('logs-reset').dispatch('click');
+  await settle(300);
+  assertEqualLocal(search.value, '', 'reset must clear the metadata search');
+  assertEqualLocal(document.getElementById('logs-severity').value, '', 'reset must clear severity');
+  assertEqualLocal(logListCalls().length, beforeReset + 1, 'reset must apply once and cancel the pending debounce');
+  assert(!logListCalls().at(-1).url.includes('severity='), 'reset request must not keep stale severity');
+  assert(!logListCalls().at(-1).url.includes('q='), 'reset request must not keep stale search');
 
   const beforeClear = calls.length;
   const terminalBeforeCancel = textOf(document.getElementById('logs-terminal'));

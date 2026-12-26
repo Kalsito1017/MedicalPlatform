@@ -10,7 +10,7 @@
 ### Role intent (owner decision, 2026-10-26: three roles; `tech_admin` removed)
 
 - **Doctor:** View patient records and clinical data permitted by the configured demo policy; use clinical summary and query workflows.
-- **Nurse:** Least privilege — view patient information and clinical data permitted by the configured demo policy, internal staff messaging, clinic-wide appointment scheduling, explicit follow-ups and abnormal lab-result triage (scheduling/follow-up/lab-triage writes default on and can be disabled by Admin policy). No staff-role administration, no audit access, no admin panel, no availability/export administration and no `patient:write`.
+- **Nurse:** Least privilege — view patient information and clinical data permitted by the configured demo policy, internal staff messaging, configurable patient registration (`patient:create`), clinic-wide appointment scheduling, explicit follow-ups and abnormal lab-result triage (patient registration, scheduling, follow-up and lab-triage writes default on and can be disabled by Admin policy). No staff-role administration, no audit access, no admin panel, no availability/export administration, no lab-review doctor assignment (`labreview:assign` is Admin-only) and no `patient:write`.
 - **Admin** (`clinical_admin`): Full access — clinical data, staff accounts, roles, audit log, and analytics. Administration is exercised through the same server-side permission checks as everything else.
 
 Roles do **not** automatically imply that a user may view every patient. The demo uses a
@@ -23,6 +23,7 @@ in `docs/BACKLOG.md`.
 | Permission | doctor | nurse | clinical_admin (Admin) |
 |---|---|---|---|
 | `patient:read` | ✔ | ✔ | ✔ |
+| `patient:create` | ✔ | ✔* | ✔ |
 | `patient:write` | ✔ | ✖ | ✔ |
 | `patient:delete` | ✖ | ✖ | ✔ |
 | `message:read` | ✔ | ✔ | ✔ |
@@ -43,16 +44,18 @@ in `docs/BACKLOG.md`.
 | `followup:write` | ✔ | ✔* | ✔ |
 | `labreview:read` | ✔ | ✔ | ✔ |
 | `labreview:triage` | ✔ | ✔* | ✔ |
+| `labreview:assign` | ✖ | ✖ | ✔ |
 | `labreview:signoff` | ✔ | ✖ | ✔ |
 
-\* The two Nurse defaults are clinic-configurable in **Admin → Role
-permissions** (`admin.permission_policy`). Only the curated delegated keys
-(`nurse:appointment:write`, `nurse:followup:write`,
+\* The four Nurse defaults (`patient:create`, `appointment:write`,
+`followup:write`, `labreview:triage`) are clinic-configurable in **Admin → Role
+permissions** (`admin.permission_policy`). Only those curated delegated keys
+(`nurse:patient:create`, `nurse:appointment:write`, `nurse:followup:write`,
 `nurse:labreview:triage`) can be overridden; the Admin panel cannot grant
-staff, audit, analytics, availability-management, export, patient-write or
-final lab sign-off permissions through policy. The policy API requires
-`staff:read`/`staff:manage`, validates the allowlist server-side and audits
-every change (`permission.policy.grant` / `permission.policy.revoke`).
+staff, audit, analytics, availability-management, export, `patient:write`,
+`labreview:assign` or final lab sign-off permissions through policy. The policy
+API requires `staff:read`/`staff:manage`, validates the allowlist server-side
+and audits every change (`permission.policy.grant` / `permission.policy.revoke`).
 
 Internal messaging is shared by all three roles: `message:read` and
 `message:write` add staff-to-staff communication only. They grant no staff,
@@ -73,13 +76,14 @@ attachment with `nosniff` and `no-store`; unrelated staff (including Admin) get
 untrusted and must not be opened as active content.
 
 Deny by default. `nurse` is least-privilege clinical read with internal
-messaging, clinic-wide appointment scheduling (default `appointment:write`,
-admin-configurable) and explicit follow-ups (`followup:read` +
-`followup:write`, with `followup:write` admin-configurable), plus lab review
-triage (acknowledge/assign/linked follow-up; `labreview:triage` configurable);
-Nurses still lack `patient:write`, final clinical lab sign-off
-(`labreview:signoff`), availability management, export and all administrative
-permissions. `clinical_admin` (Admin) holds every permission.
+messaging, configurable patient registration (`patient:create`, default on),
+clinic-wide appointment scheduling (default `appointment:write`,
+admin-configurable), explicit follow-ups (`followup:read` +
+`followup:write`, admin-configurable) and lab review triage
+(acknowledge/linked follow-up; `labreview:triage` configurable). Nurses still
+lack `patient:write`, lab assignment (`labreview:assign` is Admin-only), final
+clinical lab sign-off (`labreview:signoff`), availability management, export and
+all administrative permissions. `clinical_admin` (Admin) holds every permission.
 `analytics:read` is enforced by `GET /api/v1/analytics/summary` (wave U,
 2026-10-27; expanded with validated ranges and operational metrics 2026-11-09).
 Appointment routes enforce doctor-own-calendar scoping server-side; Admin and
@@ -87,7 +91,7 @@ Nurse schedulers name a doctor for clinic-scoped creates/availability/slot
 reads/interpretation, while a Doctor cannot target another doctor's calendar
 through a request body or AI output. When the clinic disables
 `nurse:appointment:write`, Nurse writes return `403` again and the UI remains
-read-only. There are now **22** permission keys.
+read-only. There are now **24** permission keys.
 
 ### Where checks live
 
@@ -276,7 +280,7 @@ another doctor's appointment id is concealed as `404` and audited
 `appointment.denied`. A Nurse without `appointment:write` receives `403`.
 Follow-ups use dedicated `followup:read` / `followup:write` permissions rather
 than `patient:write`, so a policy-enabled Nurse can record follow-ups without
-gaining patient creation or diagnosis editing. Writes
+gaining `patient:create`, `patient:write` or diagnosis editing. Writes
 check patient access, working hours, time off, and both doctor/patient overlap.
 Concurrent bookings take PostgreSQL transaction advisory locks on the doctor
 and patient and re-check overlap inside the transaction, so two simultaneous
@@ -490,7 +494,8 @@ This system is:
   touches the data.
 - **NOT clinically validated** and **NOT a medical device.** No output — human-written or
   AI-generated — is a diagnosis, treatment recommendation, or validated clinical
-  decision. AI output is labelled AI-generated.
+  decision. AI output is informational; appointment proposals are labelled AI-generated
+  until explicitly confirmed.
 - **NOT a production clinical system.** It is a publicly reachable synthetic-data demo
   with production-grade *foundations*, not production hardening. Production hardening
   items (MFA, SSO, SCIM, backups/PITR, monitoring/on-call, retention/erasure, pen tests,

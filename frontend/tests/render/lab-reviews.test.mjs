@@ -106,6 +106,7 @@ const LAB_REVIEW_FIXTURE_IDS = [
   { id: 'lab-review-bulk', tag: 'section' },
   { id: 'lab-review-bulk-count', tag: 'p' },
   { id: 'lab-review-bulk-ack', tag: 'button' },
+  { id: 'lab-review-bulk-assign-group', tag: 'div' },
   { id: 'lab-review-bulk-doctor', tag: 'select' },
   { id: 'lab-review-bulk-assign', tag: 'button' },
   { id: 'lab-review-bulk-clear', tag: 'button' },
@@ -480,10 +481,13 @@ await check('lab review row details respect permissions and show visible disable
     roles: ['nurse'],
     permissions: [...NURSE.permissions, 'labreview:read', 'labreview:triage'],
   };
-  globalThis.fetch = makeFetch({ me: triageNurse, calls: [], routes });
+  const nurseCalls = [];
+  globalThis.fetch = makeFetch({ me: triageNurse, calls: nurseCalls, routes });
   let document = labReviewDom();
   await freshPage('lab-reviews.js');
   await settle(30);
+  assert(!nurseCalls.some((call) => call.url.endsWith('/lab-reviews/doctors')),
+    'triage nurse without labreview:assign must not fetch the doctor list');
   let region = document.getElementById('lab-reviews-region');
   const ledgerRow = region.querySelector('.lab-review-row');
   assert(ledgerRow, 'lab review row missing');
@@ -498,8 +502,19 @@ await check('lab review row details respect permissions and show visible disable
   const nurseDetails = textOf(detailsRow);
   assertContains(nurseDetails, 'Follow-up cancelled — action needed', 'expanded details warning missing');
   assert(buttonByText(detailsRow, 'Link new follow-up'), 'cancelled follow-up must offer Link new follow-up');
-  assert(buttonByText(detailsRow, 'Assign'), 'triage nurse must see Assign');
+  assert(!buttonByText(detailsRow, 'Assign'), 'triage nurse must not see Assign');
   assert(!buttonByText(detailsRow, 'Mark reviewed'), 'Nurse without signoff must not see Mark reviewed');
+  const nurseCheckbox = region.querySelectorAll('.lab-review-checkbox')
+    .find((box) => box.getAttribute('data-lab-result-id') === 'lab-1');
+  assert(nurseCheckbox, 'triage nurse must see a row checkbox');
+  nurseCheckbox.checked = true;
+  await nurseCheckbox.dispatch('change');
+  assertEqualLocal(document.getElementById('lab-review-bulk').hidden, false,
+    'triage nurse bulk bar must appear when a row is selected');
+  assertEqualLocal(document.getElementById('lab-review-bulk-ack').hidden, false,
+    'triage nurse must see bulk Acknowledge');
+  assertEqualLocal(document.getElementById('lab-review-bulk-assign-group').hidden, true,
+    'triage nurse must not see bulk Assign controls');
 
   const readOnly = {
     ...DOCTOR,
@@ -534,14 +549,19 @@ await check('lab review row details respect permissions and show visible disable
     display_name: 'Dr Signoff',
     permissions: ['patient:read', 'labreview:read', 'labreview:triage', 'labreview:signoff'],
   };
-  globalThis.fetch = makeFetch({ me: labDoctor, calls: [], routes });
+  const doctorCalls = [];
+  globalThis.fetch = makeFetch({ me: labDoctor, calls: doctorCalls, routes });
   document = labReviewDom();
   await freshPage('lab-reviews.js');
   await settle(30);
+  assert(!doctorCalls.some((call) => call.url.endsWith('/lab-reviews/doctors')),
+    'doctor without labreview:assign must not fetch the doctor list');
   region = document.getElementById('lab-reviews-region');
   toggle = region.querySelectorAll('.lab-review-details-toggle')[0];
   await toggle.dispatch('click');
   detailsRow = document.getElementById('lab-review-details-lab-1');
+  assert(!buttonByText(detailsRow, 'Assign'), 'doctor must not see Assign');
+  assert(buttonByText(detailsRow, 'Acknowledge') === null, 'already acknowledged doctor row hides Acknowledge');
   const review = buttonByText(detailsRow, 'Mark reviewed');
   assert(review && review.disabled, 'signoff user must see disabled Mark reviewed for cancelled follow-up');
   const doctorDetails = textOf(detailsRow);

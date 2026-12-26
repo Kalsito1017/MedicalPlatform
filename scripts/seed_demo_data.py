@@ -28,7 +28,7 @@ SOAP-style clinical notes per encounter (symptoms / assessment / proposed plan
 text), and care-team assignments. Lab visits get a lab_order plus a specimen;
 prescriptions get line items and an audit trail (lifecycle events in
 prescription_history, field-level diffs in prescription_change). The 17-entry
-lab test catalog, its reference ranges, and the 22 permission keys are seeded as
+lab test catalog, its reference ranges, and the 24 permission keys are seeded as
 reference data.
 
 Every encounter is attributed to a seeded clinician (encounter.practitioner_id):
@@ -541,7 +541,8 @@ BLOOD_TYPES: tuple[str, ...] = ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"
 # this table mirrors the keys for joins/auditing and is never imported from).
 PERMISSION_SPECS: tuple[tuple[str, str], ...] = (
     ("patient:read", "View synthetic patient records and clinical data."),
-    ("patient:write", "Create synthetic patient records."),
+    ("patient:create", "Register new synthetic patient records."),
+    ("patient:write", "Edit patient clinical data and diagnosis codes."),
     ("patient:delete", "Soft-delete patient records (Admin only)."),
     ("message:read", "View own internal staff messages."),
     ("message:write", "Send internal staff messages."),
@@ -560,7 +561,8 @@ PERMISSION_SPECS: tuple[tuple[str, str], ...] = (
     ("followup:read", "View explicitly recorded clinician follow-up requirements."),
     ("followup:write", "Create follow-up requirements and update their status."),
     ("labreview:read", "View the abnormal lab review inbox."),
-    ("labreview:triage", "Acknowledge, assign and create linked follow-ups for abnormal lab results."),
+    ("labreview:triage", "Acknowledge abnormal lab results and create linked follow-ups."),
+    ("labreview:assign", "Assign abnormal lab results to a doctor (Admin only)."),
     ("labreview:signoff", "Give final clinical review sign-off on abnormal lab results."),
 )
 

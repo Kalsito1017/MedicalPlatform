@@ -74,7 +74,7 @@ async def create_patient(
     request: Request,
     db: DbSession,
     request_id: RequestId,
-    principal: Principal = Depends(require_permission("patient:write")),
+    principal: Principal = Depends(require_permission("patient:create")),
 ) -> PatientOut:
     """Create a synthetic patient record with a server-assigned MRN."""
     patient = await patients_service.create_patient(

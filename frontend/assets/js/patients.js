@@ -170,7 +170,7 @@ ui.onReady(async () => {
     if (!user) return;
     currentUser = user;
     const createButton = document.getElementById('patient-new');
-    const canCreate = auth.hasPermission(user, 'patient:write');
+    const canCreate = auth.hasPermission(user, 'patient:create');
     if (createButton) {
       createButton.hidden = !canCreate;
       if (canCreate) createButton.addEventListener('click', () => openCreatePatientDialog());

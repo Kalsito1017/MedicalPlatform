@@ -2,7 +2,7 @@
 // patient-create.js — shared patient creation form/dialog.
 //
 // Used by patients.js (modal) and the appointment patient picker (inline).
-// The backend owns the MRN/provenance and enforces patient:write; callers only
+// The backend owns the MRN/provenance and enforces patient:create; callers only
 // gate the visible control. No clinical data is stored in the browser.
 // ---------------------------------------------------------------------------
 
