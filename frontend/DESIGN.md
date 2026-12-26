@@ -820,8 +820,9 @@ opacity/filter animation — class toggles only, never a style write.
 
 **Visual (2026-10-27; simplified 2026-11-09):** the placeholder is the
 **heart loader** alone (item 1) — md heart for `hero`/`welcome`, lg heart for
-the `answer` variant. The assistant avatar/favicon (the blue plus mark) is
-deliberately not shown beside the heart in any loading state. The former
+the `answer` variant. The assistant avatar/favicon (the gradient medical cross
+with ECG pulse mark) is deliberately not shown beside the heart in any loading
+state. The former
 blurred gradient slabs (`.blur-block*`) are deleted as superseded dead code.
 
 **Naming decision (documented per owner instruction):** the `blur*` function

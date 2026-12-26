@@ -142,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css"',
+    'href="/assets/css/styles.css?v=20261226b"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -923,11 +923,70 @@ await check('favicon and web manifest configuration is complete', async () => {
     'assets/images/favicon-32x32.png',
     'assets/images/favicon-192x192.png',
     'assets/images/favicon-512x512.png',
+    'assets/images/favicon-maskable-192x192.png',
+    'assets/images/favicon-maskable-512x512.png',
     'assets/images/og-medicore.png',
   ]) {
     const exists = await readFile(path.join(frontendRoot, rel)).then(() => true, () => false);
     assert(exists, `missing public asset ${rel}`);
   }
+});
+
+await check('new gradient cross/ECG icon is wired through favicons, manifest and brand marks', async () => {
+  const svg = await readFile(path.join(frontendRoot, 'assets', 'images', 'favicon.svg'), 'utf8');
+  for (const marker of [
+    'linearGradient',
+    'id="mc-bg"',
+    'id="mc-pulse"',
+    'id="mc-cross-clip"',
+    '#43cbf5',
+    '#6d47f4',
+    'M86 256h66l44-60 52 131 42-100 29 29h107',
+    'rx="112"',
+  ]) {
+    assert(svg.includes(marker), `new favicon.svg missing ${marker}`);
+  }
+  assert(!svg.includes('M16 7v18M7 16h18'), 'legacy plus-only favicon must be replaced');
+  for (const [rel, width, height] of [
+    ['apple-touch-icon.png', 180, 180],
+    ['assets/images/favicon-16x16.png', 16, 16],
+    ['assets/images/favicon-32x32.png', 32, 32],
+    ['assets/images/favicon-192x192.png', 192, 192],
+    ['assets/images/favicon-512x512.png', 512, 512],
+    ['assets/images/favicon-maskable-192x192.png', 192, 192],
+    ['assets/images/favicon-maskable-512x512.png', 512, 512],
+    ['assets/images/og-medicore.png', 1200, 630],
+  ]) {
+    const bytes = await readFile(path.join(frontendRoot, rel));
+    assert(bytes.subarray(1, 4).toString() === 'PNG', `${rel}: not a PNG`);
+    assert(bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height,
+      `${rel}: expected ${width}x${height}`);
+  }
+  const ico = await readFile(path.join(frontendRoot, 'favicon.ico'));
+  assert(ico.readUInt16LE(0) === 0 && ico.readUInt16LE(2) === 1, 'favicon.ico header invalid');
+  assert(ico.readUInt16LE(4) >= 3, 'favicon.ico must contain 16/32/48 frames');
+  const manifest = JSON.parse(await readFile(path.join(frontendRoot, 'site.webmanifest'), 'utf8'));
+  const manifestIcons = Array.isArray(manifest.icons) ? manifest.icons : [];
+  for (const src of [
+    '/assets/images/favicon-192x192.png',
+    '/assets/images/favicon-512x512.png',
+    '/assets/images/favicon-maskable-192x192.png',
+    '/assets/images/favicon-maskable-512x512.png',
+    '/assets/images/favicon.svg',
+  ]) {
+    assert(manifestIcons.some((icon) => icon.src === src), `site.webmanifest missing ${src}`);
+  }
+  assert(manifestIcons.some((icon) => icon.purpose === 'maskable'), 'site.webmanifest missing maskable icons');
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(css.includes('.brand__mark-img'), 'brand mark image styling missing');
+  for (const file of htmlFiles) {
+    const source = await readFile(path.join(frontendRoot, file), 'utf8');
+    assert(source.includes('class="brand__mark-img"'), `${file}: missing new brand mark image`);
+    assert(source.includes('src="/assets/images/favicon.svg"'), `${file}: brand mark icon path missing`);
+    assert(!source.includes('d="M16 7v18M7 16h18"'), `${file}: legacy plus-only brand mark remains`);
+  }
+  const uiSource = await readFile(path.join(jsDir, 'ui.js'), 'utf8');
+  assert(uiSource.includes("assets/images/favicon.svg"), 'assistant identity image must use the new favicon');
 });
 
 await check('every rendered image has an alt attribute', async () => {
@@ -1542,7 +1601,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261226a'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226b'), 'lab-review CSS cache token must be bumped');
   assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));

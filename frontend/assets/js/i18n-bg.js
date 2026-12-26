@@ -912,7 +912,6 @@ export const BG = {
   "Permission denials": "Откази на разрешения",
   "Permission denials over time": "Откази на разрешения във времето",
   "Permitted use": "Разрешена употреба",
-  "Plan and manage the clinic calendar.": "Планирайте и управлявайте календара на клиниката.",
   "Plan, reschedule, and cancel visits; voice scheduling is available when enabled.": "Планирайте, пренасрочвайте и отменяйте посещения; гласовото планиране е налично, когато е включено.",
   "Please check your input": "Моля, проверете въведените данни",
   "Please try again.": "Моля, опитайте отново.",

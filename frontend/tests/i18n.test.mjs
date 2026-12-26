@@ -198,6 +198,7 @@ await check('dynamic counts, durations and status transitions are localized', as
     document.createTextNode('7 patients found.'),
     document.createTextNode('5 minutes ago'),
     document.createTextNode('Status: Scheduled → Completed'),
+    document.createTextNode('Clinic timezone: Europe/Sofia · Your calendar'),
   );
   document.body.append(host);
   i18n.applyLanguage(host);
@@ -205,6 +206,10 @@ await check('dynamic counts, durations and status transitions are localized', as
   assert(text.includes('Намерени пациенти: 7.'), `count pattern missing: ${text}`);
   assert(text.includes('преди 5 минути'), `relative time pattern missing: ${text}`);
   assert(text.includes('Статус: Планиран → Завършен'), `status pattern missing: ${text}`);
+  assert(
+    text.includes('Часова зона на клиниката: Europe/Sofia · Вашият календар'),
+    `timezone context pattern missing: ${text}`,
+  );
   i18n.setLanguage('en');
 });
 
