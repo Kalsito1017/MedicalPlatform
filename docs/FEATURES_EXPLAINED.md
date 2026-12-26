@@ -735,14 +735,13 @@ sequenceDiagram
   cannot create two threads or send the question twice.
 - The page uses the standard MediCore navigation sidebar and topbar; language,
   theme and profile controls stay in the topbar, while AI navigation lives in a
-  slim left **icon rail** (brand mark, New conversation, Search conversations,
-  Pinned conversations, Conversations toggle, Prompt library). The
-  conversation-history panel starts collapsed on desktop; the rail's
-  **Conversations** icon unfolds/folds it dynamically (there is no separate
-  Expand view, topbar history toggle or in-rail Collapse button). Below 1180px
-  the panel becomes an off-canvas drawer with backdrop, Escape, focus
-  restoration, `inert` when closed and scroll lock while the icon rail stays
-  visible.
+  slim left **icon rail** keeping only **New conversation** and the sidebar
+  toggle that opens/closes the conversation panel. The conversation-history
+  panel starts collapsed on desktop; the rail's sidebar toggle unfolds/folds it
+  dynamically (there is no separate Expand view, topbar history toggle or
+  in-rail Collapse button). Below 1180px the panel becomes an off-canvas drawer
+  with backdrop, Escape, focus restoration, `inert` when closed and scroll lock
+  while the icon rail stays visible.
 - Assistant answers carry a **Copy** control with copied/failure feedback and
   refresh-safe thread history; user bubbles stay right-aligned, answers
   full-width and readable.

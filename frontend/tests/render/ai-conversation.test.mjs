@@ -411,14 +411,11 @@ await check('AI page desktop history starts collapsed in a left icon rail and op
   const toggle = document.getElementById('ai-history-toggle');
   assert(!document.getElementById('ai-rail-collapse'), 'in-rail Collapse button must be removed');
   assert(!document.getElementById('ai-reading-toggle'), 'extra reading-view control must be removed');
-  for (const id of [
-    'ai-icon-rail',
-    'ai-new-conversation-rail',
-    'ai-rail-search',
-    'ai-rail-pinned',
-    'ai-rail-library',
-  ]) {
+  for (const id of ['ai-icon-rail', 'ai-new-conversation-rail', 'ai-history-toggle']) {
     assert(document.getElementById(id), `left icon rail control missing: ${id}`);
+  }
+  for (const id of ['ai-rail-search', 'ai-rail-pinned', 'ai-rail-library']) {
+    assertEqualLocal(document.getElementById(id), null, `removed icon rail control must stay absent: ${id}`);
   }
   assert(workspace.classList.contains('is-rail-collapsed'), 'desktop history must start minimized');
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'icon rail conversations button must start collapsed');
@@ -434,52 +431,18 @@ await check('AI page desktop history starts collapsed in a left icon rail and op
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'folded history toggle must report aria-expanded=false');
 });
 
-await check('AI page left icon rail opens search, filters pinned chats, starts a prompt, and resets to a new chat', async () => {
-  const threads = {
-    ...THREADS,
-    items: THREADS.items.map((item) => ({ ...item })),
-  };
-  threads.items[0].pinned = true;
-  threads.items[1].pinned = false;
-  globalThis.fetch = makeFetch({ me: DOCTOR, threads });
+await check('AI page left icon rail new-chat button resets the transcript and focuses the composer', async () => {
+  globalThis.fetch = makeFetch({ me: DOCTOR });
   const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
   await freshPage('ai-assistant.js');
   await settle();
 
-  const workspace = document.getElementById('ai-workspace');
-  const search = document.getElementById('ai-history-search');
-  await document.getElementById('ai-rail-search').dispatch('click');
-  assert(!workspace.classList.contains('is-rail-collapsed'), 'rail search must unfold the history panel');
-  assertEqualLocal(document.activeElement, search, 'rail search must focus the conversation search field');
-
-  const pin = document.getElementById('ai-rail-pinned');
-  const list = document.getElementById('ai-history-list');
-  await pin.dispatch('click');
-  assertEqualLocal(pin.getAttribute('aria-pressed'), 'true', 'rail pin button must report the pinned view');
-  assertContains(textOf(list), 'What is the latest haemoglobin?', 'pinned conversation missing from pinned view');
-  assert(!textOf(list).includes('Which patients are on metformin?'), 'pinned view must hide unpinned conversations');
-  assertEqualLocal(document.getElementById('ai-pinned-section').hidden, true, 'pinned view must not duplicate the pinned section');
-
-  await pin.dispatch('click');
-  assertEqualLocal(pin.getAttribute('aria-pressed'), 'false', 'rail pin button must return to all conversations');
-  assertContains(textOf(list), 'Which patients are on metformin?', 'unpinned conversations must return');
-
-  await document.getElementById('ai-rail-library').dispatch('click');
-  const dialog = document.getElementById('app-dialog');
-  assertContains(textOf(dialog), 'Prompt library', 'prompt library dialog title missing');
-  const starter = dialog.querySelectorAll('button').find((button) => textOf(button).includes('Which patients are on metformin?'));
-  assert(starter, 'prompt library starter question missing');
-  await starter.dispatch('click');
-  assertEqualLocal(
-    document.getElementById('ai-question').value,
-    'Which patients are on metformin?',
-    'prompt library must fill the composer without sending',
-  );
-  assertEqualLocal(document.activeElement, document.getElementById('ai-question'), 'prompt library must focus the composer');
-
+  const input = document.getElementById('ai-question');
+  input.value = 'Unsaved draft';
+  await input.dispatch('input');
   await document.getElementById('ai-new-conversation-rail').dispatch('click');
   assertEqualLocal(textOf(document.getElementById('ai-response-region')), '', 'left rail new conversation must reset the transcript');
-  assertEqualLocal(document.activeElement, document.getElementById('ai-question'), 'new conversation must focus the composer');
+  assertEqualLocal(document.activeElement, input, 'new conversation must focus the composer');
 });
 
 report();

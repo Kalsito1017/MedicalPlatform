@@ -319,19 +319,17 @@ headings 700 weight, tight leading.
     column with a 16px gutter and no 1520px cap. A slim, theme-aware **icon rail**
     (`.ai-icon-rail`, `#ai-icon-rail`, 56px wide on desktop, 52px on small
     screens, 46px at ≤380px) sits on the left edge as in a chat app's collapsed
-    sidebar: the MediCore brand mark, **New conversation**, **Search
-    conversations**, **Pinned conversations**, **Conversations** (the history
-    panel toggle, `#ai-history-toggle`) and **Prompt library** appear as
-    icon-only buttons with translated accessible names and tooltips. The
+    sidebar. It keeps only two icon-only controls with translated accessible
+    names and tooltips: **New conversation** (pencil-square) and the
+    sidebar toggle (`#ai-history-toggle`, panel icon) that opens/closes the
+    conversation history panel. No brand mark, search, pinned-view or prompt
+    library controls appear in the rail. The
     conversation history panel is a controlled `clamp(250px, 18vw, 280px)`,
-    **collapsed by default on desktop**; the rail's **Conversations** button
-    unfolds/folds it dynamically (there is no topbar toggle and no in-rail
-    Collapse button). **Search conversations** opens the panel and focuses its
-    search field; **Pinned conversations** toggles a pinned-only view; **Prompt
-    library** opens a dialog of starter questions that fill the composer for
-    review (never auto-send). The rail becomes the existing
-    off-canvas drawer below 1180px so it cannot squeeze the reading surface,
-    while the icon rail remains visible. The left panel is the conversation
+    **collapsed by default on desktop**; the rail's sidebar toggle unfolds/folds
+    it dynamically (there is no topbar toggle and no in-rail Collapse button).
+    The panel remains the existing off-canvas drawer below 1180px so it cannot
+    squeeze the reading surface, while the icon rail remains visible. The left
+    panel is the conversation
     history: **Conversations**, **New conversation**, server-backed search,
     time groups (**Today**, **Yesterday**, **Previous 7 days**, **Older**),
     pinned threads when present, per-thread hover actions for
@@ -383,9 +381,10 @@ headings 700 weight, tight leading.
     answers.
   - the former **Expand view** reading-mode control, topbar history toggle and
     in-rail **Collapse** button are removed; the conversation panel starts
-    minimized and opens/folds from the left **icon rail** instead.
+    minimized and opens/folds from the left **icon rail** (new-chat icon plus
+    sidebar-toggle icon) instead.
   - below 1180px the history panel becomes an off-canvas drawer opened from the
-    icon rail's **Conversations** icon, with backdrop, Escape close, focus
+    icon rail's sidebar-toggle icon, with backdrop, Escape close, focus
     restoration, `inert` when closed and body scroll lock; the icon rail stays
     visible. At 960–1180px the AI page's topbar keeps
     the command trigger but compacts the account chip and icon-only account

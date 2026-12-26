@@ -142,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css?v=20261226f"',
+    'href="/assets/css/styles.css?v=20261226g"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -395,9 +395,6 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-icon-rail"',
     'aria-label="AI Assistant navigation"',
     'id="ai-new-conversation-rail"',
-    'id="ai-rail-search"',
-    'id="ai-rail-pinned"',
-    'id="ai-rail-library"',
     'id="ai-history-toggle"',
     'id="ai-question-form"',
     'id="ai-stop"',
@@ -417,6 +414,10 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-rail-collapse"',
     'id="ai-reading-toggle"',
     'ai-topbar-controls',
+    'ai-icon-rail__brand',
+    'id="ai-rail-search"',
+    'id="ai-rail-pinned"',
+    'id="ai-rail-library"',
   ]) {
     assert(!source.includes(removed), `AI Assistant must not render ${removed}`);
   }
@@ -429,6 +430,17 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(
     iconRail > 0 && historyToggle > iconRail && historyPanel > historyToggle,
     'AI conversations toggle must live in the left icon rail before the history panel',
+  );
+  const railStart = source.indexOf('<nav class="ai-icon-rail"');
+  const railEnd = source.indexOf('</nav>', railStart);
+  const railHtml = source.slice(railStart, railEnd);
+  assert(
+    (railHtml.match(/class="ai-icon-rail__btn"/g) || []).length === 2,
+    'AI icon rail must keep only the new-conversation and sidebar-toggle buttons',
+  );
+  assert(
+    railHtml.includes('id="ai-new-conversation-rail"') && railHtml.includes('id="ai-history-toggle"'),
+    'AI icon rail must contain only new conversation and conversations toggle controls',
   );
   assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
   assert(source.includes('ai-stop'), 'missing stop control style hook');
@@ -465,7 +477,6 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     '.ai-icon-rail',
     '.ai-icon-rail__btn',
     'border-right: 1px solid var(--color-border)',
-    '.ai-prompt-library__list',
     '.ai-viewport-page .ai-page-card',
     'is-rail-collapsed',
     'min-height: 2.5rem',
@@ -510,18 +521,22 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   for (const marker of [
     'setRailCollapsed',
     'toggleConversations',
-    'openConversationPanel',
-    'openPromptLibrary',
     'updateRailToggle',
     'railCollapsed: true',
-    'railView',
     'is-rail-collapsed',
     'ai-new-conversation-rail',
+  ]) {
+    assert(assistant.includes(marker), `AI collapsed-history layout missing ${marker}`);
+  }
+  for (const removed of [
+    'openPromptLibrary',
+    'openConversationPanel',
+    'railView',
     'ai-rail-search',
     'ai-rail-pinned',
     'ai-rail-library',
   ]) {
-    assert(assistant.includes(marker), `AI collapsed-history layout missing ${marker}`);
+    assert(!assistant.includes(removed), `AI icon rail must not retain removed control logic: ${removed}`);
   }
   assert(!assistant.includes('setReadingExpanded'), 'removed reading-view logic must not remain');
   assert(!assistant.includes('ai-rail-collapse'), 'removed in-rail Collapse listener must not remain');
@@ -1635,7 +1650,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261226f'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226g'), 'lab-review CSS cache token must be bumped');
   assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));

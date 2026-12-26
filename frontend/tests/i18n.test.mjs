@@ -283,14 +283,8 @@ await check('AI Assistant icon rail labels are localized', async () => {
   for (const key of [
     'AI Assistant navigation',
     'New conversation',
-    'Search conversations',
-    'Pinned conversations',
     'Open conversations',
     'Close conversations',
-    'Prompt library',
-    'Pinned',
-    'No pinned conversations yet.',
-    'Choose a starter question to fill the question box. You review it before sending.',
   ]) {
     assert(BG[key] && BG[key].trim(), `missing Bulgarian AI rail string: ${key}`);
   }

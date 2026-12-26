@@ -77,7 +77,6 @@ const state = {
   recentLimit: 20,
   drawerOpen: false,
   railCollapsed: true,
-  railView: 'all',
   denied: false,
 };
 
@@ -889,12 +888,6 @@ function updateRailToggle() {
   toggle.setAttribute('aria-label', i18n.t(label));
   toggle.setAttribute('title', i18n.t(label));
   toggle.classList.toggle('is-active', expanded);
-  const pin = document.getElementById('ai-rail-pinned');
-  if (pin) {
-    const pressed = state.railView === 'pinned';
-    pin.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-    pin.classList.toggle('is-active', pressed);
-  }
 }
 
 function setRailCollapsed(collapsed, { focus = false } = {}) {
@@ -917,27 +910,11 @@ function setRailCollapsed(collapsed, { focus = false } = {}) {
 }
 
 function toggleConversations() {
-  if (state.railView !== 'all') {
-    state.railView = 'all';
-    renderThreadLists();
-  }
   if (drawerBreakpointMatches()) {
     setDrawerOpen(!state.drawerOpen);
     return;
   }
   setRailCollapsed(!state.railCollapsed);
-}
-
-function openConversationPanel({ focusSearch = false } = {}) {
-  if (drawerBreakpointMatches()) {
-    if (!state.drawerOpen) setDrawerOpen(true, { focus: false });
-  } else if (state.railCollapsed) {
-    setRailCollapsed(false, { focus: false });
-  }
-  if (focusSearch) {
-    const search = document.getElementById('ai-history-search');
-    if (search && typeof search.focus === 'function') search.focus();
-  }
 }
 
 function setDrawerOpen(open, { focus = true } = {}) {
@@ -1154,15 +1131,11 @@ function renderThreadLists() {
   const recentHeading = document.getElementById('ai-recent-heading');
   const loadMore = document.getElementById('ai-load-more');
   const searching = Boolean(state.searchQuery.trim());
-  const pinnedOnly = !searching && state.railView === 'pinned';
   const pinned = state.threads.pinned;
   const recent = searching ? (state.searchResults || []) : state.threads.recent;
 
-  if (pinnedSection) pinnedSection.hidden = searching || pinnedOnly || pinned.length === 0;
-  if (recentHeading) {
-    if (pinnedOnly) recentHeading.textContent = i18n.t('Pinned');
-    else recentHeading.textContent = searching ? i18n.t('Search results') : i18n.t('Recent');
-  }
+  if (pinnedSection) pinnedSection.hidden = searching || pinned.length === 0;
+  if (recentHeading) recentHeading.textContent = searching ? i18n.t('Search results') : i18n.t('Recent');
   aiThreads.renderThreadList(pinnedList, pinned, {
     selectedKey: state.selectedThreadId,
     emptyText: i18n.t('No conversations yet.'),
@@ -1175,15 +1148,6 @@ function renderThreadLists() {
     aiThreads.renderThreadList(recentList, recent, {
       selectedKey: state.selectedThreadId,
       emptyText: i18n.t('No conversations match your search.'),
-      onSelect: selectThread,
-      onPin: pinThread,
-      onRename: renameThread,
-      onDelete: deleteThread,
-    });
-  } else if (pinnedOnly) {
-    renderRecentThreadGroups(recentList, pinned, {
-      selectedKey: state.selectedThreadId,
-      emptyText: i18n.t('No pinned conversations yet.'),
       onSelect: selectThread,
       onPin: pinThread,
       onRename: renameThread,
@@ -1202,7 +1166,7 @@ function renderThreadLists() {
     });
   }
   if (loadMore) {
-    loadMore.hidden = searching || pinnedOnly || state.recentOffset >= state.recentTotal;
+    loadMore.hidden = searching || state.recentOffset >= state.recentTotal;
   }
 }
 
@@ -1567,46 +1531,6 @@ async function selectThread(thread) {
   }
 }
 
-function openPromptLibrary() {
-  const input = document.getElementById('ai-question');
-  if (!input) return;
-  const list = ui.el('ul', { class: 'ai-prompt-library__list' });
-  let close = () => {};
-  for (const question of SUGGESTED_QUESTIONS) {
-    const button = ui.el('button', {
-      class: 'chip chip--action ai-prompt-library__item',
-      type: 'button',
-      text: i18n.t(question),
-      onClick: () => {
-        input.value = i18n.t(question);
-        syncQuestionCounter();
-        setSuggestionsVisible(!state.messages.length && !input.value.trim());
-        close();
-        if (typeof input.focus === 'function') input.focus();
-      },
-    });
-    list.append(ui.el('li', { class: 'ai-prompt-library__row' }, button));
-  }
-  const cancel = ui.el('button', {
-    class: 'btn btn-secondary',
-    type: 'button',
-    text: i18n.t('Close'),
-    onClick: () => close(),
-  });
-  const dialog = ui.openDialog({
-    title: i18n.t('Prompt library'),
-    bodyNodes: [
-      ui.el('p', {
-        class: 'text-muted',
-        text: i18n.t('Choose a starter question to fill the question box. You review it before sending.'),
-      }),
-      list,
-    ],
-    actionNodes: [cancel],
-  });
-  close = dialog.close;
-}
-
 function newChat() {
   if (state.denied) return;
   rememberScrollPosition();
@@ -1617,7 +1541,6 @@ function newChat() {
   state.selectedThreadId = null;
   state.selectedThread = null;
   state.pendingJobs = [];
-  state.railView = 'all';
   setAiView(null);
   if (typeof window !== 'undefined' && window.location.pathname.endsWith('ai.html')
       && typeof window.history?.replaceState === 'function') {
@@ -1952,31 +1875,6 @@ function initAiPage(user) {
 
   document.getElementById('ai-history-toggle')?.addEventListener('click', toggleConversations);
   document.getElementById('ai-new-conversation-rail')?.addEventListener('click', () => newChat());
-  document.getElementById('ai-rail-search')?.addEventListener('click', () => {
-    if (state.railView !== 'all') {
-      state.railView = 'all';
-      renderThreadLists();
-    }
-    updateRailToggle();
-    openConversationPanel({ focusSearch: true });
-  });
-  document.getElementById('ai-rail-pinned')?.addEventListener('click', () => {
-    const next = state.railView === 'pinned' ? 'all' : 'pinned';
-    state.railView = next;
-    if (next === 'pinned') {
-      if (state.searchTimer) {
-        clearTimeout(state.searchTimer);
-        state.searchTimer = null;
-      }
-      state.searchQuery = '';
-      const searchField = document.getElementById('ai-history-search');
-      if (searchField) searchField.value = '';
-      openConversationPanel();
-    }
-    renderThreadLists();
-    updateRailToggle();
-  });
-  document.getElementById('ai-rail-library')?.addEventListener('click', openPromptLibrary);
   document.getElementById('ai-history-close')?.addEventListener('click', () => closeDrawer());
   document.getElementById('ai-rail-backdrop')?.addEventListener('click', () => closeDrawer());
   document.getElementById('ai-new-conversation')?.addEventListener('click', newChat);
