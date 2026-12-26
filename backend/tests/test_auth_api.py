@@ -42,6 +42,7 @@ async def test_login_success_sets_cookies_and_returns_payload(make_client, make_
     assert payload["roles"] == ["doctor"]
     assert set(payload["permissions"]) == {
         "patient:read",
+        "patient:create",
         "patient:write",
         "message:read",
         "message:write",
@@ -220,11 +221,12 @@ async def test_me_401_anonymous_and_200_authenticated(make_client, api_login, ma
     assert payload["id"] == str(account.id)
     assert payload["roles"] == ["nurse"]
     # Nurse is least privilege: clinical reads, clinic scheduling/follow-up
-    # writes (default policy; Admin can disable the curated toggles) and
-    # internal staff messaging — no staff/audit permissions, no patient:write
-    # and no availability/export administration.
+    # writes (default policy; Admin can disable the curated toggles), patient
+    # registration and internal staff messaging — no staff/audit permissions,
+    # no patient:write and no availability/export administration.
     assert set(payload["permissions"]) == {
         "patient:read",
+        "patient:create",
         "message:read",
         "message:write",
         "lab:read",

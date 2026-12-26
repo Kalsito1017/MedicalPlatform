@@ -551,11 +551,6 @@ export function assistantTurnHead() {
     { class: 'ai-turn__head' },
     assistantAvatar({ size: 'sm' }),
     el('span', { class: 'ai-turn__name', text: 'Assistant' }),
-    el('span', { class: 'badge badge--ai', text: 'AI-generated' }),
-    el('span', {
-      class: 'ai-turn__note',
-      text: 'AI answers may be incomplete or wrong.',
-    }),
   );
 }
 
@@ -1231,10 +1226,6 @@ export function infoDialog({ title = 'About', bodyHTML = '' } = {}) {
 
 const ABOUT_HTML = `
   <p><strong>MediCore Clinical Platform</strong> &middot; version 1.0.</p>
-  <p>See the <a href="privacy.html">Privacy Policy</a> and
-  <a href="terms.html">Terms and Conditions</a> for how this deployment handles
-  information. Please do not include personal or health information in a report
-  sent through an unverified channel.</p>
 `;
 
 export function openAbout() {

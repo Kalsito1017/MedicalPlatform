@@ -645,6 +645,14 @@ await check('Admin permission policy renders and toggles nurse permissions with 
   let policyItems = [
     {
       role: 'nurse',
+      permission: 'patient:create',
+      description: 'Register new patient records when a patient arrives for the first time.',
+      default_enabled: true,
+      enabled: true,
+      overridden: false,
+    },
+    {
+      role: 'nurse',
       permission: 'appointment:write',
       description: 'Create, reschedule and cancel appointments for any doctor, including voice scheduling.',
       default_enabled: true,
@@ -662,7 +670,7 @@ await check('Admin permission policy renders and toggles nurse permissions with 
     {
       role: 'nurse',
       permission: 'labreview:triage',
-      description: 'Acknowledge abnormal lab results, assign them to a doctor and create linked follow-ups.',
+      description: 'Acknowledge abnormal lab results and create linked follow-ups.',
       default_enabled: true,
       enabled: true,
       overridden: false,
@@ -726,12 +734,16 @@ await check('Admin permission policy renders and toggles nurse permissions with 
   );
   const region = document.getElementById('permissions-region');
   const initial = textOf(region);
+  assertContains(initial, 'Nurses can register new patients', 'patient registration policy label missing');
   assertContains(initial, 'Nurses can book and manage appointments', 'appointment policy label missing');
   assertContains(initial, 'Nurses can record and update follow-ups', 'follow-up policy label missing');
   assertContains(initial, 'Nurses can triage abnormal lab results', 'lab review policy label missing');
   assertContains(initial, 'Enabled', 'enabled badge missing');
 
-  await clickButton(region, 'Disable');
+  const policyRow = (title) => region
+    .querySelectorAll('.permission-policy-row')
+    .find((row) => textOf(row).includes(title));
+  await clickButton(policyRow('Nurses can book and manage appointments'), 'Disable');
   const dialog = document.getElementById('app-dialog');
   assert(dialog && dialog.open, 'permission toggle confirmation missing');
   assertContains(textOf(dialog), 'Disable role permission', 'permission confirm title missing');
@@ -746,7 +758,7 @@ await check('Admin permission policy renders and toggles nurse permissions with 
   assertContains(textOf(document.getElementById('permissions-status')), 'Nurses can no longer book or manage appointments.', 'disable announcement missing');
   assertEqualLocal(document.activeElement && document.activeElement.id, 'permissions-status', 'status must receive focus');
 
-  await clickButton(document.getElementById('permissions-region'), 'Enable');
+  await clickButton(policyRow('Nurses can book and manage appointments'), 'Enable');
   assertContains(textOf(document.getElementById('app-dialog-body')), 'Allow nurses to book and manage appointments?', 'enable confirmation missing');
   await clickButton(document.getElementById('app-dialog-actions'), 'Enable permission');
   await settle();
@@ -754,6 +766,15 @@ await check('Admin permission policy renders and toggles nurse permissions with 
   assertEqualLocal(updates[1].body.enabled, true, 'permission body must enable');
   assertContains(textOf(document.getElementById('permissions-status')), 'Nurses can now book and manage appointments.', 'enable announcement missing');
   assertEqualLocal(panel.hidden, false, 'policy dropdown must remain open while reviewing changes');
+
+  await clickButton(policyRow('Nurses can register new patients'), 'Disable');
+  assertContains(textOf(document.getElementById('app-dialog-body')), 'Disable patient registration for nurses?', 'patient registration consequence missing');
+  await clickButton(document.getElementById('app-dialog-actions'), 'Disable permission');
+  await settle();
+  assertEqualLocal(updates.length, 3, 'patient registration disable not sent');
+  assertEqualLocal(updates[2].permission, 'patient:create', 'wrong patient registration permission');
+  assertEqualLocal(updates[2].body.enabled, false, 'patient registration body must disable');
+  assertContains(textOf(document.getElementById('permissions-status')), 'Nurses can no longer register new patients.', 'patient registration announcement missing');
 
   await document.dispatch('keydown', { key: 'Escape', preventDefault() {} });
   await settle();

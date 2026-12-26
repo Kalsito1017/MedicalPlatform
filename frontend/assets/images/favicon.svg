@@ -1,1 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1d4ed8"/><path d="M16 8v16M8 16h16" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MediCore">
+  <defs>
+    <linearGradient id="mc-bg" x1="44" y1="28" x2="474" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#43cbf5"/>
+      <stop offset="0.38" stop-color="#2f93f8"/>
+      <stop offset="0.70" stop-color="#3274f5"/>
+      <stop offset="1" stop-color="#6d47f4"/>
+    </linearGradient>
+    <linearGradient id="mc-cross" x1="256" y1="84" x2="256" y2="428" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f5f9ff"/>
+    </linearGradient>
+    <linearGradient id="mc-pulse" x1="86" y1="256" x2="426" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1c7ef5"/>
+      <stop offset="0.55" stop-color="#2b6ef5"/>
+      <stop offset="1" stop-color="#4c5cf5"/>
+    </linearGradient>
+    <clipPath id="mc-cross-clip">
+      <rect x="190" y="84" width="132" height="344" rx="42"/>
+      <rect x="84" y="190" width="344" height="132" rx="42"/>
+    </clipPath>
+    <filter id="mc-shadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="7" flood-color="#0a2a7c" flood-opacity="0.38"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#mc-bg)"/>
+  <g filter="url(#mc-shadow)">
+    <rect x="190" y="84" width="132" height="344" rx="42" fill="url(#mc-cross)"/>
+    <rect x="84" y="190" width="344" height="132" rx="42" fill="url(#mc-cross)"/>
+  </g>
+  <g clip-path="url(#mc-cross-clip)">
+    <path d="M86 256h66l44-60 52 131 42-100 29 29h107" fill="none" stroke="#1557c4" stroke-opacity="0.28" stroke-width="23" stroke-linejoin="round" transform="translate(0 5)"/>
+    <path d="M86 256h66l44-60 52 131 42-100 29 29h107" fill="none" stroke="url(#mc-pulse)" stroke-width="22" stroke-linejoin="round"/>
+  </g>
+</svg>

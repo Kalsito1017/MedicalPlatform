@@ -60,9 +60,8 @@ const out = (text) => process.stdout.write(text);
 
 /* ------------------------------------------------------ de-marking hygiene */
 // Decision (owner, 2026-10-30; DESIGN.md "De-marking"): the product surface
-// carries no demo/synthetic origin labelling and no disclaimer copy. AI answer
-// labelling is the explicit 2026-12-25 exception (DESIGN.md §0): every AI
-// answer carries a visible "AI-generated" badge and a short caution, while the
+// carries no demo/synthetic origin labelling and no disclaimer copy. The
+// AI-answer badge/caution exception was removed again on 2026-12-26; the
 // appointment-proposal card remains labelled. The banned fragments are
 // assembled from string pieces so this test file does not itself contain the
 // banned literals (a raw sweep over the tree stays clean). The first fragment
@@ -143,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css"',
+    'href="/assets/css/styles.css?v=20261226h"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -218,8 +217,13 @@ for (const file of htmlFiles) {
   await check(`${file}: required chrome present`, () => {
     assert(source.includes('lang="en"'), 'missing lang attribute');
     assert(source.includes('data-open-about'), 'missing "About" control');
-    assert(source.includes('privacy.html'), 'missing Privacy Policy link');
-    assert(source.includes('terms.html'), 'missing Terms link');
+    if (file === 'index.html') {
+      assert(!source.includes('href="privacy.html"'), 'landing must not link Privacy in the footer');
+      assert(!source.includes('href="terms.html"'), 'landing must not link Terms in the footer');
+    } else {
+      assert(source.includes('privacy.html'), 'missing Privacy Policy link');
+      assert(source.includes('terms.html'), 'missing Terms link');
+    }
     assert(!source.includes('mailto:'), 'unverified mailto contact link must not be published');
     assert(source.includes('id="main"'), 'missing main landmark');
     assert(source.includes('name="viewport"'), 'missing viewport meta');
@@ -393,10 +397,10 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'id="ai-history"',
     'id="ai-new-conversation"',
     'id="ai-history-search"',
+    'id="ai-icon-rail"',
+    'aria-label="AI Assistant navigation"',
+    'id="ai-new-conversation-rail"',
     'id="ai-history-toggle"',
-    'id="ai-rail-collapse"',
-    'id="ai-reading-toggle"',
-    'class="ai-topbar-controls"',
     'id="ai-question-form"',
     'id="ai-stop"',
     'id="ai-composer-box"',
@@ -408,17 +412,41 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
-  for (const removed of ['id="ai-question-hint"', 'id="ai-keyboard-hint"', 'id="ai-char-count"']) {
-    assert(!source.includes(removed), `AI composer must not render ${removed}`);
+  for (const removed of [
+    'id="ai-question-hint"',
+    'id="ai-keyboard-hint"',
+    'id="ai-char-count"',
+    'id="ai-rail-collapse"',
+    'id="ai-reading-toggle"',
+    'ai-topbar-controls',
+    'ai-icon-rail__brand',
+    'id="ai-rail-search"',
+    'id="ai-rail-pinned"',
+    'id="ai-rail-library"',
+  ]) {
+    assert(!source.includes(removed), `AI Assistant must not render ${removed}`);
   }
   assert(!source.includes('ai-card__header'), 'AI Assistant must not render a header band');
   assert(!source.includes('ai-card__context'), 'AI Assistant must not render a context subtitle');
   assert(!source.includes('ai-context-label'), 'AI Assistant must not render the removed context label');
-  const topbarControls = source.indexOf('class="ai-topbar-controls"');
+  const iconRail = source.indexOf('id="ai-icon-rail"');
   const historyToggle = source.indexOf('id="ai-history-toggle"');
-  const readingToggle = source.indexOf('id="ai-reading-toggle"');
-  assert(topbarControls > 0 && historyToggle > topbarControls && readingToggle > topbarControls,
-    'AI topbar controls must live in the topbar');
+  const historyPanel = source.indexOf('id="ai-history"');
+  assert(
+    iconRail > 0 && historyToggle > iconRail && historyPanel > historyToggle,
+    'AI conversations toggle must live in the left icon rail before the history panel',
+  );
+  const railStart = source.indexOf('<nav class="ai-icon-rail"');
+  const railEnd = source.indexOf('</nav>', railStart);
+  const railHtml = source.slice(railStart, railEnd);
+  assert(
+    (railHtml.match(/class="ai-icon-rail__btn"/g) || []).length === 2,
+    'AI icon rail must keep only the new-conversation and sidebar-toggle buttons',
+  );
+  assert(
+    railHtml.includes('id="ai-new-conversation-rail"') && railHtml.includes('id="ai-history-toggle"'),
+    'AI icon rail must contain only new conversation and conversations toggle controls',
+  );
   assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
   assert(source.includes('ai-stop'), 'missing stop control style hook');
   assert(!source.includes('ai-voice-panel-host'), 'voice UI must not be a separate panel below the composer');
@@ -449,13 +477,14 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     'env(safe-area-inset-bottom)',
     '--ai-chat-max-width: 960px',
     '--ai-rail-width: clamp(250px, 18vw, 280px)',
-    'grid-template-columns: var(--ai-rail-width) minmax(0, 1fr)',
+    '--ai-mini-rail-width: 3.5rem',
+    'grid-template-columns: var(--ai-mini-rail-width) var(--ai-rail-width) minmax(0, 1fr)',
+    '.ai-icon-rail',
+    '.ai-icon-rail__btn',
+    'border-right: 1px solid var(--color-border)',
     '.ai-viewport-page .ai-page-card',
     'is-rail-collapsed',
-    'is-reading-expanded',
-    '.ai-topbar-controls',
     'min-height: 2.5rem',
-    '.ai-viewport-page .ai-reading-toggle',
     'flex-wrap: nowrap',
     '.ai-viewport-page .ai-suggestions .chip--action',
     'flex-direction: column;',
@@ -471,6 +500,14 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     assert(layoutCss.includes(marker), `AI viewport layout missing ${marker}`);
   }
   assert(!layoutCss.includes('.ai-viewport-page .ai-card__header'), 'AI header-band CSS must be removed');
+  assert(!layoutCss.includes('.ai-rail__collapse'), 'removed in-rail Collapse CSS must not remain');
+  assert(!layoutCss.includes('.ai-reading-toggle'), 'removed reading-view CSS must not remain');
+  assert(!layoutCss.includes('is-reading-expanded'), 'removed reading-view CSS must not remain');
+  assert(!layoutCss.includes('.ai-topbar-controls'), 'topbar history toggle CSS must not remain');
+  assert(
+    /\.ai-viewport-page \.topbar \.user-area\s*\{[^}]*margin-left:\s*auto;/.test(layoutCss),
+    'AI page topbar account controls must stay aligned to the right edge',
+  );
   assert(css.includes('@media (max-width: 1180px)'), 'AI conversation drawer breakpoint missing');
   const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
@@ -488,15 +525,27 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   }
   for (const marker of [
     'setRailCollapsed',
-    'setReadingExpanded',
     'toggleConversations',
     'updateRailToggle',
-    'updateReadingToggle',
+    'railCollapsed: true',
     'is-rail-collapsed',
-    'is-reading-expanded',
+    'ai-new-conversation-rail',
   ]) {
-    assert(assistant.includes(marker), `AI reading-first layout missing ${marker}`);
+    assert(assistant.includes(marker), `AI collapsed-history layout missing ${marker}`);
   }
+  for (const removed of [
+    'openPromptLibrary',
+    'openConversationPanel',
+    'railView',
+    'ai-rail-search',
+    'ai-rail-pinned',
+    'ai-rail-library',
+  ]) {
+    assert(!assistant.includes(removed), `AI icon rail must not retain removed control logic: ${removed}`);
+  }
+  assert(!assistant.includes('setReadingExpanded'), 'removed reading-view logic must not remain');
+  assert(!assistant.includes('ai-rail-collapse'), 'removed in-rail Collapse listener must not remain');
+  assert(!assistant.includes('ai-reading-toggle'), 'removed reading-view listener must not remain');
 });
 
 await check('appointments uses a full-width calendar and guarded voice modal', async () => {
@@ -617,11 +666,12 @@ await check('voice-input component is integrated and AI-independent', async () =
   }
 });
 
-await check('ui.js: shared AI answer head carries the AI-generated badge and caution', async () => {
+await check('ui.js: shared AI answer head has no badge or caution', async () => {
   const source = stripComments(await readFile(path.join(jsDir, 'ui.js'), 'utf8'));
-  assert(source.includes("class: 'badge badge--ai'"), 'AI answer badge styling hook missing');
-  assert(source.includes("'AI-generated'"), 'AI answer badge text missing');
-  assert(source.includes("'AI answers may be incomplete or wrong.'"), 'AI answer caution text missing');
+  assert(source.includes('assistantTurnHead'), 'shared AI answer head missing');
+  assert(!source.includes("'AI-generated'"), 'AI answer must not render an AI-generated badge');
+  assert(!source.includes("'AI answers may be incomplete or wrong.'"), 'AI answer must not render a caution');
+  assert(!source.includes('ai-turn__note'), 'AI answer caution styling hook must be removed');
 });
 
 await check('ai-history.js: saved history and threads render the shared labelled answer head', async () => {
@@ -644,14 +694,12 @@ await check('messages.html: Messenger-style two-column chat layout', async () =>
     'id="messages-workspace"',
     'id="messages-list-panel"',
     'id="messages-detail"',
-    'id="messages-new"',
     'id="messages-heading"',
     'id="messages-region"',
     'id="messages-list-pagination"',
     'class="messages-panel__head"',
     '>Chats</h1>',
     'Search chats',
-    'New chat',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
@@ -661,6 +709,8 @@ await check('messages.html: Messenger-style two-column chat layout', async () =>
     'messages-sent-tab',
     'messages-count',
     'messages-unread',
+    'messages-new',
+    'message-recipient',
   ]) {
     assert(!source.includes(removed), `legacy surface must be removed: ${removed}`);
   }
@@ -668,11 +718,16 @@ await check('messages.html: Messenger-style two-column chat layout', async () =>
   assert(js.includes('avatarForUser'), 'conversation list must use directory-backed staff avatars');
   assert(js.includes('contactDetailsDialog') && js.includes('ui.openDialog'), 'contact details info dialog missing');
   assert(js.includes('/messages/conversations'), 'conversation API endpoints missing');
+  assert(js.includes("'/messages/recipients'"), 'chat list must load the colleague directory');
+  assert(js.includes('visibleConversations'), 'chat list must merge colleagues with existing conversations');
   assert(js.includes("api.postForm('/messages/attachments'"), 'message attachments must use multipart upload');
   assert(js.includes('message-composer'), 'messages page must use the inline composer');
   assert(js.includes("ui.icon('paperclip')"), 'attachment control missing');
   assert(js.includes('isComposing'), 'composer must respect IME composition');
   assert(!js.includes('message-subject'), 'subject field must be removed from composer');
+  assert(!js.includes('message-recipient'), 'recipient selector must be removed from the composer');
+  assert(!js.includes('newChatHeader'), 'new chat recipient flow must be removed');
+  assert(!js.includes("label: 'Loading chats'"), 'chat search must not show the custom loading animation');
   assert(!js.includes('box=sent'), 'legacy sent/inbox split must be removed');
   assert(!js.includes('renderProfile'), 'permanent contact profile pane must be removed');
   assert(!js.includes('Reply'), 'duplicate Reply button must be removed');
@@ -795,7 +850,6 @@ const DYNAMIC_IDS = new Set([
   'new-patient-sex',
   'new-patient-blood-type',
   'new-patient-error',
-  'message-recipient',
   'message-body',
   'message-compose-error',
   'message-composer',
@@ -923,11 +977,70 @@ await check('favicon and web manifest configuration is complete', async () => {
     'assets/images/favicon-32x32.png',
     'assets/images/favicon-192x192.png',
     'assets/images/favicon-512x512.png',
+    'assets/images/favicon-maskable-192x192.png',
+    'assets/images/favicon-maskable-512x512.png',
     'assets/images/og-medicore.png',
   ]) {
     const exists = await readFile(path.join(frontendRoot, rel)).then(() => true, () => false);
     assert(exists, `missing public asset ${rel}`);
   }
+});
+
+await check('new gradient cross/ECG icon is wired through favicons, manifest and brand marks', async () => {
+  const svg = await readFile(path.join(frontendRoot, 'assets', 'images', 'favicon.svg'), 'utf8');
+  for (const marker of [
+    'linearGradient',
+    'id="mc-bg"',
+    'id="mc-pulse"',
+    'id="mc-cross-clip"',
+    '#43cbf5',
+    '#6d47f4',
+    'M86 256h66l44-60 52 131 42-100 29 29h107',
+    'rx="112"',
+  ]) {
+    assert(svg.includes(marker), `new favicon.svg missing ${marker}`);
+  }
+  assert(!svg.includes('M16 7v18M7 16h18'), 'legacy plus-only favicon must be replaced');
+  for (const [rel, width, height] of [
+    ['apple-touch-icon.png', 180, 180],
+    ['assets/images/favicon-16x16.png', 16, 16],
+    ['assets/images/favicon-32x32.png', 32, 32],
+    ['assets/images/favicon-192x192.png', 192, 192],
+    ['assets/images/favicon-512x512.png', 512, 512],
+    ['assets/images/favicon-maskable-192x192.png', 192, 192],
+    ['assets/images/favicon-maskable-512x512.png', 512, 512],
+    ['assets/images/og-medicore.png', 1200, 630],
+  ]) {
+    const bytes = await readFile(path.join(frontendRoot, rel));
+    assert(bytes.subarray(1, 4).toString() === 'PNG', `${rel}: not a PNG`);
+    assert(bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height,
+      `${rel}: expected ${width}x${height}`);
+  }
+  const ico = await readFile(path.join(frontendRoot, 'favicon.ico'));
+  assert(ico.readUInt16LE(0) === 0 && ico.readUInt16LE(2) === 1, 'favicon.ico header invalid');
+  assert(ico.readUInt16LE(4) >= 3, 'favicon.ico must contain 16/32/48 frames');
+  const manifest = JSON.parse(await readFile(path.join(frontendRoot, 'site.webmanifest'), 'utf8'));
+  const manifestIcons = Array.isArray(manifest.icons) ? manifest.icons : [];
+  for (const src of [
+    '/assets/images/favicon-192x192.png',
+    '/assets/images/favicon-512x512.png',
+    '/assets/images/favicon-maskable-192x192.png',
+    '/assets/images/favicon-maskable-512x512.png',
+    '/assets/images/favicon.svg',
+  ]) {
+    assert(manifestIcons.some((icon) => icon.src === src), `site.webmanifest missing ${src}`);
+  }
+  assert(manifestIcons.some((icon) => icon.purpose === 'maskable'), 'site.webmanifest missing maskable icons');
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(css.includes('.brand__mark-img'), 'brand mark image styling missing');
+  for (const file of htmlFiles) {
+    const source = await readFile(path.join(frontendRoot, file), 'utf8');
+    assert(source.includes('class="brand__mark-img"'), `${file}: missing new brand mark image`);
+    assert(source.includes('src="/assets/images/favicon.svg"'), `${file}: brand mark icon path missing`);
+    assert(!source.includes('d="M16 7v18M7 16h18"'), `${file}: legacy plus-only brand mark remains`);
+  }
+  const uiSource = await readFile(path.join(jsDir, 'ui.js'), 'utf8');
+  assert(uiSource.includes("assets/images/favicon.svg"), 'assistant identity image must use the new favicon');
 });
 
 await check('every rendered image has an alt attribute', async () => {
@@ -1520,6 +1633,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'id="lab-review-bulk"',
     'id="lab-review-bulk-count"',
     'id="lab-review-bulk-ack"',
+    'id="lab-review-bulk-assign-group"',
     'id="lab-review-bulk-doctor"',
     'id="lab-review-bulk-assign"',
     'id="lab-review-bulk-clear"',
@@ -1541,8 +1655,8 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261225a'), 'lab-review CSS cache token must be bumped');
-  assert(source.includes('lab-reviews.js?v=20261225c'), 'lab-review JS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226h'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
   for (const marker of [
@@ -1676,6 +1790,18 @@ await check('index.html: brand panel and sign-in form present', async () => {
   assert(!source.includes('Role-based access with server-side audit logging.'), 'landing sign-in info line must be removed');
   assert(!source.includes('landing-card__secure'), 'removed landing security note container must stay gone');
   assert(!source.includes('landing-card__note'), 'removed landing credentials note must stay gone');
+  assert(!source.includes('landing-lede'), 'landing hero lede paragraph must be removed');
+  const landingCss = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(!landingCss.includes('.landing-lede'), 'dead landing lede CSS must be removed');
+  const uiSource = await readFile(path.join(jsDir, 'ui.js'), 'utf8');
+  const aboutStart = uiSource.indexOf('const ABOUT_HTML = `');
+  const aboutEnd = uiSource.indexOf('`;', aboutStart);
+  assert(aboutStart > 0 && aboutEnd > aboutStart, 'About dialog copy missing');
+  const aboutHtml = uiSource.slice(aboutStart, aboutEnd);
+  assert(aboutHtml.includes('version 1.0'), 'About dialog must keep the current version');
+  for (const removed of ['privacy.html', 'terms.html', 'unverified channel', 'Privacy Policy', 'Terms and Conditions']) {
+    assert(!aboutHtml.includes(removed), `About dialog must not include removed copy: ${removed}`);
+  }
 });
 
 await check('hidden and disabled boolean attributes cannot be overridden accidentally', async () => {

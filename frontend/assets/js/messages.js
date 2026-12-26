@@ -17,7 +17,7 @@ import * as toast from './toast.js';
 import * as ui from './ui.js';
 
 const PAGE_SIZE = 50;
-const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_DEBOUNCE_MS = 200;
 const MAX_MESSAGE_CHARS = 5000;
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const ATTACHMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.docx,.xlsx';
@@ -29,7 +29,6 @@ function freshDraft() {
   return {
     body: '',
     file: null,
-    recipientId: '',
     error: '',
   };
 }
@@ -49,8 +48,10 @@ const state = {
   messagesError: '',
   loadingOlder: false,
   openRequestSeq: 0,
-  newChat: false,
-  recipients: null,
+  conversationsSeq: 0,
+  conversationsQuery: '',
+  recipients: [],
+  recipientsLoaded: false,
   draft: freshDraft(),
   sending: false,
 };
@@ -132,15 +133,19 @@ function emptyConversationState(region) {
   }
   ui.renderEmptyState(region, {
     title: 'No conversations yet.',
-    message: 'Start a chat with a colleague using New chat.',
+    message: 'No colleagues are available for internal messages.',
     headingTag: 'h2',
   });
+}
+
+function canWriteMessages() {
+  return Boolean(state.user && auth.hasPermission(state.user, 'message:write'));
 }
 
 function previewContent(lastMessage) {
   const nodes = [];
   if (!lastMessage) {
-    nodes.push(ui.el('span', { class: 'conversation-row__preview-text', text: 'No text' }));
+    nodes.push(ui.el('span', { class: 'conversation-row__preview-text', text: 'No messages yet' }));
     return nodes;
   }
   if (String(lastMessage.sender_id) === String(state.user && state.user.id)) {
@@ -193,12 +198,14 @@ function conversationRow(conversation) {
           'data-no-i18n': '',
           text: conversation.display_name || 'Unknown staff',
         }),
-        ui.el('time', {
-          class: 'conversation-row__time',
-          datetime: time || null,
-          title: fullMessageTime(time),
-          text: relativeMessageTime(time),
-        }),
+        time
+          ? ui.el('time', {
+              class: 'conversation-row__time',
+              datetime: time,
+              title: fullMessageTime(time),
+              text: relativeMessageTime(time),
+            })
+          : null,
       ),
       ui.el('span', { class: 'conversation-row__bottom' },
         ui.el('span', { class: 'conversation-row__preview' }, previewContent(last)),
@@ -212,6 +219,51 @@ function conversationRow(conversation) {
       ),
     ),
   );
+}
+
+function conversationMatchesQuery(conversation, query) {
+  const name = String(conversation.display_name || '').toLowerCase();
+  const last = conversation.last_message || {};
+  const subject = String(last.subject || '').toLowerCase();
+  const body = String(last.body || '').toLowerCase();
+  const roles = (Array.isArray(conversation.roles) ? conversation.roles : [])
+    .map((role) => ui.roleLabel(role) || '')
+    .join(' ')
+    .toLowerCase();
+  return name.includes(query) || subject.includes(query) || body.includes(query) || roles.includes(query);
+}
+
+function visibleConversations() {
+  const query = state.q.trim().toLowerCase();
+  let base = state.conversations;
+  // While a live search request is in flight, immediately narrow the previous
+  // directory/message rows so typing feels dynamic without a loading overlay.
+  if (query && state.conversationsQuery !== state.q.trim()) {
+    base = base.filter((item) => conversationMatchesQuery(item, query));
+  }
+  const items = base.slice();
+  const seen = new Set(items.map((item) => String(item.staff_id)));
+  for (const person of state.recipients) {
+    const id = String(person.id);
+    if (seen.has(id)) continue;
+    if (query) {
+      const haystack = [
+        person.display_name,
+        ...(Array.isArray(person.roles) ? person.roles.map((role) => ui.roleLabel(role)) : []),
+      ].join(' ').toLowerCase();
+      if (!haystack.includes(query)) continue;
+    }
+    items.push({
+      staff_id: person.id,
+      display_name: person.display_name,
+      roles: Array.isArray(person.roles) ? person.roles : [],
+      is_active: true,
+      can_message: canWriteMessages(),
+      unread_count: 0,
+      last_message: null,
+    });
+  }
+  return items;
 }
 
 function renderConversationPagination() {
@@ -234,18 +286,18 @@ function renderConversations() {
   const region = document.getElementById('messages-region');
   if (!region) return;
   ui.clear(region);
-  if (state.conversationsLoading && state.conversations.length === 0) {
-    ui.renderLoading(region, { label: 'Loading chats' });
+  const chats = visibleConversations();
+  if (state.conversationsLoading && chats.length === 0) {
     renderConversationPagination();
     return;
   }
-  if (state.conversations.length === 0) {
+  if (chats.length === 0) {
     emptyConversationState(region);
     renderConversationPagination();
     return;
   }
   const list = ui.el('div', { class: 'conversation-list' });
-  for (const conversation of state.conversations) {
+  for (const conversation of chats) {
     list.append(conversationRow(conversation));
   }
   region.append(list);
@@ -265,21 +317,24 @@ function mergeActiveConversationFromList() {
 }
 
 async function loadConversations({ append = false, silent = false } = {}) {
-  if (state.conversationsLoading) return;
+  if (append && state.conversationsLoading) return;
+  const seq = (state.conversationsSeq += 1);
+  const requestQuery = state.q;
   state.conversationsLoading = true;
-  if (!append && !silent) {
-    setStatus('');
-    renderConversations();
-  } else if (append) {
-    renderConversationPagination();
-  }
+  if (!append && !silent) setStatus('');
+  if (append) renderConversationPagination();
   const query = {
     limit: PAGE_SIZE,
     offset: append ? state.conversations.length : 0,
   };
-  if (state.q) query.q = state.q;
+  if (requestQuery) query.q = requestQuery;
   try {
     const page = await api.get('/messages/conversations', query);
+    if (seq !== state.conversationsSeq) return;
+    if (requestQuery !== state.q.trim()) {
+      state.conversationsLoading = false;
+      return;
+    }
     const items = Array.isArray(page.items) ? page.items : [];
     state.conversationTotal = Number.isFinite(Number(page.total))
       ? Number(page.total)
@@ -295,15 +350,18 @@ async function loadConversations({ append = false, silent = false } = {}) {
     } else {
       state.conversations = items;
     }
+    state.conversationsQuery = requestQuery;
     mergeActiveConversationFromList();
     state.conversationsLoading = false;
     renderConversations();
     if (!silent) {
-      setStatus(state.conversations.length === 0
+      const visible = visibleConversations();
+      setStatus(visible.length === 0
         ? (state.q ? 'No conversations match your search.' : 'No conversations yet.')
         : '');
     }
   } catch (error) {
+    if (seq !== state.conversationsSeq) return;
     state.conversationsLoading = false;
     if (!silent) {
       const region = document.getElementById('messages-region');
@@ -318,19 +376,11 @@ async function loadConversations({ append = false, silent = false } = {}) {
 }
 
 async function ensureRecipients() {
-  if (Array.isArray(state.recipients)) return state.recipients;
+  if (state.recipientsLoaded) return state.recipients;
   const response = await api.get('/messages/recipients');
-  state.recipients = Array.isArray(response.items) ? response.items : [];
+  state.recipients = Array.isArray(response && response.items) ? response.items : [];
+  state.recipientsLoaded = true;
   return state.recipients;
-}
-
-function recipientLabel(person) {
-  const roles = Array.isArray(person.roles)
-    ? person.roles.map(ui.roleLabel).filter(Boolean)
-    : [];
-  return roles.length > 0
-    ? `${person.display_name} · ${roles.join(', ')}`
-    : person.display_name;
 }
 
 function messageAttachmentCard(attachment, messageId) {
@@ -526,22 +576,6 @@ function conversationHeader(conversation) {
   );
 }
 
-function newChatHeader() {
-  return ui.el('header', { class: 'message-detail__header' },
-    messageDetailBackButton(),
-    ui.el('div', { class: 'message-detail__avatar message-detail__avatar--new' },
-      ui.icon('plus', 'icon--sm'),
-    ),
-    ui.el('div', { class: 'message-detail__identity' },
-      ui.el('h2', { class: 'message-detail__name', text: 'New chat' }),
-      ui.el('p', {
-        class: 'message-detail__role',
-        text: 'Choose a colleague to start a conversation.',
-      }),
-    ),
-  );
-}
-
 function attachmentChip(file, onRemove) {
   return ui.el('div', { class: 'message-attachment-chip' },
     ui.el('span', { class: 'message-attachment-chip__icon', 'aria-hidden': 'true' },
@@ -568,7 +602,7 @@ function attachmentChip(file, onRemove) {
   );
 }
 
-function composerNode({ newChat = false, conversation = null } = {}) {
+function composerNode() {
   const draft = state.draft;
   const errorNode = ui.el('p', {
     class: 'field-error message-composer__error',
@@ -577,33 +611,6 @@ function composerNode({ newChat = false, conversation = null } = {}) {
     hidden: !draft.error,
     text: draft.error || '',
   });
-
-  const recipients = Array.isArray(state.recipients) ? state.recipients : [];
-  let newChatSelect = null;
-  let newChatLabel = null;
-  if (newChat) {
-    newChatLabel = ui.el('label', {
-      class: 'message-composer__label',
-      for: 'message-recipient',
-      text: 'To',
-    });
-    newChatSelect = ui.el('select', {
-      id: 'message-recipient',
-      class: 'message-composer__recipient',
-      'aria-label': 'Recipient',
-    },
-      ui.el('option', { value: '', text: 'Choose a colleague' }),
-      recipients.map((person) => ui.el('option', {
-        value: person.id,
-        text: recipientLabel(person),
-      })),
-    );
-    newChatSelect.value = draft.recipientId || '';
-    newChatSelect.addEventListener('change', () => {
-      draft.recipientId = newChatSelect.value || '';
-      draft.error = '';
-    });
-  }
 
   const bodyInput = ui.el('textarea', {
     id: 'message-body',
@@ -694,9 +701,6 @@ function composerNode({ newChat = false, conversation = null } = {}) {
       void submitDraft();
     },
   },
-    newChat
-      ? ui.el('div', { class: 'message-composer__meta' }, newChatLabel, newChatSelect)
-      : null,
     attachmentHost,
     ui.el('div', { class: 'message-composer__row' },
       attachButton,
@@ -762,7 +766,7 @@ function renderConversationDetail(region, conversation) {
     state.user && auth.hasPermission(state.user, 'message:write'),
   );
   if (canWrite && conversation.can_message) {
-    region.append(composerNode({ conversation }));
+    region.append(composerNode());
   } else {
     region.append(disabledComposer(conversation));
   }
@@ -785,19 +789,6 @@ function renderDetail() {
   const region = document.getElementById('messages-detail');
   if (!region) return;
   ui.clear(region);
-  if (state.newChat) {
-    region.append(newChatHeader());
-    region.append(
-      ui.el('div', { class: 'message-detail__new-body' },
-        ui.el('p', {
-          class: 'message-detail__new-hint',
-          text: 'Send a private message to another staff member.',
-        }),
-      ),
-    );
-    region.append(composerNode({ newChat: true }));
-    return;
-  }
   if (!state.activeConversation) {
     region.append(emptyDetailNode());
     return;
@@ -844,7 +835,6 @@ async function openConversation(conversation) {
   if (!conversation || !conversation.staff_id) return;
   state.openRequestSeq += 1;
   const requestSeq = state.openRequestSeq;
-  state.newChat = false;
   state.selectedStaffId = conversation.staff_id;
   state.activeConversation = { ...conversation };
   state.draft = freshDraft();
@@ -861,7 +851,7 @@ async function openConversation(conversation) {
       `/messages/conversations/${encodeURIComponent(conversation.staff_id)}`,
       { limit: PAGE_SIZE, offset: 0 },
     );
-    if (requestSeq !== state.openRequestSeq || state.newChat) return;
+    if (requestSeq !== state.openRequestSeq) return;
     const items = Array.isArray(page.items) ? page.items : [];
     state.messages = items.slice().reverse();
     state.messageTotal = Number.isFinite(Number(page.total))
@@ -876,13 +866,13 @@ async function openConversation(conversation) {
     );
     if (hasUnread) {
       await markConversationRead(conversation.staff_id, requestSeq);
-      if (requestSeq !== state.openRequestSeq || state.newChat) return;
+      if (requestSeq !== state.openRequestSeq) return;
     }
     state.messagesLoading = false;
     renderDetail();
     scrollToNewest();
   } catch (error) {
-    if (requestSeq !== state.openRequestSeq || state.newChat) return;
+    if (requestSeq !== state.openRequestSeq) return;
     state.messagesLoading = false;
     state.messagesError = api.describeApiError(error).message;
     renderDetail();
@@ -940,7 +930,6 @@ async function loadOlderMessages() {
 
 function closeConversation() {
   state.openRequestSeq += 1;
-  state.newChat = false;
   state.selectedStaffId = null;
   state.activeConversation = null;
   state.messages = [];
@@ -954,51 +943,12 @@ function closeConversation() {
   renderDetail();
 }
 
-async function startNewChat() {
-  if (!state.user || !auth.hasPermission(state.user, 'message:write')) return;
-  try {
-    const recipients = await ensureRecipients();
-    if (recipients.length === 0) {
-      toast.showToast({ message: 'No available staff recipients.', tone: 'error' });
-      return;
-    }
-    state.openRequestSeq += 1;
-    state.newChat = true;
-    state.selectedStaffId = null;
-    state.activeConversation = null;
-    state.messages = [];
-    state.messageTotal = 0;
-    state.messagesError = '';
-    state.messagesLoading = false;
-    state.loadingOlder = false;
-    state.draft = freshDraft();
-    openMobileConversation();
-    renderConversations();
-    renderDetail();
-    document.getElementById('message-recipient')?.focus();
-  } catch (error) {
-    toast.showToast({ message: api.describeApiError(error).message, tone: 'error' });
-  }
-}
-
 async function submitDraft() {
   if (state.sending) return;
   const draft = state.draft;
-  if (!draft) return;
-  const isNew = state.newChat;
-  const conversation = state.activeConversation;
-  if (isNew) {
-    const select = document.getElementById('message-recipient');
-    if (select) draft.recipientId = select.value || draft.recipientId;
-  } else if (!conversation) {
-    return;
-  }
-  const recipientId = isNew ? draft.recipientId : conversation.staff_id;
-  if (!recipientId) {
-    setComposerError('Choose a colleague.');
-    document.getElementById('message-recipient')?.focus();
-    return;
-  }
+  if (!draft || !state.activeConversation) return;
+  const recipientId = state.activeConversation.staff_id;
+  if (!recipientId) return;
   const bodyValue = String(draft.body || '').trim();
   if (!bodyValue && !draft.file) {
     setComposerError('Write a message or attach a file.');
@@ -1034,48 +984,20 @@ async function submitDraft() {
     }
     state.draft = freshDraft();
     toast.showToast({ message: 'Message sent.', tone: 'success' });
-    if (isNew) {
-      state.newChat = false;
-      state.q = '';
-      const search = document.getElementById('messages-search');
-      if (search) search.value = '';
-      const recipient = (state.recipients || []).find(
-        (person) => String(person.id) === String(recipientId),
-      );
-      const meta = {
-        staff_id: recipientId,
-        display_name: recipient?.display_name || response.recipient_display_name || 'Unknown recipient',
-        roles: recipient?.roles || [],
-        is_active: true,
-        can_message: true,
-        unread_count: 0,
+    state.messages.push(response);
+    state.messageTotal += 1;
+    if (state.activeConversation) {
+      state.activeConversation = {
+        ...state.activeConversation,
         last_message: response,
+        unread_count: 0,
       };
-      state.selectedStaffId = recipientId;
-      state.activeConversation = meta;
-      state.messages = [];
-      state.messageTotal = 0;
-      await loadConversations({ silent: true });
-      const refreshed = state.conversations.find(
-        (item) => String(item.staff_id) === String(recipientId),
-      ) || meta;
-      await openConversation(refreshed);
-    } else {
-      state.messages.push(response);
-      state.messageTotal += 1;
-      if (state.activeConversation) {
-        state.activeConversation = {
-          ...state.activeConversation,
-          last_message: response,
-          unread_count: 0,
-        };
-      }
-      state.messagesLoading = false;
-      state.messagesError = '';
-      renderDetail();
-      scrollToNewest();
-      await loadConversations({ silent: true });
     }
+    state.messagesLoading = false;
+    state.messagesError = '';
+    renderDetail();
+    scrollToNewest();
+    await loadConversations({ silent: true });
   } catch (error) {
     if (state.draft) {
       setComposerError(api.describeApiError(error).message);
@@ -1094,23 +1016,32 @@ function wireSearch() {
   const form = document.getElementById('messages-search-form');
   const input = document.getElementById('messages-search');
   if (!form || !input) return;
-  form.addEventListener('submit', (event) => {
-    if (event && event.preventDefault) event.preventDefault();
+  const apply = ({ immediate = false } = {}) => {
     if (state.searchTimer) {
       clearTimeout(state.searchTimer);
       state.searchTimer = null;
     }
     state.q = input.value.trim();
-    loadConversations();
-  });
-  input.addEventListener('input', () => {
-    if (state.searchTimer) clearTimeout(state.searchTimer);
+    // Reply immediately from the loaded directory while the server search for
+    // older message text runs in the background (no loading overlay).
+    renderConversations();
+    if (immediate) {
+      void loadConversations();
+      return;
+    }
     state.searchTimer = setTimeout(() => {
       state.searchTimer = null;
-      state.q = input.value.trim();
-      loadConversations();
+      void loadConversations();
     }, SEARCH_DEBOUNCE_MS);
+    if (state.searchTimer && typeof state.searchTimer.unref === 'function') {
+      state.searchTimer.unref();
+    }
+  };
+  form.addEventListener('submit', (event) => {
+    if (event && event.preventDefault) event.preventDefault();
+    apply({ immediate: true });
   });
+  input.addEventListener('input', () => apply());
 }
 
 function renderPermissionDenied() {
@@ -1143,32 +1074,20 @@ ui.onReady(async () => {
     return;
   }
   state.user = user;
-  commandMenu.initCommandMenu({
-    user,
-    commands: auth.hasPermission(user, 'message:write')
-      ? [{
-          id: 'compose-message',
-          title: 'New chat',
-          hint: 'Start a private conversation',
-          keywords: 'message chat compose send staff',
-          group: 'Actions',
-          run: () => startNewChat(),
-        }]
-      : [],
-  });
+  commandMenu.initCommandMenu({ user, commands: [] });
   if (!auth.hasPermission(user, 'message:read')) {
     renderPermissionDenied();
     return;
   }
   const loading = document.getElementById('messages-loading');
   if (loading) loading.hidden = true;
-  const newButton = document.getElementById('messages-new');
-  if (newButton) {
-    newButton.hidden = !auth.hasPermission(user, 'message:write');
-    newButton.addEventListener('click', () => startNewChat());
-  }
   wireSearch();
   renderDetail();
-  renderConversations();
-  loadConversations();
+  try {
+    await ensureRecipients();
+  } catch {
+    state.recipients = [];
+    state.recipientsLoaded = false;
+  }
+  await loadConversations();
 });

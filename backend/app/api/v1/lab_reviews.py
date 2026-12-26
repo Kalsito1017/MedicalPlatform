@@ -156,7 +156,7 @@ async def list_lab_reviews(
 @router.get("/doctors", response_model=LabReviewDoctorListOut)
 async def list_lab_review_doctors(
     db: DbSession,
-    _principal: Principal = Depends(require_permission("labreview:read")),
+    _principal: Principal = Depends(require_permission("labreview:assign")),
 ) -> LabReviewDoctorListOut:
     doctors = await appointments_service.list_active_doctors(db)
     return LabReviewDoctorListOut(
@@ -195,7 +195,7 @@ async def assign_lab_review(
     request: Request,
     db: DbSession,
     request_id: RequestId,
-    principal: Principal = Depends(require_permission("labreview:triage")),
+    principal: Principal = Depends(require_permission("labreview:assign")),
 ) -> LabReviewItemOut:
     await _authorize_lab(db, request, request_id, principal, lab_result_id, "labreview.assign")
     await lab_reviews_service.assign_lab(

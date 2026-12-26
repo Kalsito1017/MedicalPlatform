@@ -92,6 +92,10 @@ function canTriage() {
   return auth.hasPermission(state.me, 'labreview:triage');
 }
 
+function canAssign() {
+  return auth.hasPermission(state.me, 'labreview:assign');
+}
+
 function canSignoff() {
   return auth.hasPermission(state.me, 'labreview:signoff');
 }
@@ -385,8 +389,8 @@ function openFollowUpDialog(item) {
 
 function renderActions(item) {
   const actions = ui.el('div', { class: 'lab-review-details__actions' });
-  if (canTriage() && item.review_status !== 'reviewed') {
-    if (!item.acknowledged_at) {
+  if (item.review_status !== 'reviewed') {
+    if (canTriage() && !item.acknowledged_at) {
       const ack = ui.el('button', {
         class: 'btn btn-secondary btn-sm hit-slop lab-review-action',
         type: 'button',
@@ -404,7 +408,7 @@ function renderActions(item) {
       });
       actions.append(ack);
     }
-    if (state.doctors.length > 0) {
+    if (canAssign() && state.doctors.length > 0) {
       const select = ui.el('select', {
         class: 'lab-review-assign-select',
         'aria-label': `${i18n.t('Assign doctor for')} ${item.test_name} ${i18n.t('result for')} ${item.patient_display_name}`,
@@ -436,19 +440,21 @@ function renderActions(item) {
       });
       actions.append(ui.el('div', { class: 'lab-review-assign-group' }, select, assign));
     }
-    const linkedActive = Boolean(
-      item.follow_up_id && item.follow_up_status && item.follow_up_status !== 'cancelled',
-    );
-    if (!linkedActive) {
-      const label = item.follow_up_id ? i18n.t('Link new follow-up') : i18n.t('Create linked follow-up');
-      const followUp = ui.el('button', {
-        class: 'btn btn-secondary btn-sm hit-slop lab-review-action',
-        type: 'button',
-        'data-action': 'follow-up',
-        'aria-label': `${label} ${i18n.t('for')} ${item.patient_display_name} ${item.test_name}`,
-      }, label);
-      followUp.addEventListener('click', () => openFollowUpDialog(item));
-      actions.append(followUp);
+    if (canTriage()) {
+      const linkedActive = Boolean(
+        item.follow_up_id && item.follow_up_status && item.follow_up_status !== 'cancelled',
+      );
+      if (!linkedActive) {
+        const label = item.follow_up_id ? i18n.t('Link new follow-up') : i18n.t('Create linked follow-up');
+        const followUp = ui.el('button', {
+          class: 'btn btn-secondary btn-sm hit-slop lab-review-action',
+          type: 'button',
+          'data-action': 'follow-up',
+          'aria-label': `${label} ${i18n.t('for')} ${item.patient_display_name} ${item.test_name}`,
+        }, label);
+        followUp.addEventListener('click', () => openFollowUpDialog(item));
+        actions.append(followUp);
+      }
     }
   }
   if (canSignoff() && item.review_status !== 'reviewed') {
@@ -551,7 +557,7 @@ function renderRow(item, columnCount) {
   const row = ui.el('tr', { class: 'lab-review-row', 'data-lab-result-id': id });
   const cells = [];
 
-  if (canTriage()) {
+  if (canTriage() || canAssign()) {
     const checkbox = ui.el('input', {
       type: 'checkbox',
       class: 'lab-review-checkbox hit-slop',
@@ -693,7 +699,7 @@ function renderRow(item, columnCount) {
 
 function renderTable() {
   const headers = [];
-  if (canTriage()) headers.push({ key: 'select', label: 'Select' });
+  if (canTriage() || canAssign()) headers.push({ key: 'select', label: 'Select' });
   headers.push(
     { key: 'patient', label: 'Patient' },
     { key: 'test', label: 'Test' },
@@ -850,13 +856,16 @@ function renderBulkBar() {
   const ack = document.getElementById('lab-review-bulk-ack');
   const doctorSelect = document.getElementById('lab-review-bulk-doctor');
   const assign = document.getElementById('lab-review-bulk-assign');
+  const assignGroup = document.getElementById('lab-review-bulk-assign-group');
   const clear = document.getElementById('lab-review-bulk-clear');
-  const show = canTriage() && state.selected.size > 0;
+  const show = (canTriage() || canAssign()) && state.selected.size > 0;
   setHidden(bulk, !show);
   if (countNode) {
     countNode.textContent = i18n.t('{count} selected', { count: state.selected.size });
   }
   const running = state.bulkRunning;
+  setHidden(ack, !canTriage());
+  setHidden(assignGroup, !canAssign());
   setDisabled(ack, running);
   setDisabled(doctorSelect, running);
   setDisabled(assign, running);
@@ -935,7 +944,7 @@ async function bulkAcknowledge() {
 }
 
 async function bulkAssign() {
-  if (!canTriage() || state.bulkRunning) return;
+  if (!canAssign() || state.bulkRunning) return;
   const select = document.getElementById('lab-review-bulk-doctor');
   const doctorId = select ? select.value : '';
   if (!doctorId) {
@@ -976,7 +985,10 @@ function wireBulk() {
 }
 
 async function loadDoctors() {
-  if (!auth.hasPermission(state.me, 'labreview:read')) return;
+  if (!canAssign()) {
+    state.doctors = [];
+    return;
+  }
   try {
     const payload = await api.get('/lab-reviews/doctors');
     state.doctors = Array.isArray(payload && payload.items) ? payload.items : [];
