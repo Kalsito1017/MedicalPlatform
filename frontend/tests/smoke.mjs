@@ -1629,6 +1629,19 @@ await check('patient.html: redesigned patient detail structures present', async 
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
+  assert(!source.includes('id="timeline-apply"'), 'timeline Apply filters button must be removed');
+  assert(!source.includes('>Apply filters<'), 'patient timeline must not render Apply filters label');
+  const patientTimelineJs = stripComments(await readFile(path.join(jsDir, 'patient.js'), 'utf8'));
+  for (const marker of [
+    'applyTimelineFilters',
+    "typeInput?.addEventListener('change', applyTimelineFilters)",
+    "fromInput?.addEventListener('change', applyTimelineFilters)",
+    "toInput?.addEventListener('change', applyTimelineFilters)",
+    'timelineLoadSeq',
+  ]) {
+    assert(patientTimelineJs.includes(marker), `dynamic patient timeline filters missing ${marker}`);
+  }
+  assert(!patientTimelineJs.includes("getElementById('timeline-apply')"), 'patient.js must not read the removed Apply button');
   assert(!source.includes('ai-voice-language'), 'AI Patient composer must not render a spoken-language selector');
 });
 
