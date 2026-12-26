@@ -142,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css?v=20261226h"',
+    'href="/assets/css/styles.css?v=20261226i"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -478,7 +478,9 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     '--ai-chat-max-width: 960px',
     '--ai-rail-width: clamp(250px, 18vw, 280px)',
     '--ai-mini-rail-width: 3.5rem',
-    'grid-template-columns: var(--ai-mini-rail-width) var(--ai-rail-width) minmax(0, 1fr)',
+    'grid-template-columns: var(--ai-rail-width) minmax(0, 1fr)',
+    'grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr)',
+    '.ai-workspace:not(.is-rail-collapsed) > .ai-icon-rail',
     '.ai-icon-rail',
     '.ai-icon-rail__btn',
     'border-right: 1px solid var(--color-border)',
@@ -526,6 +528,7 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   for (const marker of [
     'setRailCollapsed',
     'toggleConversations',
+    'closeConversationsPanel',
     'updateRailToggle',
     'railCollapsed: true',
     'is-rail-collapsed',
@@ -1655,7 +1658,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261226h'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226i'), 'lab-review CSS cache token must be bumped');
   assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));

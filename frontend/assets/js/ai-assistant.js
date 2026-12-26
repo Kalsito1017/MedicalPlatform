@@ -917,6 +917,14 @@ function toggleConversations() {
   setRailCollapsed(!state.railCollapsed);
 }
 
+function closeConversationsPanel() {
+  if (drawerBreakpointMatches()) {
+    closeDrawer();
+    return;
+  }
+  setRailCollapsed(true, { focus: true });
+}
+
 function setDrawerOpen(open, { focus = true } = {}) {
   const sidebar = document.getElementById('ai-history');
   const backdrop = document.getElementById('ai-rail-backdrop');
@@ -1875,7 +1883,7 @@ function initAiPage(user) {
 
   document.getElementById('ai-history-toggle')?.addEventListener('click', toggleConversations);
   document.getElementById('ai-new-conversation-rail')?.addEventListener('click', () => newChat());
-  document.getElementById('ai-history-close')?.addEventListener('click', () => closeDrawer());
+  document.getElementById('ai-history-close')?.addEventListener('click', closeConversationsPanel);
   document.getElementById('ai-rail-backdrop')?.addEventListener('click', () => closeDrawer());
   document.getElementById('ai-new-conversation')?.addEventListener('click', newChat);
   document.getElementById('ai-history-clear')?.addEventListener('click', () => {

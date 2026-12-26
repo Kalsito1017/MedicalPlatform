@@ -426,6 +426,14 @@ await check('AI page desktop history starts collapsed in a left icon rail and op
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'expanded history toggle must report aria-expanded=true');
   assertContains(toggle.getAttribute('aria-label'), 'Close conversations', 'expanded toggle label must invite closing');
 
+  const closeButton = document.getElementById('ai-history-close');
+  assert(closeButton, 'merged conversations panel close control missing');
+  await closeButton.dispatch('click');
+  assert(workspace.classList.contains('is-rail-collapsed'), 'panel header control must collapse back into the icon rail');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'collapsed panel must report aria-expanded=false');
+  assertEqualLocal(document.activeElement, toggle, 'collapsing the panel must return focus to the icon rail toggle');
+
+  await toggle.dispatch('click');
   await toggle.dispatch('click');
   assert(workspace.classList.contains('is-rail-collapsed'), 'icon rail conversations button must fold the history rail again');
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'folded history toggle must report aria-expanded=false');

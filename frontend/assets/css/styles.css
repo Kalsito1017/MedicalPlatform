@@ -3275,7 +3275,7 @@ a.patient-card:hover {
 .ai-workspace {
   --ai-mini-rail-width: 3.5rem;
   display: grid;
-  grid-template-columns: var(--ai-mini-rail-width) minmax(15rem, 19rem) minmax(0, 1fr);
+  grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
   align-items: stretch;
   gap: var(--space-4);
   max-width: 76rem;
@@ -3513,7 +3513,6 @@ a.patient-card:hover {
   width: 100%;
 }
 
-.ai-rail__close,
 .ai-rail__backdrop {
   display: none;
 }
@@ -14983,7 +14982,7 @@ body.voice-modal-open {
 }
 
 .ai-viewport-page .ai-workspace {
-  grid-template-columns: var(--ai-mini-rail-width) var(--ai-rail-width) minmax(0, 1fr);
+  grid-template-columns: var(--ai-rail-width) minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -15005,6 +15004,12 @@ body.voice-modal-open {
 
 .ai-viewport-page .ai-icon-rail {
   height: 100%;
+}
+
+@media (min-width: 1181px) {
+  .ai-viewport-page .ai-workspace:not(.is-rail-collapsed) > .ai-icon-rail {
+    display: none;
+  }
 }
 
 @media (max-width: 1180px) {
