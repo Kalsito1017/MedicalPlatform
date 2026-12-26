@@ -15,7 +15,8 @@ import time
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 
-from app.api.deps import RequestId
+from app.api.deps import DbSession, RequestId
+from app.audit.logger import write_audit_event
 from app.auth.identity import client_ip
 from app.authorization.policy import Principal, require_permission
 from app.errors import DependencyUnavailable, NotFound, RateLimited, ValidationFailed
@@ -31,10 +32,32 @@ from app.services.voice import SpeechTimeout, transcribe_upload, voice_rate_limi
 router = APIRouter(tags=["voice"])
 
 
+async def _audit_transcription(
+    db,
+    *,
+    request: Request,
+    request_id: str,
+    principal: Principal,
+) -> None:
+    """Metadata-only audit for a successful transcription (no audio/transcript)."""
+    await write_audit_event(
+        db,
+        actor_user_id=principal.user_uuid,
+        action="voice.transcription",
+        resource_type="voice_transcription",
+        resource_id=None,
+        outcome="success",
+        request_id=request_id,
+        ip=client_ip(request),
+    )
+    await db.commit()
+
+
 @router.post("/voice/transcriptions", response_model=TranscriptionOut)
 async def create_transcription(
     request: Request,
     request_id: RequestId,
+    db: DbSession,
     file: UploadFile = File(...),
     language: VoiceLanguageRequest = Form(...),
     principal: Principal = Depends(require_permission("appointment:write")),
@@ -148,6 +171,12 @@ async def create_transcription(
             "provider": "whisper",
         },
     )
+    await _audit_transcription(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+    )
     return TranscriptionOut(
         text=result.text,
         language=result.language,
@@ -195,6 +224,9 @@ async def create_transcription_job(
             upload=file,
             language=language,
             user_id=user_id,
+            actor_user_id=principal.user_uuid,
+            request_id=request_id,
+            ip=client_ip(request),
         )
     except RateLimited:
         await record_operational_event(

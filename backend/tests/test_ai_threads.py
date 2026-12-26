@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from conftest import ScriptedLLMProvider, csrf_headers, run_alembic, text_result
+from conftest import ScriptedLLMProvider, audit_rows, csrf_headers, run_alembic, text_result
 
 THREADS_PATH = "/api/v1/ai/threads"
 ASK_PATH = "/api/v1/ai/ask"
@@ -75,6 +75,60 @@ async def test_thread_create_list_pin_search_and_ownership(
     # Search covers the title and persisted message content.
     assert (await client.get(f"{THREADS_PATH}?q=metformin")).json()["total"] == 1
     assert (await client.get(f"{THREADS_PATH}?q=no-such-term")).json()["total"] == 0
+
+
+@pytest.mark.postgres
+async def test_thread_reads_are_audited_metadata_only(
+    auth_client, make_user, monkeypatch
+) -> None:
+    owner = await make_user(roles=("doctor",))
+    client = await auth_client(owner)
+    created = await create_thread(client, title="Sensitive thread title")
+    thread_id = created["id"]
+    scripted = ScriptedLLMProvider(text_result("Confidential thread answer."))
+    use_provider(monkeypatch, scripted)
+    asked = await client.post(
+        ASK_PATH,
+        json={"thread_id": thread_id, "question": "Sensitive thread question?"},
+        headers=csrf_headers(client),
+    )
+    assert asked.status_code == 200, asked.text
+
+    listed = await client.get(THREADS_PATH)
+    detail = await client.get(f"{THREADS_PATH}/{thread_id}")
+    messages = await client.get(f"{THREADS_PATH}/{thread_id}/messages")
+    assert listed.status_code == 200, listed.text
+    assert detail.status_code == 200, detail.text
+    assert messages.status_code == 200, messages.text
+
+    for response, resource_type, resource_id in (
+        (listed, "ai_history", None),
+        (detail, "ai_thread", thread_id),
+        (messages, "ai_thread", thread_id),
+    ):
+        rows = await audit_rows(
+            action="ai.history.read",
+            request_id=response.headers["x-request-id"],
+        )
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.actor_user_id == owner.id
+        assert row.outcome == "success"
+        assert row.resource_type == resource_type
+        assert row.resource_id == resource_id
+        blob = " ".join(
+            str(value)
+            for value in (
+                row.action,
+                row.resource_type,
+                row.resource_id,
+                row.outcome,
+                row.request_id,
+            )
+        )
+        assert "Sensitive thread title" not in blob
+        assert "Sensitive thread question" not in blob
+        assert "Confidential thread answer" not in blob
 
 
 @pytest.mark.postgres

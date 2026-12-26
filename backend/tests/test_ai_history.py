@@ -105,10 +105,35 @@ async def test_ask_persists_the_patient_mode_exchange(
     # The frozen six-key ask response shape is unchanged by persistence.
     assert set(response.json()) == ASK_RESPONSE_KEYS
 
-    page = (await client.get(HISTORY_PATH)).json()
+    history_response = await client.get(HISTORY_PATH)
+    assert history_response.status_code == 200
+    page = history_response.json()
     assert page["total"] == 1
     assert page["limit"] == 20 and page["offset"] == 0
     assert len(page["items"]) == 1
+
+    history_rows = await audit_rows(
+        action="ai.history.read",
+        request_id=history_response.headers["x-request-id"],
+    )
+    assert len(history_rows) == 1
+    history_row = history_rows[0]
+    assert history_row.actor_user_id == account.id
+    assert history_row.outcome == "success"
+    assert history_row.resource_type == "ai_history"
+    assert history_row.resource_id is None
+    audit_blob = " ".join(
+        str(value)
+        for value in (
+            history_row.action,
+            history_row.resource_type,
+            history_row.resource_id,
+            history_row.outcome,
+            history_row.request_id,
+        )
+    )
+    assert "latest glucose" not in audit_blob
+    assert "6.100" not in audit_blob
 
     item = page["items"][0]
     assert set(item) == ITEM_KEYS

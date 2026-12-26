@@ -31,6 +31,7 @@ from typing import Any, Literal
 import httpx
 from fastapi import UploadFile
 
+from app.audit.logger import record_audit_event
 from app.config import Settings
 from app.errors import DependencyUnavailable, RateLimited, ValidationFailed
 from app.llm.limiter import SlidingWindowRateLimiter
@@ -125,6 +126,9 @@ class VoiceJob:
     error: dict[str, Any] | None = None
     expires_at: float | None = None
     task: asyncio.Task | None = None
+    actor_user_id: uuid.UUID | None = None
+    request_id: str | None = None
+    ip: str | None = None
 
 
 _WHISPER_LANGUAGE_ALIASES = {
@@ -873,6 +877,9 @@ class VoiceJobManager:
         upload: UploadFile,
         language: Literal["en", "bg", "auto"],
         user_id: str,
+        actor_user_id: uuid.UUID | None = None,
+        request_id: str | None = None,
+        ip: str | None = None,
     ) -> VoiceJob:
         _validate_content_type(upload.content_type)
         max_bytes = min(self._settings.voice_max_upload_bytes, 8 * 1024 * 1024)
@@ -902,6 +909,9 @@ class VoiceJobManager:
                 source=source,
                 created_at=now,
                 updated_at=now,
+                actor_user_id=actor_user_id,
+                request_id=request_id,
+                ip=ip,
             )
             self._jobs[job_id] = job
             task = asyncio.create_task(self._run(job), name=f"voice-job-{job_id}")
@@ -969,7 +979,18 @@ class VoiceJobManager:
             )
             if job.status != "cancelled":
                 job.result = result
-                job.status = "completed"
+                if job.actor_user_id is not None:
+                    await record_audit_event(
+                        actor_user_id=job.actor_user_id,
+                        action="voice.transcription",
+                        resource_type="voice_transcription",
+                        resource_id=None,
+                        outcome="success",
+                        request_id=job.request_id,
+                        ip=job.ip,
+                    )
+                if job.status != "cancelled":
+                    job.status = "completed"
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 - mapped to a safe client error

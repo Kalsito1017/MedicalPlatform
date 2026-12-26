@@ -101,6 +101,7 @@ async def list_lab_reviews(
     from_date: date | None = Query(default=None),
     to_date: date | None = Query(default=None),
     q: str | None = Query(default=None, max_length=100),
+    sort: str = Query(default="newest"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     _unknown: None = Depends(
@@ -112,6 +113,7 @@ async def list_lab_reviews(
             "from_date",
             "to_date",
             "q",
+            "sort",
             "limit",
             "offset",
         )
@@ -127,6 +129,7 @@ async def list_lab_reviews(
         from_date=from_date,
         to_date=to_date,
         query=q,
+        sort=sort,
         limit=limit,
         offset=offset,
     )

@@ -13,9 +13,9 @@
  * hr/blockquote, plain-text fallback) and an XSS suite proving that script
  * tags, event-handler attributes, javascript: links, attribute-carrying
  * <details>, and HTML entities all end up as inert text or safely-built
- * attribute-free nodes. The DOM is the same minimal shim render-smoke.mjs
- * uses (./domshim.mjs) - this is structure-level verification, not a real
- * browser.
+ * attribute-free nodes. The DOM is the same minimal shim the render-path
+ * suite (`tests/render/*.test.mjs`) uses (./domshim.mjs) - this is
+ * structure-level verification, not a real browser.
  * ------------------------------------------------------------------------- */
 
 import { readFile } from 'node:fs/promises';

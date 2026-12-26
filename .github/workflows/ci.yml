@@ -98,7 +98,7 @@ jobs:
         run: node frontend/tests/markdown.test.mjs
 
       - name: Render-path scenarios
-        run: node frontend/tests/render-smoke.mjs
+        run: node --test frontend/tests/render/*.test.mjs
 
       - name: Reusable voice-input component checks
         run: node frontend/tests/voice-input.test.mjs

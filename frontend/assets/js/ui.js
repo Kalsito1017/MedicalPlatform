@@ -96,6 +96,43 @@ function dateFormatter(kind) {
   return formatter;
 }
 
+const CLINIC_TIMEZONE = 'Europe/Sofia';
+
+function calendarDateParts(instant, timeZone) {
+  const options = { year: 'numeric', month: '2-digit', day: '2-digit' };
+  try {
+    return new Intl.DateTimeFormat('en-GB', { ...options, timeZone }).formatToParts(instant);
+  } catch {
+    return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).formatToParts(instant);
+  }
+}
+
+/**
+ * Calendar date (YYYY-MM-DD) for an instant in an IANA time zone.
+ * Defaults to the clinic timezone (Europe/Sofia). `addDays` shifts the
+ * calendar day after resolving the local date, so DST transitions never
+ * move the result by an extra day.
+ */
+export function isoCalendarDate(
+  value = new Date(),
+  { timeZone = CLINIC_TIMEZONE, addDays = 0 } = {},
+) {
+  const instant = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(instant.getTime())) return '';
+  const fields = {};
+  for (const part of calendarDateParts(instant, timeZone)) {
+    if (part.type === 'year' || part.type === 'month' || part.type === 'day') {
+      fields[part.type] = Number(part.value);
+    }
+  }
+  const delta = Number.isFinite(Number(addDays)) ? Math.trunc(Number(addDays)) : 0;
+  const date = new Date(Date.UTC(fields.year, fields.month - 1, fields.day + delta));
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function parseDate(iso) {
   if (typeof iso !== 'string' || iso.trim() === '') return null;
   const value = iso.trim();
@@ -514,6 +551,11 @@ export function assistantTurnHead() {
     { class: 'ai-turn__head' },
     assistantAvatar({ size: 'sm' }),
     el('span', { class: 'ai-turn__name', text: 'Assistant' }),
+    el('span', { class: 'badge badge--ai', text: 'AI-generated' }),
+    el('span', {
+      class: 'ai-turn__note',
+      text: 'AI answers may be incomplete or wrong.',
+    }),
   );
 }
 

@@ -29,6 +29,9 @@ node_modules/
 # Database artifacts
 *.sql.gz
 *.dump
+*.dump.age
+*.dump.gpg
+backups/
 db-data/
 postgres-data/
 

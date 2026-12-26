@@ -1361,3 +1361,53 @@ async def test_concurrent_overlapping_bookings_only_one_wins(
             )
         )
     assert count == 1
+@pytest.mark.postgres
+async def test_appointment_list_and_detail_reads_are_audited(
+    auth_client, make_user, clinical_data
+) -> None:
+    doctor = await make_user(roles=("doctor",))
+    client = await auth_client(doctor)
+    await _put_working_week(client)
+    day = _next_weekday()
+    created = await _create(
+        client,
+        patient_id=clinical_data.patient_id,
+        start_at=_utc_at(day, 9),
+        notes="Sensitive appointment note",
+    )
+    assert created.status_code == 201, created.text
+    appointment_id = created.json()["id"]
+    params = {
+        "start": _utc_at(day, 0).isoformat(),
+        "end": _utc_at(day, 23).isoformat(),
+    }
+    listed = await client.get("/api/v1/appointments", params=params)
+    assert listed.status_code == 200, listed.text
+    assert appointment_id in {item["id"] for item in listed.json()["items"]}
+    detail = await client.get(f"/api/v1/appointments/{appointment_id}")
+    assert detail.status_code == 200, detail.text
+
+    for response, expected_resource_id in ((listed, None), (detail, appointment_id)):
+        rows = await audit_rows(
+            action="appointment.read",
+            request_id=response.headers["x-request-id"],
+        )
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.actor_user_id == doctor.id
+        assert row.outcome == "success"
+        assert row.resource_type == "appointment"
+        assert row.resource_id == expected_resource_id
+        blob = " ".join(
+            str(value)
+            for value in (
+                row.action,
+                row.resource_type,
+                row.resource_id,
+                row.outcome,
+                row.request_id,
+            )
+        )
+        assert clinical_data.patient_name not in blob
+        assert clinical_data.patient_mrn not in blob
+        assert "Sensitive appointment note" not in blob

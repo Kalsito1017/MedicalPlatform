@@ -59,14 +59,16 @@ generic `system.audit_event` with a bounded action string.
 | Encounters | `encounters` | `patient.read` when the audited resource type is `encounter` (event type remains `patient.read`; description is “Encounter accessed”) |
 | Laboratories | `labs` | `labs.read` |
 | Prescriptions | `prescriptions` | `prescriptions.read` |
-| Appointments | `appointments` | `appointment.create`, `appointment.update`, `appointment.reschedule`, `appointment.cancel`, `appointment.availability.update`, `appointment.ai.propose`, `appointment.remove_from_calendar` |
-| AI / MCP | `ai` / `mcp` | `ai.ask`, `ai.history.clear`, `ai.history.delete`, `mcp.<tool>` → `mcp.tool.call`, `mcp.unknown_tool` |
+| Appointments | `appointments` | `appointment.read`, `appointment.create`, `appointment.update`, `appointment.reschedule`, `appointment.cancel`, `appointment.availability.update`, `appointment.ai.propose`, `appointment.remove_from_calendar` |
+| AI / MCP | `ai` / `mcp` | `ai.ask`, `ai.history.read`, `ai.history.clear`, `ai.history.delete`, `mcp.<tool>` → `mcp.tool.call`, `mcp.unknown_tool` |
+| Voice | `voice` | `voice.transcription` |
 | Administration | `administration` | `staff.create`, `staff.update`, `staff.deactivate`, `role.grant`, `role.revoke`, `session.revoke_all`, `analytics.read`, `message.send`, `message.read`, `message.attachment.download` |
 
 The existing audit inventory is covered by this mapping; the system does not
-claim that every application code path has an audit event. In particular,
-successful voice transcription is intentionally **not** audited; its safe
-outcome metadata is operational only.
+claim that every application code path has an audit event. Successful voice
+transcription emits both a metadata-only audit event (`voice.transcription`)
+and safe operational outcome/latency events; audio and transcript content
+never enter either stream.
 
 ### Operational events
 
@@ -260,7 +262,7 @@ Useful tests:
 ```bash
 cd backend && uv run pytest -q tests/test_system_logs.py \
   tests/test_system_log_bus.py tests/test_system_logs_sse.py
-cd frontend && node tests/smoke.mjs && node tests/render-smoke.mjs
+cd frontend && node tests/smoke.mjs && node --test tests/render/*.test.mjs
 ```
 
 The SSE tests drive the real route generator because `httpx.ASGITransport`
@@ -281,7 +283,8 @@ tests still cover 401/403 for both endpoints.
 - **Instrumentation is explicit, not universal.** There is no continuous
   dependency prober, database connection monitor or background-job runner; API
   errors are logged for handled 5xx/429 failures and unhandled exceptions, not
-  every 4xx. Successful voice transcription has no audit row by design.
+  every 4xx. Successful voice transcription is audited metadata-only; audio and
+transcript content is never logged or audited.
 - **CSV export** covers the rows currently loaded in the browser (up to the
   bounded client buffer), not an unbounded server-side export. The page loads
   the newest 100 history rows per filter change; the API supports `limit`/

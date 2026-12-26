@@ -20,10 +20,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kalsito1017/MedicalPlatform/actions/workflows/ci.yml"><img src="https://github.com/Kalsito1017/MedicalPlatform/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-</p>
-
-<p align="center">
   <img src="./frontend/assets/images/og-medicore.png" alt="MediCore Clinical Platform: clinical intelligence, human care" width="720">
 </p>
 
@@ -74,7 +70,7 @@ MediCore will not claim a clinical or security property it does not have:
 
 - ❌ **No real patient data.** The dataset is synthetic; the product is not clinically validated and is not a medical device.
 - ❌ **No diagnosis or treatment advice.** AI output is informational only and can be incomplete or wrong.
-- ❌ **No MFA, SSO, SCIM, backups/PITR, monitoring/on-call or retention/erasure workflows yet.** See `docs/BACKLOG.md`.
+- ❌ **No MFA, SSO, SCIM, hosted backups/PITR, monitoring/on-call or retention/erasure workflows yet.** Local encrypted backup/restore and a restore proof are documented in `docs/DEPLOYMENT.md` §9a; hosted backup/PITR remains deferred. See `docs/BACKLOG.md`.
 - ❌ **No patient-care-relationship authorization.** Access is role-based, not relationship-based.
 - ❌ **No inferred follow-up tasks.** Follow-ups are only explicit clinician-recorded requirements; they are never inferred from visits, labs or AI, and no automatic appointment linkage is stored beyond the follow-up status.
 - ❌ **No audio/transcript persistence in the AI or audit path.** Audio and transcripts are not sent to the LLM and are not written to audit logs.
@@ -251,7 +247,7 @@ node frontend/tests/graphify.test.mjs
 node frontend/tests/print-record.test.mjs
 node frontend/tests/i18n.test.mjs
 node frontend/tests/markdown.test.mjs
-node frontend/tests/render-smoke.mjs
+node --test frontend/tests/render/*.test.mjs
 node frontend/tests/voice-input.test.mjs
 ```
 

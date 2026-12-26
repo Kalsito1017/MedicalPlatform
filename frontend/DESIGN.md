@@ -26,9 +26,14 @@ subtitles, quick-action caveats, and the About dialog's disclaimer content
 (the dialog is now a plain **About** panel: product name/version + links to the
 public Privacy Policy and Terms pages; the `data-open-about` hook is
 unchanged). AI assistant
-answers no longer carry an AI badge or a model footer. The separate
-appointment-proposal card remains explicitly labelled **AI-generated** because
-it is a proposed clinical action awaiting human confirmation.
+answers no longer carry an AI badge or a model footer at the time of that
+decision. The separate appointment-proposal card remains explicitly labelled
+**AI-generated** because it is a proposed clinical action awaiting human
+confirmation.
+
+On **2026-12-25 the owner reversed that part of the decision for AI answers
+only** — see "AI answer labelling (2026-12-25)" below. All other demo,
+synthetic, provenance and disclaimer de-marking remains in force.
 
 Internal documentation stays honest: `docs/API.md`, the backend, and the repo
 docs continue to record that the data is synthetic. The API shapes follow the
@@ -45,7 +50,22 @@ word-bounded so "demographics" terminology is deliberately not matched.
 `terms.html` must state the synthetic-data scope, the absence of clinical
 approval, and clearly marked legal placeholders. They are excluded from the
 de-marking sweep and must be reviewed by qualified counsel before real use.
-Clinical and marketing surfaces remain de-marked.
+Clinical and marketing surfaces remain de-marked except for the AI answer
+labelling below.
+
+### AI answer labelling (owner, 2026-12-25)
+
+Reversing only the AI-answer portion of the 2026-10-30 de-marking decision,
+every AI answer — AI Patient, AI Assistant, saved history and threads — renders
+through `ui.assistantTurnHead()` and shows a visible **AI-generated** badge
+(`.badge--ai`) plus the short caution "AI answers may be incomplete or wrong."
+No model name or model footer is exposed. The appointment-proposal card remains
+labelled **AI-generated** because it is a proposed clinical action awaiting
+explicit confirmation. Demo/synthetic/provenance and broad disclaimer copy
+stays removed from all other surfaces; `privacy.html` and `terms.html` remain
+the legal exception. `tests/smoke.mjs` enforces the shared helper and the
+de-marking sweep, and the render tests assert the badge and caution on live
+answers, saved history and threads.
 
 ---
 
@@ -132,8 +152,9 @@ headings 700 weight, tight leading.
   `btn-ghost`, `btn-page`/`btn-icon` (pagination circles). Hover/active/focus
   states on all; `:focus-visible` ring is global.
 - **Badges / pills** — rounded-full, tinted background + saturated text:
-  `badge--ok/warn/alert/neutral/info/ai` (status + the appointment-proposal
-  "AI-generated" label; see "De-marking decision" above) and
+  `badge--ok/warn/alert/neutral/info/ai` (status + the shared "AI-generated"
+  label on every AI answer and the appointment-proposal card; see "AI answer
+  labelling" above) and
   `badge--role-doctor/nurse/clinical_admin` (the AdminPanel mockup's
   coloured role tags).
 - **Role mapping** — three roles only (owner decision, 2026-10-26; the
@@ -539,15 +560,31 @@ Rules when editing any page:
 
 - Semantic heading order per page (`h1` → `h2` → `h3`); labelled inputs;
   `aria-live` status regions for async results; focus moves to mutation
-  outcomes (e.g. `#staff-status`); visible focus rings; skip link on every page.
+  outcomes (e.g. `#staff-status`); visible focus rings.
+- Every page starts with a translated **Skip to main content** link, hidden
+  until keyboard focus, that moves focus to `main#main` (`tabindex="-1"`). The
+  System Logs terminal keeps its focusable `role="log"` scroll region and is
+  named **MediCore Activity** (`aria-label`). Landing footer links stay light on
+  the dark brand canvas in both themes, and the Messages dark workspace
+  declares an explicit dark `background-color` fallback under its gradient so
+  status text remains readable.
 - Tabs implement the ARIA tabs pattern with keyboard support; dialogs use native
   `<dialog>` focus trapping.
 - `prefers-reduced-motion` disables all animation/transition.
 - Breakpoints: 960px (sidebar collapse + mobile nav), 620px (tables stack into
   cards), 480px (detail grids stack). The landing page stacks its hero and
-  sign-in card below 960px. Verified down to 360px by code review of the
-  grid/flex rules — pixel-level fidelity to the mockups is reviewed against the
-  PNGs, not screenshot-tested (no browser in the build environment).
+  sign-in card below 960px. Automated headless-browser checks cover 1440×900,
+  720×450 (200% zoom), 360×740 and 320×568 in light and dark themes; pixel-level
+  fidelity to the mockups is still reviewed manually against the PNGs.
+- **Automated audit scope (2026-12-25):** all 14 pages were checked for a
+  first-focusable skip link, keyboard activation to `main#main`, labelled
+  controls and focusable scroll/log regions, page-level horizontal overflow,
+  and computed contrast on the visible light/dark surfaces. The issues found
+  (Messages light-theme status contrast, Login light-theme footer-link contrast,
+  unnamed System Logs terminal) were fixed and re-verified. This is an
+  automated audit, **not** a WCAG conformance claim: manual screen-reader
+  passes (NVDA/VoiceOver/TalkBack), physical keyboard/remote testing and
+  real-device touch testing remain required (tracked as B22).
 
 ## 6. UI/UX pattern library (owner list items 1–20)
 
@@ -875,7 +912,7 @@ re-targetable mid-flight and can never lock state or block input:
 
 `prefers-reduced-motion` parity: the global `animation: none; transition: none`
 rule covers all of the above, plus the view-transition pseudo kill. State-
-coupled class toggling is exercised in `tests/render-smoke.mjs` ("rapid
+coupled class toggling is exercised in `tests/render/ui-patterns.test.mjs` ("rapid
 toggling" scenario) — including interrupted sheet drags settling exactly once
 and mid-entrance toast dismissal.
 
@@ -945,7 +982,7 @@ One system, three regimes: **phone** (≤620px, primary target 360–430px),
 **TV / large displays** (≥1600px, with a 4K step at ≥2560px), and **reduced**
 conditions (320px windows, 200% browser zoom ≈ half viewport width,
 `prefers-reduced-motion`). Enforced statically by `tests/smoke.mjs` and
-structurally by `tests/render-smoke.mjs` (the DOM shim has no layout — real
+structurally by `tests/render/responsive.test.mjs` (the DOM shim has no layout — real
 layout is on the browser checklist below).
 
 ### Phone (≤620px)
@@ -1010,7 +1047,8 @@ layout is on the browser checklist below).
   calls `scrollIntoView({ block: 'nearest', inline: 'nearest' })` on the **new**
   active option (`#command-menu-option-<index>`), so long filtered lists keep
   the highlight visible without scrolling when it is already in view (instant,
-  reduced-motion-safe). Covered by the render-smoke arrow-follow scenario
+  reduced-motion-safe). Covered by the arrow-follow scenario in
+  `tests/render/command-menu.test.mjs`
   (domshim records every `scrollIntoView` call).
 - Every horizontal/vertical scroll container is a labelled, focusable region
   (`role="region"`, `aria-label`, `tabindex="0"`): the app's `.table-scroll`
@@ -1097,6 +1135,11 @@ most three chips plus a `+N more` control that switches to day view.
 calendar dates (UTC-noon objects) so month arithmetic is DST-safe. Form input
 wall time is converted to UTC with a round-trip offset check before it is sent;
 an impossible/ambiguous local time surfaces the backend's controlled error.
+Calendar-date defaults use `ui.isoCalendarDate`: the lab-review follow-up due
+date defaults to seven clinic-local calendar days (DST-safe), the patient
+birth-date maximum uses clinic-local today, and the System Logs CSV filename
+uses the displayed log timezone. Analytics range boundaries remain explicit UTC
+calendar dates because the API contracts those windows in UTC.
 
 **Cancelled entries.** Cancellation retains the scheduling row and audit
 record, but the calendar is a working view: a cancelled entry remains visible
@@ -1639,7 +1682,7 @@ controls require `staff:manage`.
 
 ## 22. Lab review inbox, patient timeline and waiting room (2026-12-24)
 
-- **Lab review inbox** (`lab-reviews.html`, `lab-reviews.js`): a mobile-first worklist of abnormal numeric results with workflow status marks (`Open`, `Acknowledged`, `Follow-up linked`, `Reviewed`), High/Low flags, previous delta, assignee and linked-follow-up state. Triage actions (`labreview:triage`: acknowledge, assign to active doctor, create linked follow-up) are available to Doctor/Admin and policy-enabled Nurse; final sign-off (`labreview:signoff`) is Doctor/Admin only and requires a current non-cancelled linked follow-up. Follow-up creation links both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) in one transaction; a cancelled linked follow-up blocks sign-off until a new follow-up is linked.
+- **Lab review inbox** (`lab-reviews.html`, `lab-reviews.js`, `tests/render/lab-reviews.test.mjs`): a compact triage table replaces the large result cards, so staff can scan many results at once. The header keeps **Lab reviews**, the workflow-only context line and **Refresh** (the longer lede is removed). Status tabs (**Active** default, **Open**, **Acknowledged**, **Follow-up linked**, **Reviewed**, **All**) replace the status dropdown and counts text; counts come from the list response (`Active = open + acknowledged + followed_up`, `All` sums all four), tabs expose `role="tab"`/`aria-selected` plus arrow/Home/End keys, and selecting a tab sends `status=`, resets pagination and clears selection/expanded rows. The compact filter bar holds patient search, flag, test code, assignee, From, To, Sort (Newest first default / Oldest first), Apply and Clear; changes refresh after a 250ms debounce, Apply applies immediately, and Clear resets the fields, sort and Active tab. The sort control sends `sort=newest|oldest`; the backend keeps stable `collected_at` + `id` ordering across pages. The table uses `.table`, `.table-scroll` and `.table-stack`: optional select checkbox (only with `labreview:triage`), patient name link + MRN, test name + code, result with ↑/↓ + word and unit, reference range, collected date, assignee, workflow status and a keyboard-operable Details toggle (`aria-expanded`/`aria-controls`). High/Low differ by arrow and word, never colour alone, and workflow status badges are visually distinct from the flag; no severity levels or result interpretation are added. Row details expand under the row with everything the card had: previous value/change, collected datetime, follow-up status/due date/link, reviewed date, cancelled-follow-up warning (also marked on the collapsed row), Acknowledge, Assign doctor, Create/Link follow-up (same dialog), Mark reviewed, and Open patient. Existing role rules are preserved: triage actions only for `labreview:triage`, sign-off only for `labreview:signoff`, and a disabled **Mark reviewed** shows its reason as visible text (not only a tooltip). An expanded row stays open after an action reloads the list. The bulk bar shows only while rows are selected and only for `labreview:triage`: **N selected**, Acknowledge, doctor dropdown + Assign, Clear selection. There is no bulk API; actions confirm result/patient counts, disable controls, call the existing per-result endpoints one after another (skipping reviewed rows and already-acknowledged rows for Acknowledge), reload once, report succeeded/failed counts, keep failed rows selected, and stop on 401/403. Select all covers only the current page; tab/filter/page changes clear selection. Mobile rows stack with column labels and 44px targets; loading, empty, error and permission-denied states remain, and all new text has Bulgarian strings (cache tokens bumped for the changed CSS/JS). Follow-up creation still links both directions (`lab_review.follow_up_id` and `follow_up.lab_result_id`) in one transaction; the default due date is seven clinic-local calendar days through `ui.isoCalendarDate`. A cancelled linked follow-up blocks sign-off until a new follow-up is linked. Audited as `labreview.read`, `labreview.acknowledge`, `labreview.assign`, `labreview.followup`, `labreview.review` and `followup.create`; never values or text in audit metadata.
 - **Patient timeline** (`patient.html` `Timeline` tab, lazy-loaded): merges encounters, labs, prescriptions, follow-ups, appointments and read-only clinical notes in descending chronological order with type/date filters, pagination and date-only precision for prescriptions. Notes open in a read-only dialog fetched from `GET /patients/{id}/notes/{note_id}`. Each source requires its domain read permission; events are omitted when the caller lacks it.
 - **Waiting room** (`appointments.html` `Waiting room` mode): adds `arrived` and `in_room` statuses with `arrived_at`/`roomed_at`, `POST /appointments/{id}/check-in`, `POST /appointments/{id}/room` and `GET /appointments/waiting-room`. Doctors see only their calendar; Admin/Nurse default to clinic-wide all-doctors with an optional doctor filter. Arrived/in-room visits stay visible past `end_at` until completed or cancelled.
 - **Mobile and accessibility**: new list/cards use touch targets ≥44px at mobile widths, visible focus states, unique accessible action names, live-region announcements, semantic headings/lists and screen-reader-friendly empty/error states. Every chart now includes a **Show data table** disclosure that reveals the exact data inside a labelled focusable responsive scroll region while keeping the table screen-reader accessible when collapsed.

@@ -4,8 +4,9 @@
  *
  * Run with:  node tests/smoke.mjs        (from the frontend/ directory)
  *            node frontend/tests/smoke.mjs  (from the repo root)
- * Companion check: node tests/render-smoke.mjs executes the page modules
- * against a DOM shim and a stubbed backend (see that file's header).
+ * Companion checks: node --test tests/render/*.test.mjs executes the page
+ * modules against a DOM shim and a stubbed backend (helpers live under
+ * tests/render/helpers/).
  *
  * What this covers without a browser or a backend:
  *   1. Static hygiene of the app assets (no console logging, no clinical/session
@@ -59,7 +60,10 @@ const out = (text) => process.stdout.write(text);
 
 /* ------------------------------------------------------ de-marking hygiene */
 // Decision (owner, 2026-10-30; DESIGN.md "De-marking"): the product surface
-// carries no origin labelling and no disclaimer copy. The banned fragments are
+// carries no demo/synthetic origin labelling and no disclaimer copy. AI answer
+// labelling is the explicit 2026-12-25 exception (DESIGN.md §0): every AI
+// answer carries a visible "AI-generated" badge and a short caution, while the
+// appointment-proposal card remains labelled. The banned fragments are
 // assembled from string pieces so this test file does not itself contain the
 // banned literals (a raw sweep over the tree stays clean). The first fragment
 // is word-bounded and excludes the "demographics" family so standard patient
@@ -374,9 +378,10 @@ await check('AI and scheduler voice use authenticated async job polling and safe
   assert(voiceCss.includes('.voice-input__processing-timer'), 'processing elapsed timer styling missing');
 });
 
-await check('patient.js: AI output is unbadged and size bounded', async () => {
+await check('patient.js: AI answers use the shared labelled head and stay size bounded', async () => {
   const source = await readFile(path.join(jsDir, 'patient.js'), 'utf8');
-  assert(!source.includes('AI-generated'), 'AI-generated badge must not render');
+  assert(source.includes('ui.assistantTurnHead()'), 'AI Patient must render the shared labelled answer head');
+  assert(!source.includes('ai-card__disclaimer'), 'the AI panel must not carry a separate disclaimer block');
   assert(source.includes('QUESTION_MAX = 2000'), 'missing 2000-character bound');
   assert(!DEMARKED_COPY.test(source), 'AI rendering must not carry de-marked copy');
 });
@@ -612,9 +617,22 @@ await check('voice-input component is integrated and AI-independent', async () =
   }
 });
 
-await check('ai-assistant.js: general lookup sends no patient_id and keeps AI output unbadged', async () => {
+await check('ui.js: shared AI answer head carries the AI-generated badge and caution', async () => {
+  const source = stripComments(await readFile(path.join(jsDir, 'ui.js'), 'utf8'));
+  assert(source.includes("class: 'badge badge--ai'"), 'AI answer badge styling hook missing');
+  assert(source.includes("'AI-generated'"), 'AI answer badge text missing');
+  assert(source.includes("'AI answers may be incomplete or wrong.'"), 'AI answer caution text missing');
+});
+
+await check('ai-history.js: saved history and threads render the shared labelled answer head', async () => {
+  const source = stripComments(await readFile(path.join(jsDir, 'ai-history.js'), 'utf8'));
+  assert(source.includes('ui.assistantTurnHead()'), 'saved history answers must use the shared labelled head');
+  assert(!source.includes('ai-card__disclaimer'), 'saved history must not carry a separate disclaimer block');
+});
+
+await check('ai-assistant.js: general lookup sends no patient_id and labels AI answers via the shared head', async () => {
   const source = stripComments(await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8'));
-  assert(!source.includes('AI-generated'), 'AI-generated badge must not render');
+  assert(source.includes('ui.assistantTurnHead()'), 'AI Assistant must render the shared labelled answer head');
   assert(source.includes('QUESTION_MAX = 2000'), 'missing 2000-character bound');
   assert(!/patient_id\s*:/.test(source), 'general lookup must never send patient_id');
   assert(!DEMARKED_COPY.test(source), 'AI rendering must not carry de-marked copy');
@@ -834,6 +852,44 @@ await check('page metadata is unique and public pages are indexable', async () =
     const source = await readFile(path.join(frontendRoot, file), 'utf8');
     assert(source.includes('name="robots" content="noindex, nofollow"'), `${file}: authenticated/404 page must stay noindex`);
   }
+});
+
+await check('every page provides a first-focusable skip link and focusable main', async () => {
+  for (const file of htmlFiles) {
+    const source = await readFile(path.join(frontendRoot, file), 'utf8');
+    const skip = source.indexOf('class="skip-link"');
+    assert(skip >= 0, `${file}: missing skip link`);
+    assert(source.includes('href="#main"'), `${file}: skip link must target #main`);
+    assert(source.indexOf('<main id="main"') >= 0, `${file}: missing main#main`);
+    assert(/<main id="main"[^>]*\btabindex="-1"/.test(source), `${file}: main must be programmatically focusable`);
+    assert(skip < source.indexOf('<main'), `${file}: skip link must precede main content`);
+    assert(source.includes('Skip to main content'), `${file}: skip link text missing`);
+  }
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  assert(css.includes('.skip-link:focus'), 'skip link must become visible on focus');
+  assert(css.includes('#main:focus'), 'main focus outline must be handled');
+});
+
+await check('accessibility fixes cover log naming and theme contrast pairs', async () => {
+  const logs = await readFile(path.join(frontendRoot, 'system-logs.html'), 'utf8');
+  assert(
+    /id="logs-terminal"[^>]*role="log"[^>]*aria-label="MediCore Activity"/.test(logs),
+    'logs terminal must expose a translated accessible name',
+  );
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  const messages = cssBlock(css, '.messages-page {');
+  assert(/background-color:\s*var\(--messages-bg\)/.test(messages), 'messages card needs an explicit dark background fallback');
+  const messageBg = messages.match(/--messages-bg:\s*(#[0-9a-fA-F]{6})/)?.[1];
+  const messageText = messages.match(/--messages-text:\s*(#[0-9a-fA-F]{6})/)?.[1];
+  assert(messageBg && messageText, 'messages theme colors missing');
+  assert(contrastRatio(messageText, messageBg) >= 7, 'messages status text must stay readable on the dark card');
+  const footer = cssBlock(css, ":root[data-theme='light'] .landing-footer__link {");
+  const footerColor = footer.match(/color:\s*(#[0-9a-fA-F]{6})/)?.[1];
+  assert(footerColor, 'light landing footer link color missing');
+  assert(
+    contrastRatio(footerColor, '#06101e') >= 4.5,
+    `light landing footer link must stay readable on the dark brand canvas (got ${footerColor})`,
+  );
 });
 
 await check('edge headers mark authenticated pages and APIs noindex', async () => {
@@ -1440,20 +1496,102 @@ await check('admin.html: active sessions and role permission dropdown present', 
   assert(!source.includes('id="permissions-section"'), 'role permissions must not occupy a separate page section');
 });
 
-await check('lab-reviews.html: abnormal lab inbox and filters present', async () => {
+await check('lab-reviews.html: triage table, status tabs, filters and bulk bar present', async () => {
   const source = await readFile(path.join(frontendRoot, 'lab-reviews.html'), 'utf8');
   for (const marker of [
+    'id="lab-review-status-tabs"',
+    'id="lab-review-tab-active"',
+    'id="lab-review-tab-open"',
+    'id="lab-review-tab-acknowledged"',
+    'id="lab-review-tab-followed-up"',
+    'id="lab-review-tab-reviewed"',
+    'id="lab-review-tab-all"',
+    'id="lab-review-count-active"',
     'id="lab-review-filter-form"',
-    'id="lab-review-status"',
-    'id="lab-review-assigned"',
+    'id="lab-review-q"',
     'id="lab-review-flag"',
+    'id="lab-review-test"',
+    'id="lab-review-assigned"',
+    'id="lab-review-from"',
+    'id="lab-review-to"',
+    'id="lab-review-sort"',
+    'id="lab-review-apply"',
+    'id="lab-review-clear"',
+    'id="lab-review-bulk"',
+    'id="lab-review-bulk-count"',
+    'id="lab-review-bulk-ack"',
+    'id="lab-review-bulk-doctor"',
+    'id="lab-review-bulk-assign"',
+    'id="lab-review-bulk-clear"',
+    'id="lab-reviews-loading"',
     'id="lab-reviews-region"',
     'id="lab-reviews-pagination"',
     'id="lab-reviews-status"',
+    'id="lab-review-results-heading"',
+    'role="tablist"',
+    'role="search"',
+    'Workflow triage only — results are never interpreted automatically.',
     'Abnormal lab worklist',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
+  assert(!source.includes('id="lab-review-status"'), 'status dropdown must be removed');
+  assert(!source.includes('id="lab-review-counts"'), 'standalone counts text must be removed');
+  assert(!source.includes('Review abnormal laboratory results, assign them to a doctor and create linked follow-ups.'),
+    'longer lab-review lede must be removed');
+  assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
+    'workflow-order explanation paragraph must be removed');
+  assert(source.includes('styles.css?v=20261225a'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('lab-reviews.js?v=20261225c'), 'lab-review JS cache token must be bumped');
+
+  const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
+  for (const marker of [
+    "addEventListener('change'",
+    "addEventListener('input'",
+    'lab-review-apply',
+    'lab-review-sort',
+    'lab-review-bulk',
+    'lab-review-select-all',
+    'lab-review-details-toggle',
+    'aria-expanded',
+    'aria-selected',
+    'ui.renderLoading',
+    'ui.renderEmptyState',
+    'ui.renderErrorState',
+    'renderPermissionDenied',
+    "ui.isoCalendarDate(new Date(), { addDays: 7 })",
+    'Acknowledge selected results?',
+    'Assign selected results?',
+    'Lab results to acknowledge: {results}. Patients affected: {patients}.',
+    'Bulk update finished: {succeeded} succeeded, {failed} failed.',
+    'No eligible results selected.',
+  ]) {
+    assert(js.includes(marker), `lab-reviews.js missing ${marker}`);
+  }
+  assert(!js.includes("getElementById('lab-review-status')"), 'lab-reviews.js must not read the removed status dropdown');
+  assert(!js.includes('toISOString().slice(0, 10)'), 'lab-reviews.js must not derive a default date from UTC ISO');
+  assert(!js.includes('lab-review-card'), 'lab-reviews.js must not render result cards');
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.lab-review-tabs',
+    '.lab-review-filter-bar',
+    '.lab-review-bulk',
+    '.lab-review-table',
+    '.lab-review-flag',
+    '.lab-review-status',
+    '.lab-review-details-row',
+    '.lab-review-details-toggle',
+    '.lab-review-action-reason',
+    '.lab-review-checkbox',
+    '.table-stack',
+    '--color-primary-soft-border',
+    '@media (max-width: 620px)',
+    'min-height: 44px',
+  ]) {
+    assert(css.includes(marker), `lab-review CSS missing ${marker}`);
+  }
+  assert(!css.includes('.lab-review-card'), 'legacy lab-review card CSS must be removed');
+  assert(!css.includes('.lab-review-list'), 'legacy lab-review list CSS must be removed');
 });
 
 await check('patient.html: print / save-as-PDF action and print container present', async () => {
@@ -1569,10 +1707,11 @@ await check('landing page uses the local blurred care-team background', async ()
   }
 });
 
-await check('product surface carries no de-marked labelling or disclaimer copy (legal pages excepted)', async () => {
+await check('product surface carries no de-marked demo/synthetic or disclaimer copy (legal pages excepted)', async () => {
   // Static de-marking hygiene (see DEMARKED_COPY above): every clinical and
   // marketing string surface — HTML source (text, attributes, meta) and JS/CSS
   // sources with comments stripped — must stay free of the banned fragments.
+  // AI answer labelling is the 2026-12-25 exception, not matched by this list.
   // The public privacy/terms pages are the documented legal exception.
   const cssFiles = ['css/styles.css'].map((f) => path.join('assets', f));
   for (const rel of [...htmlFiles, ...jsFiles.map((f) => path.join('assets', 'js', f)), ...cssFiles]) {
@@ -1770,11 +1909,67 @@ await check('DESIGN.md documents the responsive wave (phone / TV / reduced)', as
 
 const api = await import(path.join(jsDir, 'api.js'));
 const ui = await import(path.join(jsDir, 'ui.js'));
+const patientCreate = await import(path.join(jsDir, 'patient-create.js'));
 
 await check('ui.formatDate renders ISO-8601 UTC dates', () => {
   assertEqual(ui.formatDate('2026-10-26T13:00:00Z'), '26 Oct 2026', 'timestamp format');
   assertEqual(ui.formatDate('2026-10-26'), '26 Oct 2026', 'date-only format');
   assertEqual(ui.formatDate('not-a-date'), null, 'invalid input should be null');
+});
+
+await check('ui.isoCalendarDate uses clinic-local dates across midnight and DST', () => {
+  assertEqual(
+    ui.isoCalendarDate('2026-11-03T22:30:00Z'),
+    '2026-11-04',
+    'after midnight in Sofia winter time must be the next local date',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-11-03T21:30:00Z'),
+    '2026-11-03',
+    'before local midnight must remain the same date',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-07-14T21:15:00Z'),
+    '2026-07-15',
+    'after midnight in Sofia summer time must be the next local date',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-03-28T21:30:00Z', { addDays: 7 }),
+    '2026-04-04',
+    'seven calendar days across spring DST must not shift an extra day',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-10-23T21:30:00Z', { addDays: 7 }),
+    '2026-10-31',
+    'seven calendar days across autumn DST must not shift an extra day',
+  );
+  assertEqual(
+    ui.isoCalendarDate('2026-11-03T22:30:00Z', { timeZone: 'UTC' }),
+    '2026-11-03',
+    'explicit UTC must preserve the UTC calendar date',
+  );
+  assertEqual(ui.isoCalendarDate('not-a-date'), '', 'invalid input should be empty');
+  assertEqual(patientCreate.todayIso(new Date('2026-11-03T22:30:00Z')), '2026-11-04',
+    'patient form maximum date must follow clinic-local today');
+});
+
+await check('calendar-date call sites use the shared clinic-local helper', async () => {
+  for (const file of ['lab-reviews.js', 'patient-create.js', 'analytics.js', 'system-logs.js']) {
+    const source = stripComments(await readFile(path.join(jsDir, file), 'utf8'));
+    assert(!/toISOString\(\)\.slice\(0,\s*10\)/.test(source),
+      `${file} must not derive calendar dates from UTC toISOString`);
+  }
+  const lab = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
+  assert(lab.includes('ui.isoCalendarDate(new Date(), { addDays: 7 })'),
+    'lab follow-up due date must use the shared clinic-local helper plus 7 calendar days');
+  const patient = stripComments(await readFile(path.join(jsDir, 'patient-create.js'), 'utf8'));
+  assert(patient.includes('ui.isoCalendarDate(now)'), 'patient birth-date max must use the shared clinic-local helper');
+  const analytics = stripComments(await readFile(path.join(jsDir, 'analytics.js'), 'utf8'));
+  assert(analytics.includes("ui.isoCalendarDate(date, { timeZone: 'UTC' })"),
+    'analytics reporting dates must remain explicit UTC calendar dates');
+  const logs = stripComments(await readFile(path.join(jsDir, 'system-logs.js'), 'utf8'));
+  assert(logs.includes('ui.isoCalendarDate(new Date(), { timeZone: state.timezone })'),
+    'system-log CSV date must use the displayed log timezone');
 });
 
 await check('ui.roleLabel maps contract role keys to friendly labels', () => {

@@ -559,6 +559,8 @@ async def get_slots(
 async def list_appointments(
     db: DbSession,
     pagination: Pagination,
+    request: Request,
+    request_id: RequestId,
     start: datetime = Query(...),
     end: datetime = Query(...),
     doctor_id: uuid.UUID | None = Query(default=None),
@@ -573,6 +575,16 @@ async def list_appointments(
 ) -> Page[AppointmentOut]:
     scoped_doctor = _resolve_read_doctor_id(principal, doctor_id, required=False)
     if patient_id is not None and not await check_patient_access(principal, patient_id, db=db):
+        await _audit(
+            db,
+            request=request,
+            request_id=request_id,
+            principal=principal,
+            action="appointment.denied",
+            resource_type="patient",
+            resource_id=str(patient_id),
+            outcome="denied",
+        )
         raise NotFound()
     rows, total = await appointments_service.list_appointments(
         db,
@@ -584,8 +596,19 @@ async def list_appointments(
         limit=pagination.limit,
         offset=pagination.offset,
     )
+    items = [_appointment_out(row) for row in rows]
+    await _audit(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        action="appointment.read",
+        resource_type="appointment",
+        resource_id=None,
+        outcome="success",
+    )
     return Page[AppointmentOut](
-        items=[_appointment_out(row) for row in rows],
+        items=items,
         total=total,
         limit=pagination.limit,
         offset=pagination.offset,
@@ -905,7 +928,18 @@ async def get_appointment(
             outcome="denied",
         )
         raise NotFound()
-    return _appointment_out(row)
+    payload = _appointment_out(row)
+    await _audit(
+        db,
+        request=request,
+        request_id=request_id,
+        principal=principal,
+        action="appointment.read",
+        resource_type="appointment",
+        resource_id=str(appointment_id),
+        outcome="success",
+    )
+    return payload
 
 
 @router.patch("/appointments/{appointment_id}", response_model=AppointmentOut)

@@ -688,7 +688,7 @@ function exportCsv() {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `medicore-system-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+  anchor.download = `medicore-system-logs-${ui.isoCalendarDate(new Date(), { timeZone: state.timezone })}.csv`;
   anchor.click();
   URL.revokeObjectURL(url);
   toast.showToast({ message: 'Current filtered view exported.', tone: 'success' });

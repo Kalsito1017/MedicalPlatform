@@ -337,6 +337,8 @@ await check('AI Patient workspace labels and record counts are localized', async
     'Clinical notes',
     'Other records',
     'Sources consulted',
+    'AI-generated',
+    'AI answers may be incomplete or wrong.',
     'What recent encounters are recorded?',
     'Enter to send · Shift+Enter for a new line',
     'Voice transcript ready. Review and edit it, then press Send voice message.',
@@ -355,6 +357,57 @@ await check('AI Patient workspace labels and record counts are localized', async
   i18n.setLanguage('en');
   i18n.applyLanguage(host);
   assertContainsText(textOf(host), 'Records consulted · 5 records');
+});
+
+await check('AI answer badge and caution translate and restore', async () => {
+  installDom();
+  const i18n = await import('../assets/js/i18n.js');
+  const ui = await import('../assets/js/ui.js');
+  i18n.setLanguage('bg');
+  const head = ui.assistantTurnHead();
+  document.body.append(head);
+  i18n.applyLanguage(head);
+  assertContainsText(textOf(head), 'Генерирано от AI');
+  assertContainsText(textOf(head), BG['AI answers may be incomplete or wrong.']);
+  i18n.setLanguage('en');
+  i18n.applyLanguage(head);
+  assertContainsText(textOf(head), 'AI-generated');
+  assertContainsText(textOf(head), 'AI answers may be incomplete or wrong.');
+});
+
+await check('lab review triage labels and bulk messages are localized', () => {
+  for (const [key, expected] of Object.entries({
+    'Active lab review status': 'Активни',
+    'Open lab review status': 'Отворени',
+    'Active': 'Активен',
+    'Follow-up linked': 'Свързан контролен преглед',
+    'Filter lab reviews': 'Филтриране на лабораторните прегледи',
+    'Bulk actions': 'Групови действия',
+    '{count} selected': 'Избрани: {count}',
+    'Clear selection': 'Изчисти избора',
+    'Select': 'Избери',
+    'Select all results on this page': 'Избери всички резултати на тази страница',
+    'Select result for {patient} {test}': 'Избери резултат за {patient} {test}',
+    'Details for {patient} {test}': 'Подробности за {patient} {test}',
+    'Hide details': 'Скрий подробностите',
+    'Hide details for {patient} {test}': 'Скрий подробностите за {patient} {test}',
+    'Acknowledge selected results?': 'Потвърждаване на избраните резултати?',
+    'Assign selected results?': 'Възлагане на избраните резултати?',
+    'Lab results to acknowledge: {results}. Patients affected: {patients}.': 'Лабораторни резултати за потвърждаване: {results}. Засегнати пациенти: {patients}.',
+    'Lab results to assign: {results}. Patients affected: {patients}.': 'Лабораторни резултати за възлагане: {results}. Засегнати пациенти: {patients}.',
+    'Bulk update finished: {succeeded} succeeded, {failed} failed.': 'Груповото обновяване завърши: {succeeded} успешни, {failed} неуспешни.',
+    'e.g. K, GLU': 'напр. K, GLU',
+    'Sort': 'Подредба',
+    'Newest first': 'Първо най-новите',
+    'Oldest first': 'Първо най-старите',
+  })) {
+    equal(BG[key], expected, `lab review translation: ${key}`);
+  }
+});
+
+await check('skip link and log region labels are localized', () => {
+  equal(BG['Skip to main content'], 'Към основното съдържание', 'skip link translation');
+  equal(BG['MediCore Activity'], 'Активност в MediCore', 'log region translation');
 });
 
 await check('pagination summaries with item labels translate', async () => {

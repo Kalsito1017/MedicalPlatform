@@ -29,6 +29,7 @@
   </script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
 
 
   <div class="app-shell">
@@ -65,7 +66,7 @@
 
       <div id="global-status" class="global-status" role="status" aria-live="polite"></div>
 
-      <main id="main" class="container main">
+      <main id="main" tabindex="-1" class="container main">
         <div class="page-header toolbar">
           <div>
             <h1>System Logs</h1>
@@ -141,7 +142,7 @@
                 <button class="btn btn-secondary btn-sm" type="button" id="logs-clear">Clear view</button>
               </div>
             </header>
-            <div class="chat-feed" id="logs-terminal" role="log" aria-live="polite" aria-relevant="additions text" tabindex="0">
+            <div class="chat-feed" id="logs-terminal" role="log" aria-label="MediCore Activity" aria-live="polite" aria-relevant="additions text" tabindex="0">
               <p class="chat-empty" id="logs-empty">Waiting for incoming events&hellip;</p>
             </div>
             <footer class="logs-chat__foot">

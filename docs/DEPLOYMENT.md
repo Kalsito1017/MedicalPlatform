@@ -351,31 +351,62 @@ application restarts and non-destructive migrations because it remains in
 attachment bytes live in `admin.message_attachment`, so the same encrypted
 database dump backs up messages and their attachments together.
 
-**Local/self-managed PostgreSQL (recommended baseline for this repository)**
+**Local/self-managed PostgreSQL — encrypted backup and restore script**
+
+`scripts/backup_database.py` implements the local baseline. Prerequisites on the
+operator host: PostgreSQL client tools (`pg_dump`, `pg_restore`, `psql`, matching
+or newer than the server major version), `gpg`, and Python via the backend `uv`
+environment. Set `PG_BIN` if the PostgreSQL binaries are not on `PATH`.
 
 ```bash
-# 1. Logical dump in PostgreSQL custom format (all schemas, roles omitted unless needed)
-pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" \
-  > clinical_demo-$(date -u +%Y%m%dT%H%M%SZ).dump
+cd backend
 
-# 2. Encrypt before storing it off-host (age is shown; use your approved KMS/age key)
-age --encrypt --recipient "<approved-backup-recipient>" \
-  clinical_demo-*.dump > clinical_demo-*.dump.age
+# 1. Encrypted backup outside the git repository (default output: ~/medicore-backups).
+#    Symmetric mode uses a 0600 passphrase file stored separately from backups;
+#    asymmetric mode uses a GPG public-key recipient instead:
+uv run python ../scripts/backup_database.py backup \
+  --output-dir ~/medicore-backups \
+  --passphrase-file ~/.config/medicore/backup-passphrase
+# or: --recipient <gpg-key-id-or-fingerprint>
 
-# 3. Keep the encryption key separate from the backup. Verify restore regularly
-#    against an isolated PostgreSQL instance:
+# 2. Restore ONLY into a freshly created, empty database.
+#    The target URL must be explicit (--database-url or RESTORE_DATABASE_URL); it
+#    never falls back to DATABASE_URL.
 createdb clinical_demo_restore
-pg_restore --clean --if-exists --no-owner --no-acl \
-  --dbname clinical_demo_restore clinical_demo-*.dump
-# then run the application migrations/readiness checks against the restored DB
+uv run python ../scripts/backup_database.py restore \
+  --backup ~/medicore-backups/clinical_demo-<timestamp>.dump.gpg \
+  --database-url postgresql+asyncpg://app:change-me@localhost:5432/clinical_demo_restore \
+  --passphrase-file ~/.config/medicore/backup-passphrase
+
+# 3. Verify the restored data before pointing the app at it.
+DATABASE_URL=postgresql+asyncpg://app:change-me@localhost:5432/clinical_demo_restore \
+  uv run alembic current
+# Then start/point the app at the restored DB and check GET /health/ready, sign-in,
+# patient list, appointment history, messages/attachments and audit/system logs.
 ```
 
-- Use the host's managed PITR/snapshot feature where available; enable
-  encryption at rest and in transit, restrict who can restore, and record
-  restore tests.
-- Store backups outside the application host, with a separate encryption key
-  managed by an approved secret manager/KMS. Do not commit dumps, keys or
-  connection strings.
+Safety behavior and operational rules:
+
+- Output directories are refused if they resolve inside the git repository; the
+  script creates the directory as `0700` and writes each encrypted file as `0600`
+  through an atomic `.partial` staging file. `.gitignore` also blocks
+  `*.dump.gpg`, `*.dump.age` and `backups/`.
+- The plaintext dump exists only in a private temporary directory and is deleted
+  after encryption/restore. Encryption defaults to GPG symmetric AES-256 (PBKDF2
+  S2K SHA-512) or GPG public-key encryption with `--recipient`. Keep the
+  passphrase/private key separate from the backup and never commit either.
+- Credentials are converted from the URL into libpq `PG*` environment variables
+  for the client tools, so passwords do not appear in process arguments or
+  output. Backups are refused unless the selected encryption method and its
+  passphrase-file permissions (`0600`) are valid.
+- Restore refuses any target that already has user tables and refuses to infer
+  the target from `DATABASE_URL`. It decrypts into a private temporary file,
+  restores with `pg_restore --no-owner --no-acl --exit-on-error
+  --single-transaction`, and then verifies the restored table count and
+  Alembic version. Recreate the target DB to retry a failed restore.
+- Retain backups according to the environment's policy; do not leave old dumps
+  or keys in the repository, CI logs, chat, or shared temp directories. Use a
+  managed KMS/secret store and off-host encrypted storage in any hosted setup.
 - The demo's synthetic data may be rebuilt from migrations + seed, but that is
   **not** a retention policy for real records. Real patient-data backup,
   retention, deletion, jurisdiction-specific legal/privacy review, and
@@ -383,6 +414,25 @@ pg_restore --clean --if-exists --no-owner --no-acl \
 - Supplementary exports (CSV now; individual PDF summary is deferred) are
   generated from the authorized persisted query, respect filters/role scope,
   exclude notes/clinical content, and are not substitutes for backups.
+
+**Verified local restore proof (2026-12-26, synthetic data only).** Using a
+local PostgreSQL 16.2 instance and the seeded synthetic dataset (45 patients,
+437 encounters, 1,431 lab results, 104 prescriptions, 3 appointments, 38
+tables, Alembic `d5e6f7a8b9c0`), the backup command produced an encrypted
+234,972-byte `clinical_demo-*.dump.gpg` (non-plaintext OpenPGP header, SHA-256
+`f7ff8b4be324de7e8f7689e5b0abd43ca4e611140f3398a1325c790dffbbeea3`). Restoring
+into a separate freshly created empty database succeeded with 38 tables and
+Alembic `d5e6f7a8b9c0`; the table list and every row count across all 38 tables
+matched the source DB, and a second restore attempt into the now non-empty
+target was refused. Artifacts and the test passphrase lived only under `/tmp`
+and were not committed. This proves the local encrypted backup/restore path;
+it is **not** a hosted backup, scheduled off-host copy or PITR drill.
+
+**Hosted backup / PITR (deferred — STOP before configuration).** Enabling
+provider PITR, scheduled off-host backups, retention, encryption-key management
+or alerting requires a paid provider tier/account decision and owned credentials.
+Hosted backup configuration is intentionally not implemented in this change
+(tracked as B10 in `docs/BACKLOG.md`).
 
 ## 10. Known free-tier risks and cost
 
