@@ -935,7 +935,15 @@ await check('system logs filters apply dynamically without an Apply button', asy
   const html = await readFile(path.join(frontendRoot, 'system-logs.html'), 'utf8');
   assert(!html.includes('id="logs-apply"'), 'Apply filters button must be removed from System Logs');
   assert(!html.includes('Apply filters'), 'System Logs must not render the Apply filters label');
+  assert(
+    /id="logs-status"[^>]*class="[^"]*visually-hidden/.test(html),
+    'System Logs status announcements must not render a visible line under the subtitle',
+  );
   const source = stripComments(await readFile(path.join(jsDir, 'system-logs.js'), 'utf8'));
+  assert(
+    !source.includes('Connected to the live system log stream.'),
+    'System Logs must not render the removed connected status line',
+  );
   for (const marker of ['FILTER_DEBOUNCE_MS', 'scheduleFilters', 'filterSeq']) {
     assert(source.includes(marker), `dynamic System Logs filters missing ${marker}`);
   }

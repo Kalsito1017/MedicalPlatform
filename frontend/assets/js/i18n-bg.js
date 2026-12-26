@@ -294,7 +294,6 @@ export const BG = {
   "Confirm": "Потвърди",
   "Confirmed": "Потвърден",
   "Connected": "Свързано",
-  "Connected to the live system log stream.": "Свързано към потока на логовете на живо.",
   "Connecting…": "Свързване…",
   "Contact": "Контакт",
   "Contact details": "Данни за контакт",

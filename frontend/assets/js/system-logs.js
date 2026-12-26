@@ -507,7 +507,6 @@ function openStream(query) {
     setConnection('connected', 'Connected');
     const node = document.getElementById('logs-last-connected');
     if (node) node.textContent = `Last connected: ${formatLogTime(state.lastConnected.toISOString())} ${state.timezone}`;
-    setStatus('Connected to the live system log stream.');
   };
   stream.addEventListener('system', (message) => {
     if (state.stream !== stream) return;
