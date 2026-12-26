@@ -142,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css?v=20261226c"',
+    'href="/assets/css/styles.css?v=20261226d"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -643,14 +643,12 @@ await check('messages.html: Messenger-style two-column chat layout', async () =>
     'id="messages-workspace"',
     'id="messages-list-panel"',
     'id="messages-detail"',
-    'id="messages-new"',
     'id="messages-heading"',
     'id="messages-region"',
     'id="messages-list-pagination"',
     'class="messages-panel__head"',
     '>Chats</h1>',
     'Search chats',
-    'New chat',
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
@@ -660,6 +658,8 @@ await check('messages.html: Messenger-style two-column chat layout', async () =>
     'messages-sent-tab',
     'messages-count',
     'messages-unread',
+    'messages-new',
+    'message-recipient',
   ]) {
     assert(!source.includes(removed), `legacy surface must be removed: ${removed}`);
   }
@@ -667,11 +667,16 @@ await check('messages.html: Messenger-style two-column chat layout', async () =>
   assert(js.includes('avatarForUser'), 'conversation list must use directory-backed staff avatars');
   assert(js.includes('contactDetailsDialog') && js.includes('ui.openDialog'), 'contact details info dialog missing');
   assert(js.includes('/messages/conversations'), 'conversation API endpoints missing');
+  assert(js.includes("'/messages/recipients'"), 'chat list must load the colleague directory');
+  assert(js.includes('visibleConversations'), 'chat list must merge colleagues with existing conversations');
   assert(js.includes("api.postForm('/messages/attachments'"), 'message attachments must use multipart upload');
   assert(js.includes('message-composer'), 'messages page must use the inline composer');
   assert(js.includes("ui.icon('paperclip')"), 'attachment control missing');
   assert(js.includes('isComposing'), 'composer must respect IME composition');
   assert(!js.includes('message-subject'), 'subject field must be removed from composer');
+  assert(!js.includes('message-recipient'), 'recipient selector must be removed from the composer');
+  assert(!js.includes('newChatHeader'), 'new chat recipient flow must be removed');
+  assert(!js.includes("label: 'Loading chats'"), 'chat search must not show the custom loading animation');
   assert(!js.includes('box=sent'), 'legacy sent/inbox split must be removed');
   assert(!js.includes('renderProfile'), 'permanent contact profile pane must be removed');
   assert(!js.includes('Reply'), 'duplicate Reply button must be removed');
@@ -794,7 +799,6 @@ const DYNAMIC_IDS = new Set([
   'new-patient-sex',
   'new-patient-blood-type',
   'new-patient-error',
-  'message-recipient',
   'message-body',
   'message-compose-error',
   'message-composer',
@@ -1600,7 +1604,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261226c'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226d'), 'lab-review CSS cache token must be bumped');
   assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));

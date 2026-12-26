@@ -1724,6 +1724,7 @@ export const BG = {
   "Recent": "Скорошни",
   "Search results": "Резултати от търсенето",
   "No conversations yet.": "Все още няма разговори.",
+  "No colleagues are available for internal messages.": "Няма налични колеги за вътрешни съобщения.",
   "Loading conversations…": "Зареждане на разговори…",
   "Load more": "Покажи още",
   "Pin conversation": "Закачи разговора",

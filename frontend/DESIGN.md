@@ -1444,15 +1444,20 @@ With JavaScript, the stored/system choice wins and updates live.
   endpoint re-checks `message:read` / `message:write`; conversations never grant
   a role any clinical or administrative capability.
 - **Two columns only** (`messages.html` / `messages.js`):
-  - **Left — Chats:** one **New chat** compose button and one search box
-    (`Search chats…`, bounded server-side `q`). One row per colleague with
-    directory-backed portrait avatar, name, last-message preview, time and
-    unread count badge. Preview prefixes `You:` when the caller sent the last
-    message, uses the attachment label + filename when there is no text, and
-    otherwise shows the safely normalised body. Conversations come from
-    `GET /messages/conversations`, newest conversation first, with **Load more
-    chats** when the page has more rows. The Inbox/Sent tabs, mailbox counts,
-    `1 message found`, `0 unread` and permanent profile column are removed.
+  - **Left — Chats:** one live search box (`Search chats…`) that filters
+    colleague names and message text as you type (200 ms debounce, server-side
+    `q` for older message text) **without** a loading overlay or custom loading
+    animation. The list merges `GET /messages/conversations` (existing message
+    pairs, newest first, `Load more chats` pagination) with
+    `GET /messages/recipients`, so every active colleague has an openable chat
+    row **even when no messages exist yet**; empty rows show **No messages yet**
+    and no timestamp. One row per colleague with directory-backed portrait
+    avatar, name, last-message preview, time (when present) and unread count
+    badge. Preview prefixes `You:` when the caller sent the last message, uses
+    the attachment label + filename when there is no text, and otherwise shows
+    the safely normalised body. The Inbox/Sent tabs, mailbox counts,
+    `1 message found`, `0 unread`, permanent profile column and the New chat
+    compose button/recipient picker are removed.
   - **Right — conversation:** header with avatar, name, role and an **i**
     button that opens the read-only **Contact details** dialog (status and
     whether messaging is available). Bubbles are oldest to newest with date
@@ -1469,7 +1474,9 @@ With JavaScript, the stored/system choice wins and updates live.
     readable; the composer is replaced with a read-only notice and sending is
     disabled.
   - **Composer:** inline at the bottom with an attach button, auto-growing
-    textarea (`field-sizing: content`) and **Send** button. Enter sends,
+    textarea (`field-sizing: content`) and **Send** button. There is no `To`
+    colleague selector: the recipient is always the selected chat row (all
+    active colleagues are already openable from the list). Enter sends,
     Shift+Enter inserts a newline, and IME composition (`isComposing` / keyCode
     229) is respected. Files use the existing allowlist/5 MB client check and
     multipart endpoint, show a removable chip, and are always downloads.

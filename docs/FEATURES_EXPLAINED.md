@@ -759,16 +759,20 @@ no separate thread table.
 
 Features:
 
-- **Chats list** — one row per colleague with avatar, name, last-message preview
-  (`You:` prefix for the caller's message, attachment label when there is no text),
-  time, and unread count; newest conversation first, server search and pagination.
-- **New chat** — compose button opens the conversation pane with a recipient picker
-  and the same inline composer; no subject field and no duplicate Reply/New message
-  buttons. Old subjects stay stored and display inside their bubbles.
+- **Chats list** — one row per active colleague, including colleagues with no
+  messages yet, merged with existing message conversations; avatar, name,
+  last-message preview (`You:` prefix for the caller's message, attachment label
+  when there is no text, **No messages yet** for empty chats), time when a
+  message exists, and unread count; newest conversation first, **Load more
+  chats** pagination. Search filters dynamically as you type (colleague names and
+  server-searched message text) with no loading overlay/animation, and clicking
+  any chat (even empty) opens the conversation with the inline composer.
 - **Conversation** — header with avatar, name, role, and an **i** button opening
-  read-only contact details. Bubbles are oldest to newest, mine on the right and
-  theirs on the left, with date separators; opening starts at the newest message and
-  **Load older messages** pages backwards.
+  read-only contact details. The recipient is the selected chat row; there is no
+  separate New chat flow or `To` colleague picker. Bubbles are oldest to newest,
+  mine on the right and theirs on the left, with date separators; opening starts
+  at the newest message and **Load older messages** pages backwards; empty chats
+  show **No messages yet** and the composer.
 - **Composer** — attach, auto-growing text field, and Send. Enter sends, Shift+Enter
   adds a line, IME composition is respected. Attachments remain one optional file:
   PDF, PNG, JPEG, WebP, TXT, CSV, DOCX, or XLSX up to 5 MB; the server sanitizes the

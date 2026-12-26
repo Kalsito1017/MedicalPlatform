@@ -282,15 +282,14 @@ function assertContainsText(text, expected) {
 await check('messages chat labels are localized', async () => {
   for (const key of [
     'Chats',
-    'New chat',
     'Search chats',
     'Search chats…',
     'Load more chats',
     'Load older messages',
     'Loading older messages…',
     'Select a chat',
-    'Choose a colleague',
     'No conversations yet.',
+    'No colleagues are available for internal messages.',
     'No conversations match your search.',
     'No messages yet',
     'Contact details',
