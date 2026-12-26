@@ -307,27 +307,37 @@ headings 700 weight, tight leading.
   icon, shown only with `patient:read`) — the standard MediCore app shell and
   topbar, with the AI workspace in the main column:
   - shell: the normal permission-filtered navigation sidebar and topbar. The
-    topbar keeps **Search & commands**, the real `#user-area` account chip
-    with language, theme and profile controls, and one compact icon-only AI
-    control: **Conversations** (`#ai-history-toggle`) with a tooltip and
-    translated accessible label and no vertical header band. There is no
-    separate **Expand view** topbar control. The former large **Need help?**
+    topbar keeps **Search & commands** and the real `#user-area` account chip
+    with language, theme and profile controls; there is no separate topbar AI
+    control and no vertical header band. There is no separate **Expand view**
+    control. The former large **Need help?**
     sidebar card is removed; About/Privacy/Terms remain available as a compact
     bottom-left legal link row in every app-shell page.
   - main column: no visible duplicate page heading and no gradient header
     band; the semantic `h1` is visually hidden and the card is labelled
-    `aria-label="AI Assistant"`. The two-pane workspace uses the full app
-    column with a 16px gutter and no 1520px cap. The conversation rail is a
-    controlled `clamp(250px, 18vw, 280px)`, **minimized by default on desktop**;
-    clicking the topbar **Conversations** icon unfolds/folds it dynamically
-    (there is no in-rail Collapse button). The rail becomes the existing
-    off-canvas drawer below 1180px so it cannot squeeze the reading surface.
-    The left rail is the conversation history: **Conversations**, **New
-    conversation**, server-backed search, time groups (**Today**,
-    **Yesterday**, **Previous 7 days**, **Older**), pinned threads when
-    present, per-thread hover actions for rename/pin/unpin/delete, **Load
-    more**, and **Clear history**. Each row shows the concise title, relative
-    timestamp and message count; the selected row is explicit. Threads are
+    `aria-label="AI Assistant"`. The workspace uses the full app
+    column with a 16px gutter and no 1520px cap. A slim, theme-aware **icon rail**
+    (`.ai-icon-rail`, `#ai-icon-rail`, 56px wide on desktop, 52px on small
+    screens, 46px at ≤380px) sits on the left edge as in a chat app's collapsed
+    sidebar: the MediCore brand mark, **New conversation**, **Search
+    conversations**, **Pinned conversations**, **Conversations** (the history
+    panel toggle, `#ai-history-toggle`) and **Prompt library** appear as
+    icon-only buttons with translated accessible names and tooltips. The
+    conversation history panel is a controlled `clamp(250px, 18vw, 280px)`,
+    **collapsed by default on desktop**; the rail's **Conversations** button
+    unfolds/folds it dynamically (there is no topbar toggle and no in-rail
+    Collapse button). **Search conversations** opens the panel and focuses its
+    search field; **Pinned conversations** toggles a pinned-only view; **Prompt
+    library** opens a dialog of starter questions that fill the composer for
+    review (never auto-send). The rail becomes the existing
+    off-canvas drawer below 1180px so it cannot squeeze the reading surface,
+    while the icon rail remains visible. The left panel is the conversation
+    history: **Conversations**, **New conversation**, server-backed search,
+    time groups (**Today**, **Yesterday**, **Previous 7 days**, **Older**),
+    pinned threads when present, per-thread hover actions for
+    rename/pin/unpin/delete, **Load more**, and **Clear history**. Each row
+    shows the concise title, relative timestamp and message count; the
+    selected row is explicit. Threads are
     owner-scoped server conversations. Titles are
     generated once on the server from the first question (`title_hint`) into a
     deterministic 1–5 word summary (target 3–5), supporting English and
@@ -367,16 +377,17 @@ headings 700 weight, tight leading.
     microphone/language/send in one action row); it grows to ~175px for a long
     draft and caps the textarea at 8.5rem. Chat bottom padding and
     `scroll-padding-bottom` keep the last paragraph clear of the composer. The
-    standard sidebar and the conversation rail have their own overflow
+    standard sidebar and the conversation panel have their own overflow
     scrolling. Each thread's in-memory scroll position is saved when switching
     away and restored when returning; the transcript scrolls to bottom for new
     answers.
-  - the former **Expand view** reading-mode control and the in-rail
-    **Collapse** button are removed; the conversation rail starts minimized
-    and opens/folds from the topbar **Conversations** icon.
-  - below 1180px the history rail becomes an off-canvas drawer opened from the
-    topbar **Conversations** icon, with backdrop, Escape close, focus
-    restoration, `inert` when closed and body scroll lock. At 960–1180px the AI page's topbar keeps
+  - the former **Expand view** reading-mode control, topbar history toggle and
+    in-rail **Collapse** button are removed; the conversation panel starts
+    minimized and opens/folds from the left **icon rail** instead.
+  - below 1180px the history panel becomes an off-canvas drawer opened from the
+    icon rail's **Conversations** icon, with backdrop, Escape close, focus
+    restoration, `inert` when closed and body scroll lock; the icon rail stays
+    visible. At 960–1180px the AI page's topbar keeps
     the command trigger but compacts the account chip and icon-only account
     buttons so it remains one row; below 960px it uses the existing compact
     mobile topbar. The standard nav opens as an overlay so it cannot push the

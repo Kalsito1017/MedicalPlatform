@@ -401,7 +401,7 @@ await check('AI page conversation rail opens and closes as a mobile drawer', asy
   assertEqualLocal(sidebar.classList.contains('is-open'), false, 'backdrop click must close the sidebar');
 });
 
-await check('AI page desktop history starts minimized and opens dynamically from the topbar toggle', async () => {
+await check('AI page desktop history starts collapsed in a left icon rail and opens from its conversations button', async () => {
   globalThis.fetch = makeFetch({ me: DOCTOR });
   const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
   await freshPage('ai-assistant.js');
@@ -411,18 +411,75 @@ await check('AI page desktop history starts minimized and opens dynamically from
   const toggle = document.getElementById('ai-history-toggle');
   assert(!document.getElementById('ai-rail-collapse'), 'in-rail Collapse button must be removed');
   assert(!document.getElementById('ai-reading-toggle'), 'extra reading-view control must be removed');
+  for (const id of [
+    'ai-icon-rail',
+    'ai-new-conversation-rail',
+    'ai-rail-search',
+    'ai-rail-pinned',
+    'ai-rail-library',
+  ]) {
+    assert(document.getElementById(id), `left icon rail control missing: ${id}`);
+  }
   assert(workspace.classList.contains('is-rail-collapsed'), 'desktop history must start minimized');
-  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'minimized history toggle must start collapsed');
-  assertContains(toggle.getAttribute('aria-label'), 'Open conversations', 'minimized toggle label must invite opening');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'icon rail conversations button must start collapsed');
+  assertContains(toggle.getAttribute('aria-label'), 'Open conversations', 'icon rail toggle label must invite opening');
 
   await toggle.dispatch('click');
-  assert(!workspace.classList.contains('is-rail-collapsed'), 'topbar toggle must unfold the history rail');
+  assert(!workspace.classList.contains('is-rail-collapsed'), 'icon rail conversations button must unfold the history rail');
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'expanded history toggle must report aria-expanded=true');
   assertContains(toggle.getAttribute('aria-label'), 'Close conversations', 'expanded toggle label must invite closing');
 
   await toggle.dispatch('click');
-  assert(workspace.classList.contains('is-rail-collapsed'), 'topbar toggle must fold the history rail again');
+  assert(workspace.classList.contains('is-rail-collapsed'), 'icon rail conversations button must fold the history rail again');
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'folded history toggle must report aria-expanded=false');
+});
+
+await check('AI page left icon rail opens search, filters pinned chats, starts a prompt, and resets to a new chat', async () => {
+  const threads = {
+    ...THREADS,
+    items: THREADS.items.map((item) => ({ ...item })),
+  };
+  threads.items[0].pinned = true;
+  threads.items[1].pinned = false;
+  globalThis.fetch = makeFetch({ me: DOCTOR, threads });
+  const document = bootDom([...CHROME_IDS, ...AI_PAGE_IDS]);
+  await freshPage('ai-assistant.js');
+  await settle();
+
+  const workspace = document.getElementById('ai-workspace');
+  const search = document.getElementById('ai-history-search');
+  await document.getElementById('ai-rail-search').dispatch('click');
+  assert(!workspace.classList.contains('is-rail-collapsed'), 'rail search must unfold the history panel');
+  assertEqualLocal(document.activeElement, search, 'rail search must focus the conversation search field');
+
+  const pin = document.getElementById('ai-rail-pinned');
+  const list = document.getElementById('ai-history-list');
+  await pin.dispatch('click');
+  assertEqualLocal(pin.getAttribute('aria-pressed'), 'true', 'rail pin button must report the pinned view');
+  assertContains(textOf(list), 'What is the latest haemoglobin?', 'pinned conversation missing from pinned view');
+  assert(!textOf(list).includes('Which patients are on metformin?'), 'pinned view must hide unpinned conversations');
+  assertEqualLocal(document.getElementById('ai-pinned-section').hidden, true, 'pinned view must not duplicate the pinned section');
+
+  await pin.dispatch('click');
+  assertEqualLocal(pin.getAttribute('aria-pressed'), 'false', 'rail pin button must return to all conversations');
+  assertContains(textOf(list), 'Which patients are on metformin?', 'unpinned conversations must return');
+
+  await document.getElementById('ai-rail-library').dispatch('click');
+  const dialog = document.getElementById('app-dialog');
+  assertContains(textOf(dialog), 'Prompt library', 'prompt library dialog title missing');
+  const starter = dialog.querySelectorAll('button').find((button) => textOf(button).includes('Which patients are on metformin?'));
+  assert(starter, 'prompt library starter question missing');
+  await starter.dispatch('click');
+  assertEqualLocal(
+    document.getElementById('ai-question').value,
+    'Which patients are on metformin?',
+    'prompt library must fill the composer without sending',
+  );
+  assertEqualLocal(document.activeElement, document.getElementById('ai-question'), 'prompt library must focus the composer');
+
+  await document.getElementById('ai-new-conversation-rail').dispatch('click');
+  assertEqualLocal(textOf(document.getElementById('ai-response-region')), '', 'left rail new conversation must reset the transcript');
+  assertEqualLocal(document.activeElement, document.getElementById('ai-question'), 'new conversation must focus the composer');
 });
 
 report();

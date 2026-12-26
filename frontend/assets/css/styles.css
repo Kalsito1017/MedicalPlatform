@@ -3281,11 +3281,20 @@ a.patient-card:hover {
 /* ------------------------------------------------- AI assistant page */
 
 .ai-workspace {
+  --ai-mini-rail-width: 3.5rem;
   display: grid;
-  grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
+  grid-template-columns: var(--ai-mini-rail-width) minmax(15rem, 19rem) minmax(0, 1fr);
   align-items: stretch;
   gap: var(--space-4);
   max-width: 76rem;
+}
+
+.ai-workspace.is-rail-collapsed {
+  grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr);
+}
+
+.ai-workspace.is-rail-collapsed > .ai-rail {
+  display: none;
 }
 
 .ai-workspace--no-rail {
@@ -11306,14 +11315,6 @@ body.ai-drawer-open {
   margin-left: 0;
 }
 
-.ai-topbar-controls {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-}
-
 .ai-viewport-page #main {
   display: flex;
   flex: 1 1 auto;
@@ -13396,11 +13397,14 @@ body.voice-modal-open {
 .ai-viewport-page .ai-workspace {
   width: 100%;
   max-width: none;
-  grid-template-columns: var(--ai-rail-width) minmax(0, 1fr);
+  grid-template-columns: var(--ai-mini-rail-width) var(--ai-rail-width) minmax(0, 1fr);
   gap: var(--space-3);
 }
 
-.ai-viewport-page .ai-workspace.is-rail-collapsed,
+.ai-viewport-page .ai-workspace.is-rail-collapsed {
+  grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr);
+}
+
 .ai-viewport-page .ai-workspace.ai-workspace--no-rail {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -13418,26 +13422,6 @@ body.voice-modal-open {
   height: 100%;
   min-height: 0;
   padding: 0;
-}
-
-.ai-viewport-page .ai-topbar-controls .btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  min-width: 2.5rem;
-  min-height: 2.5rem;
-  padding: 0;
-  font-size: 0;
-}
-
-.ai-viewport-page .ai-topbar-controls .icon {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-.ai-viewport-page .ai-history-toggle {
-  flex: 0 0 auto;
 }
 
 .ai-viewport-page .ai-suggestions {
@@ -14925,5 +14909,199 @@ body.voice-modal-open {
   .timeline-item__actions .btn,
   .waiting-card__actions .btn {
     flex: 1 1 10rem;
+  }
+}
+
+/* ==========================================================================
+   AI Assistant slim icon rail.
+   The conversation-history toggle lives with the other icon-only controls in
+   a narrow vertical rail on the left (like a chat app's collapsed sidebar);
+   the history panel itself still expands from this rail and becomes a drawer
+   below 1180px.
+   ========================================================================== */
+
+.ai-icon-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: var(--ai-mini-rail-width, 3.5rem);
+  min-width: var(--ai-mini-rail-width, 3.5rem);
+  height: 100%;
+  min-height: 0;
+  padding: 0.35rem 0 0.75rem;
+  border-right: 1px solid var(--color-border);
+  background: transparent;
+}
+
+.ai-icon-rail[hidden] {
+  display: none;
+}
+
+.ai-icon-rail__brand {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 0.25rem;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+}
+
+.ai-icon-rail__brand:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.ai-icon-rail__brand-img {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.ai-icon-rail__btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-body);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.ai-icon-rail__btn .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.ai-icon-rail__btn:hover {
+  color: var(--color-text);
+  background: var(--color-canvas-alt);
+}
+
+.ai-icon-rail__btn:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.ai-icon-rail__btn.is-active,
+.ai-icon-rail__btn[aria-pressed="true"] {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.ai-icon-rail__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-icon-rail__btn {
+    transition: none;
+  }
+}
+
+.ai-prompt-library__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-prompt-library__row {
+  margin: 0;
+}
+
+.ai-prompt-library__item {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-md);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ai-viewport-page {
+  --ai-mini-rail-width: 3.5rem;
+}
+
+.ai-viewport-page .ai-workspace {
+  grid-template-columns: var(--ai-mini-rail-width) var(--ai-rail-width) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.ai-viewport-page .ai-workspace.is-rail-collapsed {
+  grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr);
+}
+
+.ai-viewport-page .ai-workspace.ai-workspace--no-rail {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ai-viewport-page .ai-workspace.is-rail-collapsed > .ai-rail {
+  display: none;
+}
+
+.ai-viewport-page .ai-workspace.ai-workspace--no-rail > .ai-icon-rail {
+  display: none;
+}
+
+.ai-viewport-page .ai-icon-rail {
+  height: 100%;
+}
+
+@media (max-width: 1180px) {
+  .ai-viewport-page {
+    --ai-mini-rail-width: 3.25rem;
+  }
+
+  .ai-viewport-page .ai-workspace,
+  .ai-viewport-page .ai-workspace.is-rail-collapsed {
+    display: grid;
+    grid-template-columns: var(--ai-mini-rail-width) minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .ai-viewport-page .ai-workspace.is-rail-collapsed > .ai-rail {
+    display: flex;
+  }
+
+  .ai-viewport-page .ai-icon-rail {
+    gap: 0.375rem;
+  }
+
+  .ai-viewport-page .ai-icon-rail__btn,
+  .ai-viewport-page .ai-icon-rail__brand {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .ai-viewport-page {
+    --ai-mini-rail-width: 2.9rem;
+  }
+
+  .ai-viewport-page .ai-icon-rail__btn,
+  .ai-viewport-page .ai-icon-rail__brand {
+    width: 2.1rem;
+    height: 2.1rem;
+  }
+
+  .ai-viewport-page .ai-icon-rail__btn .icon {
+    width: 1.125rem;
+    height: 1.125rem;
   }
 }

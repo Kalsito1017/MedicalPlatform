@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <script src="assets/js/theme-init.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=20261226d">
+  <link rel="stylesheet" href="assets/css/styles.css?v=20261226e">
   <link rel="stylesheet" href="assets/css/voice-input.css">
   <link rel="modulepreload" href="assets/js/ui.js">
   <link rel="modulepreload" href="assets/js/api.js">
@@ -59,12 +59,6 @@
           Search &amp; commands
           <kbd class="kbd" data-command-shortcut>Ctrl/&#8984; K</kbd>
         </button>
-        <div class="ai-topbar-controls" id="ai-topbar-controls">
-          <button class="btn btn-secondary btn-sm ai-history-toggle" type="button" id="ai-history-toggle" aria-expanded="false" aria-controls="ai-history" aria-label="Open conversations" title="Open conversations">
-            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-            <span class="visually-hidden">Conversations</span>
-          </button>
-        </div>
         <div class="user-area" id="user-area"></div>
       </header>
 
@@ -76,8 +70,29 @@
         </div>
 
         <div id="page-body">
-          <section class="ai-workspace" id="ai-workspace" aria-label="AI Assistant workspace">
+          <section class="ai-workspace is-rail-collapsed" id="ai-workspace" aria-label="AI Assistant workspace">
             <button class="ai-rail__backdrop" id="ai-rail-backdrop" type="button" aria-label="Close conversations" hidden></button>
+
+            <nav class="ai-icon-rail" id="ai-icon-rail" aria-label="AI Assistant navigation">
+              <a class="ai-icon-rail__brand" href="dashboard.html" aria-label="Dashboard" title="Dashboard">
+                <img class="ai-icon-rail__brand-img" src="/assets/images/favicon.svg" alt="" width="24" height="24">
+              </a>
+              <button class="ai-icon-rail__btn" id="ai-new-conversation-rail" type="button" aria-label="New conversation" title="New conversation">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a1 1 0 0 1 3 3l-9 9a2 2 0 0 1-.9.5l-2.9.9a.5.5 0 0 1-.6-.6l.9-2.9a2 2 0 0 1 .5-.9z"/></svg>
+              </button>
+              <button class="ai-icon-rail__btn" id="ai-rail-search" type="button" aria-label="Search conversations" title="Search conversations">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg>
+              </button>
+              <button class="ai-icon-rail__btn" id="ai-rail-pinned" type="button" aria-label="Pinned conversations" title="Pinned conversations" aria-pressed="false">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.7l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+              </button>
+              <button class="ai-icon-rail__btn" id="ai-history-toggle" type="button" aria-expanded="false" aria-controls="ai-history" aria-label="Open conversations" title="Open conversations">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              </button>
+              <button class="ai-icon-rail__btn" id="ai-rail-library" type="button" aria-label="Prompt library" title="Prompt library">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+              </button>
+            </nav>
 
             <aside class="ai-rail" id="ai-history" aria-labelledby="ai-history-heading">
               <div class="ai-rail__head">
@@ -138,6 +153,6 @@
     </div>
   </div>
 
-  <script type="module" src="assets/js/ai-assistant.js?v=20261226b"></script>
+  <script type="module" src="assets/js/ai-assistant.js?v=20261226c"></script>
 </body>
 </html>

@@ -557,7 +557,8 @@ await check('AI page is gated without patient:read: nav hidden and denial shown'
   assertEqualLocal(document.getElementById('ai-question-form').hidden, true, 'composer must hide without patient:read');
   assertEqualLocal(document.getElementById('ai-suggestions').hidden, true, 'suggestions must hide without patient:read');
   assertEqualLocal(document.getElementById('ai-history').hidden, true, 'conversation rail must hide without patient:read');
-  assertEqualLocal(document.getElementById('ai-history-toggle').hidden, true, 'mobile rail toggle must hide without patient:read');
+  assertEqualLocal(document.getElementById('ai-icon-rail').hidden, true, 'left icon rail must hide without patient:read');
+  assertEqualLocal(document.getElementById('ai-history-toggle').hidden, true, 'rail toggle must hide without patient:read');
   assert(document.getElementById('ai-workspace').classList.contains('ai-workspace--no-rail'), 'denied page must use a single column');
   assertContains(
     textOf(document.getElementById('ai-response-region')),
