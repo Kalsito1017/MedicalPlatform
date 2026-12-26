@@ -144,7 +144,7 @@ headings 700 weight, tight leading.
 ## 2. Component vocabulary
 
 - **App shell** — surface sidebar (white in light, navy gradient in dark; brand +
-  icon nav + compact About/Privacy/Terms legal link row) with a subtle right border; sticky translucent
+  icon nav + compact About-only legal link row) with a subtle right border; sticky translucent
   topbar with role chip and user block (initials avatar + display name + role);
   contour/thermal content canvas, `max-width 75rem`.
   Collapses below 960px to a stacked layout where the `#nav-toggle` "Menu"
@@ -311,7 +311,7 @@ headings 700 weight, tight leading.
     with language, theme and profile controls; there is no separate topbar AI
     control and no vertical header band. There is no separate **Expand view**
     control. The former large **Need help?**
-    sidebar card is removed; About/Privacy/Terms remain available as a compact
+    sidebar card is removed; only the About control remains in the compact
     bottom-left legal link row in every app-shell page.
   - main column: no visible duplicate page heading and no gradient header
     band; the semantic `h1` is visually hidden and the card is labelled
@@ -488,7 +488,7 @@ Real surfaces only (project rule: every control must work, no invented data):
 
 | Mockup concept | Mapped to | Notes |
 |---|---|---|
-| Sidebar brand + nav + "Need help?" | `app-shell` sidebar; nav items derived from real permissions (Dashboard; Patients for `patient:read`; Staff Management for `staff:read/manage/role:assign`) | "Need help?" card removed; the sidebar footer keeps compact About dialog + Privacy and Terms links |
+| Sidebar brand + nav + "Need help?" | `app-shell` sidebar; nav items derived from real permissions (Dashboard; Patients for `patient:read`; Staff Management for `staff:read/manage/role:assign`) | "Need help?" card removed; the sidebar footer keeps only the compact About dialog control |
 | Role chip + user block | topbar role chip (real `roles`) + role-aware avatar (local portrait for seeded demo staff, initials otherwise) | job titles do not exist in the API; the user block subtitle shows the real role label |
 | "Welcome back, Dr. Mitchell" | dashboard `Welcome back, {display_name}` + role badges | first-name-only greeting would misreport the real display name |
 | Patient card grid | dashboard recent patients (`GET /patients?limit=8`) + patient search results | see "omitted" rows for the card contents |
@@ -508,8 +508,9 @@ Real surfaces only (project rule: every control must work, no invented data):
   (PLAN.md, 2026-10-26) and, on 2026-10-30, all remaining visible origin
   labelling and disclaimer copy with it (see "De-marking decision" above):
   no demo/data-origin disclosure footer or banner remains on the product
-  surface; About/Privacy/Terms links live in the app sidebar footer, while the
-  compact landing footer keeps only the About control. Synthetic provenance is
+  surface; the About control lives in the app sidebar footer (landing, 404 and
+  legal footers keep only About/session controls without Privacy/Terms links).
+  Synthetic provenance is
   documented in the internal docs and in the public legal pages, not on
   clinical surfaces.
 - **Orders, Results, Reports, Settings, Population Health, AI Insights, Alerts
@@ -1391,7 +1392,7 @@ With JavaScript, the stored/system choice wins and updates live.
 - Missing browser navigations serve `404.html` with HTTP **404** (not the old
   index fallback). API/JSON clients keep the frozen `404 not_found` envelope.
 - The 404 page uses the same theme bootstrap, tokens, brand, theme switcher,
-  About dialog, and compact bottom-left footer treatment as the rest of the app.
+  About dialog, and compact bottom-left About-only footer treatment as the rest of the app.
 - Two local SVG illustrations share the MediCore palette:
   - `assets/images/error-404.svg` — medical chart/clipboard with a missing page.
   - `assets/images/error-connection.svg` — medical monitor with a disconnected
