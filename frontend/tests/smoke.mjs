@@ -142,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css?v=20261226e"',
+    'href="/assets/css/styles.css?v=20261226f"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -488,6 +488,10 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
   assert(!layoutCss.includes('.ai-reading-toggle'), 'removed reading-view CSS must not remain');
   assert(!layoutCss.includes('is-reading-expanded'), 'removed reading-view CSS must not remain');
   assert(!layoutCss.includes('.ai-topbar-controls'), 'topbar history toggle CSS must not remain');
+  assert(
+    /\.ai-viewport-page \.topbar \.user-area\s*\{[^}]*margin-left:\s*auto;/.test(layoutCss),
+    'AI page topbar account controls must stay aligned to the right edge',
+  );
   assert(css.includes('@media (max-width: 1180px)'), 'AI conversation drawer breakpoint missing');
   const assistant = await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8');
   assert(assistant.includes("window.matchMedia('(max-width: 1180px)').matches"), 'AI drawer JS breakpoint must match CSS');
@@ -1631,7 +1635,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261226e'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226f'), 'lab-review CSS cache token must be bumped');
   assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));

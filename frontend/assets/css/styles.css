@@ -11312,7 +11312,7 @@ body.ai-drawer-open {
 
 .ai-viewport-page .topbar .user-area {
   flex-wrap: nowrap;
-  margin-left: 0;
+  margin-left: auto;
 }
 
 .ai-viewport-page #main {
