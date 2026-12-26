@@ -221,12 +221,13 @@ for (const file of htmlFiles) {
   await check(`${file}: required chrome present`, () => {
     assert(source.includes('lang="en"'), 'missing lang attribute');
     assert(source.includes('data-open-about'), 'missing "About" control');
-    if (file === 'index.html') {
-      assert(!source.includes('href="privacy.html"'), 'landing must not link Privacy in the footer');
-      assert(!source.includes('href="terms.html"'), 'landing must not link Terms in the footer');
+    if (LEGAL_PAGES.has(file)) {
+      const footer = source.match(/<footer[\s\S]*?<\/footer>/)?.[0] || '';
+      assert(!footer.includes('privacy.html'), `${file}: legal footer must not link Privacy`);
+      assert(!footer.includes('terms.html'), `${file}: legal footer must not link Terms`);
     } else {
-      assert(source.includes('privacy.html'), 'missing Privacy Policy link');
-      assert(source.includes('terms.html'), 'missing Terms link');
+      assert(!source.includes('href="privacy.html"'), `${file}: must not link Privacy in the app`);
+      assert(!source.includes('href="terms.html"'), `${file}: must not link Terms in the app`);
     }
     assert(!source.includes('mailto:'), 'unverified mailto contact link must not be published');
     assert(source.includes('id="main"'), 'missing main landmark');
@@ -1590,9 +1591,11 @@ for (const file of SHELL_PAGES) {
     assert(source.includes('class="topbar"'), 'missing topbar');
     assert(!source.includes('help-card'), 'sidebar help card must be removed');
     assert(source.includes('class="sidebar__legal"'), 'compact sidebar legal footer missing');
-    for (const marker of ['data-open-about', 'href="privacy.html"', 'href="terms.html"']) {
-      assert(source.includes(marker), `sidebar legal footer missing ${marker}`);
-    }
+    assert(source.includes('data-open-about'), 'sidebar legal footer missing About');
+    assert(
+      !source.includes('href="privacy.html"') && !source.includes('href="terms.html"'),
+      'sidebar legal footer must keep only the About control',
+    );
     assert(source.includes('class="brand__mark"'), 'missing brand mark');
     assert(source.includes('MediCore'), 'missing product brand');
   });
@@ -1629,6 +1632,19 @@ await check('patient.html: redesigned patient detail structures present', async 
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
+  assert(!source.includes('id="timeline-apply"'), 'timeline Apply filters button must be removed');
+  assert(!source.includes('>Apply filters<'), 'patient timeline must not render Apply filters label');
+  const patientTimelineJs = stripComments(await readFile(path.join(jsDir, 'patient.js'), 'utf8'));
+  for (const marker of [
+    'applyTimelineFilters',
+    "typeInput?.addEventListener('change', applyTimelineFilters)",
+    "fromInput?.addEventListener('change', applyTimelineFilters)",
+    "toInput?.addEventListener('change', applyTimelineFilters)",
+    'timelineLoadSeq',
+  ]) {
+    assert(patientTimelineJs.includes(marker), `dynamic patient timeline filters missing ${marker}`);
+  }
+  assert(!patientTimelineJs.includes("getElementById('timeline-apply')"), 'patient.js must not read the removed Apply button');
   assert(!source.includes('ai-voice-language'), 'AI Patient composer must not render a spoken-language selector');
 });
 

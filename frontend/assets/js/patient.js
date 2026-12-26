@@ -49,6 +49,7 @@ const state = {
   labsFilters: { abnormalOnly: false, fromDate: '', toDate: '' },
   timelinePage: null,
   timelineOffset: 0,
+  timelineLoadSeq: 0,
   timelineFilters: { type: '', from: '', to: '' },
   prescriptionsOffset: 0,
   labsTotal: 0,
@@ -1473,11 +1474,15 @@ function loadTimeline() {
   const region = document.getElementById('timeline-region');
   if (!region) return;
   const query = timelineQuery();
+  const seq = ++state.timelineLoadSeq;
   loadSection(
     region,
     timelineCacheKey(),
     () => api.get(`/patients/${encodeURIComponent(state.patientId)}/timeline`, query),
-    renderTimeline,
+    (page) => {
+      if (seq !== state.timelineLoadSeq) return;
+      renderTimeline(page);
+    },
     { loadingLabel: 'Loading timeline' },
   );
 }
@@ -1674,8 +1679,7 @@ function initTimelineFilters() {
   const fromInput = document.getElementById('timeline-from');
   const toInput = document.getElementById('timeline-to');
   const statusNode = document.getElementById('timeline-status');
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
+  const applyTimelineFilters = () => {
     if (fromInput && toInput && fromInput.value && toInput.value && fromInput.value > toInput.value) {
       if (statusNode) {
         statusNode.textContent = i18n.t('From date must be on or before To date.');
@@ -1691,7 +1695,14 @@ function initTimelineFilters() {
     state.timelineOffset = 0;
     tabDataState.timeline = true;
     loadTimeline();
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    applyTimelineFilters();
   });
+  typeInput?.addEventListener('change', applyTimelineFilters);
+  fromInput?.addEventListener('change', applyTimelineFilters);
+  toInput?.addEventListener('change', applyTimelineFilters);
   document.getElementById('timeline-clear')?.addEventListener('click', () => {
     if (typeInput) typeInput.value = '';
     if (fromInput) fromInput.value = '';
@@ -1699,6 +1710,7 @@ function initTimelineFilters() {
     if (statusNode) statusNode.textContent = '';
     state.timelineFilters = { type: '', from: '', to: '' };
     state.timelineOffset = 0;
+    tabDataState.timeline = true;
     loadTimeline();
   });
 }

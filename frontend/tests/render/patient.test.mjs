@@ -1018,7 +1018,6 @@ await check('patient Timeline tab loads merged events, filters and read-only not
     { id: 'timeline-from', tag: 'input' },
     { id: 'timeline-to', tag: 'input' },
     { id: 'timeline-clear', tag: 'button' },
-    { id: 'timeline-apply', tag: 'button' },
     { id: 'timeline-status', tag: 'div' },
     { id: 'timeline-region', tag: 'div' },
     { id: 'timeline-pagination', tag: 'div' },
@@ -1035,11 +1034,46 @@ await check('patient Timeline tab loads merged events, filters and read-only not
   assertContains(text, 'Clinical note', 'timeline note event missing');
   assertContains(text, 'Progress note', 'note type label missing');
 
+  assertEqualLocal(document.getElementById('timeline-apply'), null, 'timeline Apply filters button must be removed');
+
   document.getElementById('timeline-type').value = 'lab';
-  await document.getElementById('timeline-filters').dispatch('submit');
+  await document.getElementById('timeline-type').dispatch('change');
   await settle();
   const timelineCall = calls.filter((call) => call.url.includes('/patients/p1/timeline')).at(-1);
-  assertContains(timelineCall.url, 'types=lab', 'timeline type filter not sent');
+  assertContains(timelineCall.url, 'types=lab', 'timeline type filter not sent dynamically');
+
+  const beforeDates = calls.filter((call) => call.url.includes('/patients/p1/timeline')).length;
+  document.getElementById('timeline-from').value = '2026-10-01';
+  await document.getElementById('timeline-from').dispatch('change');
+  await settle();
+  const datedCall = calls.filter((call) => call.url.includes('/patients/p1/timeline')).at(-1);
+  assertContains(datedCall.url, 'from_date=2026-10-01', 'timeline From date not sent dynamically');
+  assertEqualLocal(calls.filter((call) => call.url.includes('/patients/p1/timeline')).length, beforeDates + 1, 'From date change must reload once');
+
+  document.getElementById('timeline-to').value = '2026-10-02';
+  await document.getElementById('timeline-to').dispatch('change');
+  await settle();
+  const rangeCall = calls.filter((call) => call.url.includes('/patients/p1/timeline')).at(-1);
+  assertContains(rangeCall.url, 'from_date=2026-10-01', 'timeline range missing From date');
+  assertContains(rangeCall.url, 'to_date=2026-10-02', 'timeline range missing To date');
+
+  const beforeInvalid = calls.filter((call) => call.url.includes('/patients/p1/timeline')).length;
+  document.getElementById('timeline-to').value = '2026-09-01';
+  await document.getElementById('timeline-to').dispatch('change');
+  await settle();
+  assertContains(textOf(document.getElementById('timeline-status')), 'From date must be on or before To date.', 'invalid timeline range must explain the error');
+  assertEqualLocal(calls.filter((call) => call.url.includes('/patients/p1/timeline')).length, beforeInvalid, 'invalid timeline range must not send a request');
+
+  await document.getElementById('timeline-clear').dispatch('click');
+  await settle();
+  assertEqualLocal(document.getElementById('timeline-from').value, '', 'Clear filters must reset From date');
+  assertEqualLocal(document.getElementById('timeline-to').value, '', 'Clear filters must reset To date');
+  assertEqualLocal(document.getElementById('timeline-type').value, '', 'Clear filters must reset event type');
+  assertEqualLocal(textOf(document.getElementById('timeline-status')), '', 'Clear filters must clear the range error');
+  const clearedCall = calls.filter((call) => call.url.includes('/patients/p1/timeline')).at(-1);
+  assert(!clearedCall.url.includes('types='), 'cleared timeline request must drop type filter');
+  assert(!clearedCall.url.includes('from_date='), 'cleared timeline request must drop From date');
+  assert(!clearedCall.url.includes('to_date='), 'cleared timeline request must drop To date');
 
   await clickButton(region, 'Open note');
   await settle();
