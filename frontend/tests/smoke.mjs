@@ -451,6 +451,11 @@ await check('ai.html: AI Assistant page is labelled, bounded and two-pane', asyn
     railHtml.includes('id="ai-new-conversation-rail"') && railHtml.includes('id="ai-history-toggle"'),
     'AI icon rail must contain only new conversation and conversations toggle controls',
   );
+  assert(
+    (railHtml.match(/icon--pin/g) || []).length === 1
+      && source.slice(source.indexOf('id="ai-history-close"')).split('</button>')[0].includes('icon--pin'),
+    'conversation controls must use the pushpin icon',
+  );
   assert(source.includes('aria-label="Stop generating"'), 'missing stop control label');
   assert(source.includes('ai-stop'), 'missing stop control style hook');
   assert(!source.includes('ai-voice-panel-host'), 'voice UI must not be a separate panel below the composer');
