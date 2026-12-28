@@ -576,4 +576,100 @@ await check('theme switcher persists Light/Dark/System and follows live OS chang
   assertEqualLocal(reloaded.getTheme().mode, 'dark', 'reloaded theme mode mismatch');
 });
 
+await check('mobile chrome keeps one compact header and moves settings into the drawer', async () => {
+  const document = bootDom([
+    {
+      id: 'app-shell',
+      class: 'app-shell',
+      children: [
+        {
+          id: 'sidebar',
+          tag: 'aside',
+          class: 'sidebar',
+          children: [
+            {
+              class: 'sidebar__head',
+              children: [
+                { class: 'brand', tag: 'a', children: [{ class: 'brand__mark' }, { class: 'brand__text' }] },
+              ],
+            },
+            { id: 'site-nav', tag: 'nav', class: 'site-nav' },
+            { class: 'sidebar__legal', children: [{ tag: 'button', attrs: { 'data-open-about': '' }, text: 'About' }] },
+          ],
+        },
+        {
+          id: 'app-column',
+          tag: 'div',
+          class: 'app-column',
+          children: [
+            {
+              class: 'topbar',
+              tag: 'header',
+              children: [
+                { id: 'command-menu-button', tag: 'button', class: 'command-trigger' },
+                { id: 'user-area', class: 'user-area' },
+              ],
+            },
+            { id: 'global-status' },
+            { id: 'main', tag: 'main' },
+          ],
+        },
+      ],
+    },
+    { id: 'nav-toggle', tag: 'button', attrs: { 'aria-expanded': 'false', 'aria-controls': 'site-nav' } },
+  ]);
+  let mobile = true;
+  const listeners = [];
+  globalThis.matchMedia = (query) => ({
+    get matches() { return query === '(max-width: 959px)' ? mobile : false; },
+    media: String(query),
+    addEventListener: (type, listener) => { if (type === 'change') listeners.push(listener); },
+    removeEventListener: () => {},
+  });
+  ui.initChrome({
+    user: DOCTOR,
+    active: 'dashboard',
+    navItems: [
+      { key: 'dashboard', label: 'Dashboard', href: 'dashboard.html' },
+      { key: 'messages', label: 'Messages', href: 'messages.html' },
+    ],
+    onLogout: () => {},
+  });
+
+  const topbar = document.querySelector('.topbar');
+  const sidebar = document.getElementById('sidebar');
+  const settings = document.querySelector('.sidebar__settings');
+  const userArea = document.getElementById('user-area');
+  assert(topbar.querySelector('.mobile-brand'), 'mobile brand must be in the compact header');
+  assert(topbar.querySelector('.mobile-menu-button'), 'menu button must be in the compact header');
+  assert(settings.querySelector('.language-switcher'), 'language switcher must move into the mobile settings drawer');
+  assert(settings.querySelector('.theme-switcher'), 'theme switcher must move into the mobile settings drawer');
+  assert(settings.querySelector('.user-chip'), 'profile chip must move into the mobile settings drawer');
+  assert(settings.querySelector('.user-logout'), 'logout must move into the mobile settings drawer');
+  assert(!userArea.querySelector('.language-switcher'), 'mobile header must not show the language selector');
+  assert(!userArea.querySelector('.theme-switcher'), 'mobile header must not show the theme selector');
+  assert(!userArea.querySelector('.user-logout'), 'mobile header must not show logout');
+
+  const toggle = document.getElementById('nav-toggle');
+  const backdrop = document.getElementById('mobile-nav-backdrop');
+  await toggle.dispatch('click');
+  assert(sidebar.classList.contains('is-open'), 'menu must open the slide-out drawer');
+  assert(backdrop.hidden === false, 'drawer backdrop must show');
+  assertEqualLocal(document.getElementById('site-nav').classList.contains('is-open'), true, 'nav must open');
+  await backdrop.dispatch('click');
+  assert(!sidebar.classList.contains('is-open'), 'backdrop must close the drawer');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'false', 'closed drawer must report collapsed');
+
+  await toggle.dispatch('click');
+  await document.dispatch('keydown', { key: 'Escape' });
+  assert(!sidebar.classList.contains('is-open'), 'Escape must close the mobile drawer');
+
+  mobile = false;
+  for (const listener of listeners) listener({ matches: false });
+  assert(userArea.querySelector('.language-switcher'), 'desktop must restore the language switcher to the topbar');
+  assert(userArea.querySelector('.theme-switcher'), 'desktop must restore the theme switcher to the topbar');
+  assert(userArea.querySelector('.user-chip'), 'desktop must restore the profile chip to the topbar');
+  assert(userArea.querySelector('.user-logout'), 'desktop must restore logout to the topbar');
+});
+
 report();

@@ -13,8 +13,11 @@
 import * as api from './api.js';
 import * as auth from './auth.js';
 import * as commandMenu from './command-menu.js?v=20261109j';
+import * as i18n from './i18n.js';
 import * as toast from './toast.js';
 import * as ui from './ui.js';
+import { createVoiceInput } from './voice-input.js?v=20261203b';
+import { transcribeViaJob } from './voice-job.js';
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 200;
@@ -52,6 +55,8 @@ const state = {
   conversationsQuery: '',
   recipients: [],
   recipientsLoaded: false,
+  voice: null,
+  voiceLanguageHandler: null,
   draft: freshDraft(),
   sending: false,
 };
@@ -140,6 +145,10 @@ function emptyConversationState(region) {
 
 function canWriteMessages() {
   return Boolean(state.user && auth.hasPermission(state.user, 'message:write'));
+}
+
+function canVoiceMessages() {
+  return Boolean(state.user && auth.hasPermission(state.user, 'appointment:write'));
 }
 
 function previewContent(lastMessage) {
@@ -507,8 +516,13 @@ function messageDetailBackButton() {
   return ui.el('button', {
     class: 'link-button message-detail__back hit-slop',
     type: 'button',
+    'aria-label': i18n.t('Back to chats'),
+    title: i18n.t('Back to chats'),
     onClick: () => closeConversation(),
-  }, '← Back');
+  },
+    ui.icon('chevronLeft', 'icon--sm'),
+    ui.el('span', { class: 'visually-hidden', text: i18n.t('Back to chats') }),
+  );
 }
 
 function contactDetailsDialog(conversation) {
@@ -574,6 +588,65 @@ function conversationHeader(conversation) {
       onClick: () => contactDetailsDialog(conversation),
     }, ui.icon('info', 'icon--sm')),
   );
+}
+
+function destroyComposerVoice() {
+  if (state.voiceLanguageHandler && typeof document !== 'undefined') {
+    document.removeEventListener('medicore:languagechange', state.voiceLanguageHandler);
+    state.voiceLanguageHandler = null;
+  }
+  if (state.voice) {
+    try { state.voice.destroy(); } catch { /* already detached */ }
+    state.voice = null;
+  }
+}
+
+function initComposerVoice(buttonHost, surfaceHost, bodyInput, form) {
+  destroyComposerVoice();
+  if (!buttonHost || !surfaceHost || !bodyInput) return;
+  if (!canVoiceMessages()) {
+    buttonHost.append(ui.el('button', {
+      class: 'message-composer__icon',
+      id: 'message-voice-orb',
+      type: 'button',
+      disabled: true,
+      'aria-label': 'Record voice message',
+      title: 'Voice messages are unavailable for this account.',
+    }, ui.icon('mic')));
+    surfaceHost.hidden = true;
+    return;
+  }
+  let voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
+  const languageHandler = () => {
+    voiceLanguage = i18n.getLanguage() === 'bg' ? 'bg' : 'en';
+    if (state.voice) state.voice.setLanguage(voiceLanguage);
+  };
+  state.voiceLanguageHandler = languageHandler;
+  document.addEventListener('medicore:languagechange', languageHandler);
+  state.voice = createVoiceInput({
+    buttonHost,
+    surfaceHost,
+    idPrefix: 'message-voice',
+    language: voiceLanguage,
+    transcribe: ({ blob, language, signal }) => transcribeViaJob({ blob, language, signal }),
+    onTranscriptionComplete: ({ text }) => {
+      const transcript = String(text || '').trim();
+      if (!transcript) return;
+      const existing = String(bodyInput.value || '').trimEnd();
+      const next = existing ? `${existing} ${transcript}` : transcript;
+      if (state.draft) {
+        state.draft.body = next;
+        state.draft.error = '';
+      }
+      bodyInput.value = next;
+      setComposerError('');
+      if (typeof bodyInput.focus === 'function') bodyInput.focus();
+    },
+    onStateChange: (voiceState) => {
+      if (form) form.classList.toggle('is-voice-active', voiceState !== 'idle');
+    },
+  });
+  if (state.voice) state.voice.setDisabled(Boolean(state.sending));
 }
 
 function attachmentChip(file, onRemove) {
@@ -691,7 +764,17 @@ function composerNode() {
     id: 'message-send',
     'aria-label': 'Send message',
     title: 'Send message',
-  }, ui.icon('send', 'icon--sm'), ui.el('span', { text: 'Send' }));
+  }, ui.icon('send', 'icon--sm'), ui.el('span', { class: 'message-composer__send-label', text: 'Send' }));
+
+  const voiceButtonHost = ui.el('div', {
+    class: 'message-composer__voice-host voice-input__button-host',
+    id: 'message-voice-button',
+  });
+  const voiceSurfaceHost = ui.el('div', {
+    class: 'message-composer__voice-surface voice-input__surface-host',
+    id: 'message-voice-surface-host',
+    hidden: true,
+  });
 
   const form = ui.el('form', {
     class: 'message-composer',
@@ -706,8 +789,10 @@ function composerNode() {
       attachButton,
       fileInput,
       bodyInput,
+      voiceButtonHost,
       sendButton,
     ),
+    voiceSurfaceHost,
     ui.el('p', {
       class: 'message-composer__hint',
       text: 'Enter to send · Shift+Enter for a new line',
@@ -715,6 +800,7 @@ function composerNode() {
     errorNode,
   );
   renderSelectedFile();
+  initComposerVoice(voiceButtonHost, voiceSurfaceHost, bodyInput, form);
   return form;
 }
 
@@ -788,12 +874,36 @@ function emptyDetailNode() {
 function renderDetail() {
   const region = document.getElementById('messages-detail');
   if (!region) return;
+  destroyComposerVoice();
   ui.clear(region);
   if (!state.activeConversation) {
     region.append(emptyDetailNode());
     return;
   }
   renderConversationDetail(region, state.activeConversation);
+}
+
+function syncMessageViewport() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const vv = window.visualViewport;
+  const viewportHeight = vv && Number(vv.height) ? Number(vv.height) : Number(window.innerHeight);
+  const height = Math.round(viewportHeight);
+  if (!Number.isFinite(height) || height <= 0) return;
+  const root = document.documentElement;
+  if (root && root.style && typeof root.style.setProperty === 'function') {
+    root.style.setProperty('--messages-viewport-height', `${height}px`);
+  }
+}
+
+function wireMessageViewport() {
+  if (typeof window === 'undefined') return;
+  syncMessageViewport();
+  window.addEventListener('resize', syncMessageViewport, { passive: true });
+  const vv = window.visualViewport;
+  if (vv && typeof vv.addEventListener === 'function') {
+    vv.addEventListener('resize', syncMessageViewport, { passive: true });
+    vv.addEventListener('scroll', syncMessageViewport, { passive: true });
+  }
 }
 
 function scrollToNewest() {
@@ -967,6 +1077,7 @@ async function submitDraft() {
     sendButton.disabled = true;
     sendButton.setAttribute('aria-busy', 'true');
   }
+  if (state.voice) state.voice.setDisabled(true);
   try {
     let response;
     if (draft.file) {
@@ -1004,6 +1115,7 @@ async function submitDraft() {
     }
   } finally {
     state.sending = false;
+    if (state.voice) state.voice.setDisabled(false);
     const currentSend = document.getElementById('message-send');
     if (currentSend) {
       currentSend.disabled = false;
@@ -1081,6 +1193,7 @@ ui.onReady(async () => {
   }
   const loading = document.getElementById('messages-loading');
   if (loading) loading.hidden = true;
+  wireMessageViewport();
   wireSearch();
   renderDetail();
   try {

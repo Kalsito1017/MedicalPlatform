@@ -147,8 +147,10 @@ headings 700 weight, tight leading.
   icon nav + compact About-only legal link row) with a subtle right border; sticky translucent
   topbar with role chip and user block (initials avatar + display name + role);
   contour/thermal content canvas, `max-width 75rem`.
-  Collapses below 960px to a stacked layout where the `#nav-toggle` "Menu"
-  button expands `#site-nav` (the pre-existing toggle behaviour, unchanged).
+  Collapses below 960px to a single compact sticky header (logo, search,
+  notifications, Menu). Navigation, language, theme, profile and Sign out move
+  into a slide-out drawer with a backdrop, Escape close and focus return; desktop
+  topbar controls remain unchanged above 959px.
 - **Buttons** — 40px height (`.btn`), radius 10px: `btn-primary` (solid blue),
   `btn-accent` (brand gradient), `btn-secondary` (white + border), `btn-danger`,
   `btn-ghost`, `btn-page`/`btn-icon` (pagination circles). Hover/active/focus
@@ -1495,20 +1497,30 @@ With JavaScript, the stored/system choice wins and updates live.
     the reading position. History with a deactivated colleague remains
     readable; the composer is replaced with a read-only notice and sending is
     disabled.
-  - **Composer:** inline at the bottom with an attach button, auto-growing
-    textarea (`field-sizing: content`) and **Send** button. There is no `To`
-    colleague selector: the recipient is always the selected chat row (all
-    active colleagues are already openable from the list). Enter sends,
-    Shift+Enter inserts a newline, and IME composition (`isComposing` / keyCode
-    229) is respected. Files use the existing allowlist/5 MB client check and
-    multipart endpoint, show a removable chip, and are always downloads.
-    There are no duplicate Reply/New message buttons and no modal composer.
+  - **Composer:** inline at the bottom with an attach button, microphone
+    (reusing `voice-input.js` + `voice-job.js`, gated by `appointment:write`
+    and inserting the reviewed transcript into the text field without
+    auto-sending), auto-growing textarea (`field-sizing: content`) and
+    **Send** button. There is no `To` colleague selector: the recipient is
+    always the selected chat row (all active colleagues are already openable
+    from the list). Enter sends, Shift+Enter inserts a newline, and IME
+    composition (`isComposing` / keyCode 229) is respected. Files use the
+    existing allowlist/5 MB client check and multipart endpoint, show a
+    removable chip, and are always downloads. There are no duplicate Reply/New
+    message buttons and no modal composer.
 - **Mobile:** the chat list is the first view; choosing a chat opens a
-  full-screen conversation with a **← Back** button returning to Chats. Touch
-  targets for rows, compose/back/info/attach/send/load controls are at least
-  44px at phone widths. The workspace keeps its dark surface identity in both
-  light and dark themes, with token-safe surrounding chrome and visible focus
-  rings for keyboard navigation.
+  full-height conversation under the compact header. The conversation header is
+  sticky, uses a smaller avatar, wraps the sender name (up to two lines) and
+  role, and keeps an accessible back button and the contact-details info
+  button. Bubbles cap at 85% width with compact padding, readable type,
+  secondary timestamps, subtle uppercase date labels, safe wrapping for long
+  Bulgarian text and responsive attachment cards. The composer is a fixed
+  bottom flex sibling with safe-area padding, a 44px attach/mic/send row, and
+  `--messages-viewport-height` tracking `visualViewport` plus
+  `interactive-widget=resizes-content` so the keyboard never covers it or the
+  thread. The workspace uses its dark surface identity in both themes with
+  visible focus rings for keyboard navigation. `messages.js?v=20261226c` is the
+  current cache token.
 - **New API surface (additive; no table/migration):** conversations are derived
   from existing sender/recipient pairs; legacy `/messages` and single-message
   read remain working. Opening a chat clears only incoming messages addressed
@@ -1516,7 +1528,7 @@ With JavaScript, the stored/system choice wins and updates live.
   untouched. Audit rows remain metadata-only (`message.send`, `message.read`,
   `message.attachment.download`) — never subject, body, recipient address,
   filename or attachment bytes. All new UI labels have EN/BG dictionary entries
-  and the `messages.js?v=20261225a` cache-busting token is updated.
+  and the `messages.js?v=20261226c` cache-busting token is updated.
 
 ## 17. Patient creation (2026-11-09)
 
