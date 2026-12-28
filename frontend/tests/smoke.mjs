@@ -142,7 +142,7 @@ await check('custom error illustration assets and 404 page are present', async (
     'Page not found',
     'src="/assets/images/error-404.svg"',
     'src="/assets/js/theme-init.js"',
-    'href="/assets/css/styles.css?v=20261226i"',
+    'href="/assets/css/styles.css?v=20261226j"',
     'href="/dashboard.html"',
     'class="error-header__actions"',
     'data-open-about',
@@ -747,6 +747,22 @@ await check('messages.html: Messenger-style two-column chat layout', async () =>
   assert(js.includes("api.postForm('/messages/attachments'"), 'message attachments must use multipart upload');
   assert(js.includes('message-composer'), 'messages page must use the inline composer');
   assert(js.includes("ui.icon('paperclip')"), 'attachment control missing');
+  assert(js.includes('message-composer__send-label'), 'mobile send icon label hook missing');
+  assert(source.includes('assets/css/voice-input.css'), 'messages must load the reusable voice styles');
+  assert(source.includes('interactive-widget=resizes-content'), 'messages viewport must resize with the mobile keyboard');
+  for (const marker of [
+    "from './voice-input.js",
+    "from './voice-job.js",
+    'createVoiceInput',
+    'transcribeViaJob',
+    'message-voice-button',
+    'message-voice-surface-host',
+    'syncMessageViewport',
+    '--messages-viewport-height',
+    "auth.hasPermission(state.user, 'appointment:write')",
+  ]) {
+    assert(js.includes(marker), `messages voice/mobile support missing ${marker}`);
+  }
   assert(js.includes('isComposing'), 'composer must respect IME composition');
   assert(!js.includes('message-subject'), 'subject field must be removed from composer');
   assert(!js.includes('message-recipient'), 'recipient selector must be removed from the composer');
@@ -762,6 +778,45 @@ await check('messages.html: Messenger-style two-column chat layout', async () =>
   assert(css.includes('.conversation-row__unread'), 'chat list unread indicator styles missing');
   assert(css.includes('.message-detail__thread'), 'chat thread styles missing');
   assert(css.includes('field-sizing: content'), 'auto-growing composer field styles missing');
+  for (const marker of [
+    '.app-shell .mobile-brand',
+    '.app-shell .sidebar__settings',
+    '.mobile-nav-backdrop',
+    '--mobile-header-height',
+    '--messages-viewport-height',
+    '.message-composer__voice-host',
+    'max-width: 85%',
+    '.message-detail__header',
+    'env(safe-area-inset-bottom)',
+  ]) {
+    assert(css.includes(marker), `mobile messages/header CSS missing ${marker}`);
+  }
+});
+
+await check('app chrome mobile header and settings drawer are wired', async () => {
+  const uiSource = stripComments(await readFile(path.join(jsDir, 'ui.js'), 'utf8'));
+  for (const marker of [
+    'setupMobileChrome',
+    'mobile-brand',
+    'mobile-nav-backdrop',
+    'sidebar__settings',
+    'mobile-menu-button',
+    'moveTo(',
+  ]) {
+    assert(uiSource.includes(marker), `mobile chrome missing ${marker}`);
+  }
+  const css = await readFile(path.join(frontendRoot, 'assets', 'css', 'styles.css'), 'utf8');
+  for (const marker of [
+    '.app-shell .topbar',
+    '.app-shell .sidebar',
+    '.app-shell .sidebar.is-open',
+    '.app-shell .mobile-nav-backdrop',
+    'transform: translateX(-105%)',
+    'body.mobile-nav-open',
+    '@media (max-width: 959px)',
+  ]) {
+    assert(css.includes(marker), `mobile chrome CSS missing ${marker}`);
+  }
 });
 
 await check('appointments.html: calendar, voice, and availability surfaces present', async () => {
@@ -1347,6 +1402,16 @@ await check('no inline style attributes anywhere (CSP style-src self)', async ()
     assert(!/\bstyle\s*[:=]\s*['"`]/.test(source), `assets/js/${file} sets inline styles`);
     assert(!/setAttribute\(\s*['"]style['"]/.test(source), `assets/js/${file} sets a style attribute`);
     assert(!/cssText/.test(source), `assets/js/${file} mutates element styles directly`);
+    if (file === 'messages.js') {
+      const writes = source.match(/setProperty\s*\(/g) || [];
+      assertEqual(writes.length, 1, 'messages.js must contain exactly one style write');
+      assert(
+        source.includes("root.style.setProperty('--messages-viewport-height'")
+          && source.includes('const root = document.documentElement'),
+        'messages.js may only write --messages-viewport-height on the document element',
+      );
+      continue;
+    }
     if (file === 'notification-center.js') {
       const writes = source.match(/setProperty\s*\(/g) || [];
       assertEqual(writes.length, 1, 'notification-center.js must contain exactly one style write');
@@ -1740,7 +1805,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'longer lab-review lede must be removed');
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
-  assert(source.includes('styles.css?v=20261226i'), 'lab-review CSS cache token must be bumped');
+  assert(source.includes('styles.css?v=20261226j'), 'lab-review CSS cache token must be bumped');
   assert(source.includes('lab-reviews.js?v=20261226b'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));

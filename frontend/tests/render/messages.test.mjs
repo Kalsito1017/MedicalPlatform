@@ -1,10 +1,11 @@
 // messages render-path scenarios.
-import { assert, assertContains, assertEqualLocal, check, report } from './helpers/harness.mjs';
-import { bootDom, freshPage, settle, textOf } from './helpers/dom.mjs';
+import { assert, assertContains, assertEqualLocal, check, report, waitFor } from './helpers/harness.mjs';
+import { bootDom, buttonByText, freshPage, settle, textOf } from './helpers/dom.mjs';
 import { makeFetch } from './helpers/fetch.mjs';
 import { CHROME_IDS } from './helpers/fixtures/core.mjs';
 import { MESSAGES_IDS, MESSAGE_ATTACHMENT, MESSAGE_CONVERSATION, MESSAGE_CONVERSATION_ATTACHMENT, MESSAGE_CONVERSATION_INACTIVE, MESSAGE_FROM_DOC, MESSAGE_FROM_ME, MESSAGE_RECIPIENTS, MESSAGING_DOCTOR } from './helpers/fixtures/messages.mjs';
 import { CLIN_ADMIN, NURSE } from './helpers/fixtures/staff.mjs';
+import { installAiVoiceMedia, voiceJobRoutes } from './helpers/fixtures/voice.mjs';
 
 await check('messages page renders two-column chat, marks read, and sends inline with attachments', async () => {
   const calls = [];
@@ -475,6 +476,98 @@ await check('messages lists all colleague chats without messages and sends witho
     'nurse must open an empty Doctor chat',
   );
   assertContains(textOf(nurseDocument.getElementById('messages-detail')), 'Doc Sender', 'nurse empty chat header missing');
+});
+
+await check('messages voice recording inserts an editable transcript without auto-sending', async () => {
+  const calls = [];
+  const sentMessages = [];
+  const voiceCalls = [];
+  const routes = [
+    ...voiceJobRoutes({
+      voiceCalls,
+      jobId: 'job-message-1',
+      status: () => ({
+        job_id: 'job-message-1',
+        status: 'completed',
+        transcript: {
+          text: 'Voice transcript ready.',
+          language: 'en',
+          model: 'large-v3-turbo-q8_0',
+          duration_seconds: 2.2,
+        },
+        error: null,
+      }),
+    }),
+    {
+      method: 'POST',
+      match: '/api/v1/messages',
+      response: ({ body }) => {
+        sentMessages.push(body);
+        return {
+          status: 201,
+          ok: true,
+          body: {
+            ...MESSAGE_FROM_ME,
+            id: 'm-voice-send',
+            subject: null,
+            body: body.body,
+            created_at: '2026-12-29T10:00:00Z',
+            updated_at: '2026-12-29T10:00:00Z',
+          },
+        };
+      },
+    },
+  ];
+  globalThis.fetch = makeFetch({
+    me: CLIN_ADMIN,
+    calls,
+    routes,
+    messages: { items: [MESSAGE_CONVERSATION], total: 1, limit: 50, offset: 0 },
+    conversationMessages: {
+      u9: { items: [MESSAGE_FROM_DOC], total: 1, limit: 50, offset: 0 },
+    },
+    messageRecipients: MESSAGE_RECIPIENTS,
+  });
+  const media = installAiVoiceMedia();
+  try {
+    const document = bootDom([...CHROME_IDS, ...MESSAGES_IDS]);
+    await freshPage('messages.js');
+    await settle(30);
+    await document.getElementById('messages-region').querySelector('.conversation-row').dispatch('click');
+    await settle(30);
+
+    const orb = document.getElementById('message-voice-orb');
+    assert(orb, 'microphone button missing from the composer');
+    assertEqualLocal(orb.disabled, false, 'appointment:write account must get a usable microphone');
+    const body = document.getElementById('message-body');
+    body.value = 'Existing draft.';
+    await body.dispatch('input');
+
+    await orb.dispatch('click');
+    await settle(30);
+    const surface = document.getElementById('message-voice-surface');
+    assert(surface && surface.hidden === false, 'recording surface missing');
+    assertContains(textOf(surface), 'Recording', 'recording label missing');
+    const stop = buttonByText(surface, 'Stop recording');
+    assert(stop, 'stop recording control missing');
+    await stop.dispatch('click');
+    await waitFor(() => body.value.includes('Voice transcript ready.'), 2000);
+    await settle(30);
+
+    assertEqualLocal(voiceCalls.length, 1, 'transcription request missing');
+    assertContains(body.value, 'Existing draft.', 'existing draft must be preserved');
+    assertContains(body.value, 'Voice transcript ready.', 'transcript must be inserted into the composer');
+    assertEqualLocal(sentMessages.length, 0, 'voice transcript must not auto-send');
+    assertEqualLocal(surface.hidden, true, 'voice surface must hide after transcription');
+
+    await document.getElementById('message-composer').dispatch('submit');
+    await settle(40);
+    assertEqualLocal(sentMessages.length, 1, 'confirming the transcript must send it as text');
+    assertContains(sentMessages[0].body, 'Voice transcript ready.', 'confirmed transcript missing from sent message');
+    assert(!sentMessages[0].body.includes('audio/'), 'messages must send text, not audio');
+  } finally {
+    media.restore();
+  }
 });
 
 report();

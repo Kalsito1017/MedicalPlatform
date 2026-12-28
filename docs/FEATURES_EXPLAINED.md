@@ -781,10 +781,13 @@ Features:
   mine on the right and theirs on the left, with date separators; opening starts
   at the newest message and **Load older messages** pages backwards; empty chats
   show **No messages yet** and the composer.
-- **Composer** — attach, auto-growing text field, and Send. Enter sends, Shift+Enter
-  adds a line, IME composition is respected. Attachments remain one optional file:
-  PDF, PNG, JPEG, WebP, TXT, CSV, DOCX, or XLSX up to 5 MB; the server sanitizes the
-  filename, checks content/magic signatures, stores bytes, and serves downloads only.
+- **Composer** — attach, microphone, auto-growing text field, and Send. Enter sends,
+  Shift+Enter adds a line, IME composition is respected. Voice uses the shared
+  voice-input/voice-job flow for accounts with `appointment:write`; the transcript
+  is inserted into the editable field for explicit review and never auto-sent.
+  Attachments remain one optional file: PDF, PNG, JPEG, WebP, TXT, CSV, DOCX, or
+  XLSX up to 5 MB; the server sanitizes the filename, checks content/magic
+  signatures, stores bytes, and serves downloads only.
 - **Read state** — opening a conversation clears only unread messages addressed to
   the caller via the CSRF-protected bulk read route; unrelated users (including
   Admin) cannot clear someone else's unread state.
@@ -794,8 +797,12 @@ Features:
 - **Audit** — message send, read (single or bulk), and attachment download are audited
   with metadata only; subject, body, filename, and bytes never enter audit or
   operational logs.
-- **Mobile** — chat list first, then full-screen conversation with a Back button;
-  keyboard and touch targets are supported. All new labels have EN/BG strings.
+- **Mobile** — compact single-row app header (logo, search, notifications, Menu)
+  with navigation, language, theme, profile and Sign out in a slide-out drawer.
+  Messages shows the chat list first; opening a chat gives a full-height
+  conversation with sticky compact header, 85%-max bubbles, safe wrapping and a
+  fixed bottom composer with attach/mic/send and safe-area/keyboard handling.
+  All new labels have EN/BG strings.
 
 Attachments are type/size checked but **not antivirus-scanned**; they are always
 downloaded as files, never rendered inline. Legacy `/messages?box=...` and single

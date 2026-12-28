@@ -251,6 +251,7 @@ export const ICONS = {
   clock: `${SVG_OPEN}<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>`,
   mail: `${SVG_OPEN}<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>`,
   bell: `${SVG_OPEN}<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>`,
+  menu: `${SVG_OPEN}<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>`,
   chart: `${SVG_OPEN}<path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V6"/><path d="M17 16v-8"/></svg>`,
   terminal: `${SVG_OPEN}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></svg>`,
 };
@@ -1289,6 +1290,16 @@ function renderNav(navNode, navItems, activeKey) {
   navNode.append(list);
 }
 
+async function requestLogout(onLogout) {
+  const confirmed = await confirmDialog({
+    title: 'Sign out',
+    message: 'Sign out? Your session ends and protected pages will require signing in again.',
+    confirmLabel: 'Sign out',
+    danger: false,
+  });
+  if (confirmed && onLogout) await onLogout();
+}
+
 function renderUserArea(host, user, onLogout) {
   clear(host);
   const languageSwitcher = i18n.mountSwitcher();
@@ -1319,30 +1330,172 @@ function renderUserArea(host, user, onLogout) {
       ),
     ),
     el('button', {
-      class: 'btn btn-secondary btn-sm',
+      class: 'btn btn-secondary btn-sm user-logout',
       type: 'button',
-      onClick: async () => {
-        const confirmed = await confirmDialog({
-          title: 'Sign out',
-          message: 'Sign out? Your session ends and protected pages will require signing in again.',
-          confirmLabel: 'Sign out',
-          danger: false,
-        });
-        if (confirmed && onLogout) await onLogout();
-      },
+      onClick: () => requestLogout(onLogout),
     }, icon('logout', 'icon--sm'), 'Sign out'),
   );
+}
+
+function setupMobileChrome() {
+  if (typeof document === 'undefined') return;
+  const topbar = document.querySelector('.topbar');
+  const sidebar = document.querySelector('.sidebar');
+  const userArea = document.getElementById('user-area');
+  const toggle = document.getElementById('nav-toggle');
+  if (!topbar || !sidebar) return;
+
+  // The single compact mobile header keeps brand, search, notifications and
+  // the menu button. Desktop controls stay in the topbar above 959px.
+  if (!document.getElementById('mobile-brand')) {
+    const brand = el('a', {
+      class: 'mobile-brand',
+      id: 'mobile-brand',
+      href: 'dashboard.html',
+      'aria-label': 'MediCore Clinical Platform',
+    },
+      el('span', { class: 'mobile-brand__mark', 'aria-hidden': 'true' },
+        el('img', {
+          src: '/assets/images/favicon.svg',
+          alt: '',
+          width: '26',
+          height: '26',
+        }),
+      ),
+      el('span', { class: 'mobile-brand__name', text: 'MediCore' }),
+    );
+    topbar.prepend(brand);
+  }
+
+  if (toggle && toggle.parentNode !== topbar) {
+    clear(toggle);
+    toggle.className = 'nav-toggle mobile-menu-button';
+    toggle.setAttribute('aria-label', 'Menu');
+    toggle.setAttribute('title', 'Menu');
+    toggle.append(icon('menu', 'icon--sm'), el('span', { class: 'visually-hidden', text: 'Menu' }));
+    topbar.append(toggle);
+  }
+
+  if (!document.getElementById('mobile-nav-close')) {
+    const close = el('button', {
+      class: 'nav-drawer-close',
+      id: 'mobile-nav-close',
+      type: 'button',
+      'aria-label': 'Close menu',
+      title: 'Close menu',
+    }, icon('x', 'icon--sm'));
+    const head = sidebar.querySelector('.sidebar__head');
+    if (head) head.append(close);
+    else sidebar.prepend(close);
+  }
+
+  if (!document.getElementById('mobile-nav-backdrop')) {
+    const backdrop = el('button', {
+      class: 'mobile-nav-backdrop',
+      id: 'mobile-nav-backdrop',
+      type: 'button',
+      'aria-label': 'Close menu',
+      hidden: true,
+    });
+    const shell = document.querySelector('.app-shell');
+    if (shell) shell.append(backdrop);
+    else document.body.append(backdrop);
+  }
+
+  let settings = sidebar.querySelector('.sidebar__settings');
+  if (!settings) {
+    settings = el('section', {
+      class: 'sidebar__settings',
+      id: 'mobile-settings',
+      'aria-label': 'Profile & settings',
+    },
+      el('p', { class: 'sidebar__settings-title', text: 'Profile & settings' }),
+      el('div', { class: 'sidebar__settings-row' },
+        el('span', { class: 'sidebar__settings-label', text: 'Account' }),
+        el('div', { class: 'sidebar__settings-slot', 'data-settings-slot': 'profile' }),
+      ),
+      el('div', { class: 'sidebar__settings-row' },
+        el('span', { class: 'sidebar__settings-label', text: 'Language' }),
+        el('div', { class: 'sidebar__settings-slot', 'data-settings-slot': 'language' }),
+      ),
+      el('div', { class: 'sidebar__settings-row' },
+        el('span', { class: 'sidebar__settings-label', text: 'Theme' }),
+        el('div', { class: 'sidebar__settings-slot', 'data-settings-slot': 'theme' }),
+      ),
+      el('div', { class: 'sidebar__settings-row sidebar__settings-row--logout' },
+        el('div', { class: 'sidebar__settings-slot', 'data-settings-slot': 'logout' }),
+      ),
+    );
+    const legal = sidebar.querySelector('.sidebar__legal');
+    if (legal && typeof sidebar.insertBefore === 'function') sidebar.insertBefore(settings, legal);
+    else sidebar.append(settings);
+  }
+
+  const mq = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 959px)')
+    : null;
+  const moveTo = (parent, child) => {
+    if (!parent || !child) return;
+    if (child.parentNode && typeof child.parentNode.removeChild === 'function') {
+      child.parentNode.removeChild(child);
+    }
+    parent.append(child);
+  };
+  const sync = () => {
+    if (!userArea) return;
+    const mobile = Boolean(mq && mq.matches);
+    const slot = (name) => settings.querySelector(`[data-settings-slot="${name}"]`);
+    const language = sidebar.querySelector('.language-switcher') || userArea.querySelector('.language-switcher');
+    const themeSwitcher = sidebar.querySelector('.theme-switcher') || userArea.querySelector('.theme-switcher');
+    const chip = sidebar.querySelector('.user-chip') || userArea.querySelector('.user-chip');
+    const logout = sidebar.querySelector('.user-logout') || userArea.querySelector('.user-logout');
+    if (mobile) {
+      if (chip) moveTo(slot('profile'), chip);
+      else moveTo(slot('profile'), el('span', { class: 'sidebar__settings-empty', text: 'Not signed in' }));
+      if (language) moveTo(slot('language'), language);
+      if (themeSwitcher) moveTo(slot('theme'), themeSwitcher);
+      if (logout) moveTo(slot('logout'), logout);
+    } else {
+      if (language) moveTo(userArea, language);
+      if (themeSwitcher) moveTo(userArea, themeSwitcher);
+      if (chip) moveTo(userArea, chip);
+      if (logout) moveTo(userArea, logout);
+    }
+    sidebar.classList.toggle('has-settings', Boolean(language || themeSwitcher || logout));
+  };
+  sync();
+  if (mq && typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', sync);
+  } else if (mq && typeof mq.addListener === 'function') {
+    mq.addListener(sync);
+  }
+  window.addEventListener('resize', sync);
+}
+
+let navDrawerController = null;
+
+function setNavDrawerOpen(open, { restoreFocus = false } = {}) {
+  if (navDrawerController) navDrawerController(open, { restoreFocus });
 }
 
 function wireNavToggle() {
   const toggle = document.getElementById('nav-toggle');
   const nav = document.getElementById('site-nav');
   if (!toggle || !nav) return;
+  const sidebar = document.querySelector('.sidebar');
+  const backdrop = document.getElementById('mobile-nav-backdrop');
   let overlay = null;
-  const setOpen = (open) => {
+  const setOpen = (open, { restoreFocus = false } = {}) => {
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     nav.classList.toggle('is-open', open);
+    if (sidebar) sidebar.classList.toggle('is-open', open);
+    if (backdrop) backdrop.hidden = !open;
+    if (document.body) document.body.classList.toggle('mobile-nav-open', open);
+    if (!open && restoreFocus) {
+      if (typeof toggle.focus === 'function') toggle.focus();
+    }
   };
+  navDrawerController = setOpen;
   toggle.addEventListener('click', () => {
     const expanded = toggle.getAttribute('aria-expanded') === 'true';
     if (expanded) {
@@ -1359,6 +1512,34 @@ function wireNavToggle() {
         overlay = null;
         setOpen(false);
       });
+      const firstLink = nav.querySelector('.site-nav__link');
+      if (firstLink && typeof firstLink.focus === 'function' && window.matchMedia?.('(max-width: 959px)')?.matches) {
+        firstLink.focus();
+      }
+    }
+  });
+  document.getElementById('mobile-nav-close')?.addEventListener('click', () => {
+    if (overlay) {
+      overlayHistory.releaseOverlay(overlay);
+      overlay = null;
+    }
+    setOpen(false, { restoreFocus: true });
+  });
+  backdrop?.addEventListener('click', () => {
+    if (overlay) {
+      overlayHistory.releaseOverlay(overlay);
+      overlay = null;
+    }
+    setOpen(false, { restoreFocus: true });
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event && event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      if (overlay) {
+        overlayHistory.releaseOverlay(overlay);
+        overlay = null;
+      }
+      setOpen(false, { restoreFocus: true });
     }
   });
 }
@@ -1370,7 +1551,6 @@ function wireNavToggle() {
  */
 export function initChrome({ user = null, active = null, navItems = [], onLogout = null } = {}) {
   if (typeof document === 'undefined') return;
-  wireNavToggle();
   wireFooterDialogs();
   applyCommandShortcutLabels();
 
@@ -1379,6 +1559,9 @@ export function initChrome({ user = null, active = null, navItems = [], onLogout
 
   const userArea = document.getElementById('user-area');
   if (userArea) renderUserArea(userArea, user, onLogout);
+
+  setupMobileChrome();
+  wireNavToggle();
 
   // Hover/focus intent prefetch (prefetch.js): patient links/cards that exist
   // at chrome-init time warm the patient-detail data on intent; permission
