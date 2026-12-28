@@ -1048,7 +1048,6 @@ function clearFilterFields() {
 function wireFilters() {
   const form = document.getElementById('lab-review-filter-form');
   const clear = document.getElementById('lab-review-clear');
-  const apply = document.getElementById('lab-review-apply');
   const cancelFilterTimer = () => {
     if (state.filterTimer) {
       clearTimeout(state.filterTimer);
@@ -1080,12 +1079,6 @@ function wireFilters() {
       refreshForFilters();
     });
   }
-  if (apply) {
-    apply.addEventListener('click', (event) => {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      refreshForFilters();
-    });
-  }
   for (const id of [
     'lab-review-assigned',
     'lab-review-flag',
@@ -1099,7 +1092,6 @@ function wireFilters() {
     const input = document.getElementById(id);
     if (!input) continue;
     input.addEventListener('input', scheduleFilterRefresh);
-    input.addEventListener('change', refreshForFilters);
   }
   if (clear) {
     clear.addEventListener('click', () => {

@@ -897,7 +897,7 @@ export const BG = {
   "Patient record tabs": "Раздели на пациентския запис",
   "Patient removed from the application.": "Пациентът е премахнат от приложението.",
   "Patient search": "Търсене на пациенти",
-  "Patient suggestions are unavailable. Press Apply filters to search.": "Предложенията за пациенти не са налични. Натиснете „Приложи филтри“, за да търсите.",
+  "Patient suggestions are unavailable. Type to search.": "Предложенията за пациенти не са налични. Въведете текст за търсене.",
   "Patient — MediCore Clinical Platform": "Пациент — Клинична платформа MediCore",
   "Patient, laboratory and prescription read actions in UTC days.": "Действия по четене на пациентски, лабораторни и рецептурни данни по UTC дни.",
   "Patients": "Пациенти",

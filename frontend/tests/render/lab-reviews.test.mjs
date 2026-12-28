@@ -99,7 +99,6 @@ const LAB_REVIEW_FIXTURE_IDS = [
           { tag: 'option', attrs: { value: 'oldest' }, text: 'Oldest first' },
         ],
       },
-      { id: 'lab-review-apply', tag: 'button', text: 'Apply' },
       { id: 'lab-review-clear', tag: 'button', text: 'Clear' },
     ],
   },
@@ -360,21 +359,36 @@ await check('lab review inbox lists abnormal results and completes the linked fo
   );
   checkbox.checked = true;
   await checkbox.dispatch('change');
+  assertEqualLocal(document.getElementById('lab-review-apply'), null, 'Apply button must be removed');
+
+  const beforeFilter = calls.filter((call) => call.url.startsWith('/api/v1/lab-reviews?') || call.url.endsWith('/api/v1/lab-reviews')).length;
   document.getElementById('lab-review-q').value = 'Ann';
-  document.getElementById('lab-review-flag').value = 'high';
+  await document.getElementById('lab-review-q').dispatch('input');
+  await settle(100);
+  assertEqualLocal(
+    calls.filter((call) => call.url.startsWith('/api/v1/lab-reviews?') || call.url.endsWith('/api/v1/lab-reviews')).length,
+    beforeFilter,
+    'text filters must debounce before reloading',
+  );
   document.getElementById('lab-review-test').value = 'K';
+  await document.getElementById('lab-review-test').dispatch('input');
+  document.getElementById('lab-review-flag').value = 'high';
+  await document.getElementById('lab-review-flag').dispatch('change');
   document.getElementById('lab-review-assigned').value = 'me';
+  await document.getElementById('lab-review-assigned').dispatch('change');
   document.getElementById('lab-review-from').value = '2026-10-01';
+  await document.getElementById('lab-review-from').dispatch('change');
   document.getElementById('lab-review-to').value = '2026-10-31';
+  await document.getElementById('lab-review-to').dispatch('change');
   sortSelect.value = 'oldest';
-  await document.getElementById('lab-review-apply').dispatch('click');
-  await settle(30);
+  await sortSelect.dispatch('change');
+  await settle(300);
   lastList = labReviewListCall(calls);
   for (const expected of [
     'status=active', 'q=Ann', 'flag=high', 'test_code=K', 'assigned_to=u2',
     'from_date=2026-10-01', 'to_date=2026-10-31', 'sort=oldest', 'offset=0',
   ]) {
-    assertContains(lastList.url, expected, `Apply filters missing ${expected}`);
+    assertContains(lastList.url, expected, `dynamic filters missing ${expected}`);
   }
   assertEqualLocal(document.getElementById('lab-review-bulk').hidden, true, 'applying filters must clear selection');
 

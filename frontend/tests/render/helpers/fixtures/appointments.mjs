@@ -105,7 +105,6 @@ const APPT_IDS = [
   'appointments-history-status',
   'appointments-history-status-filter',
   'appointments-history-type',
-  'appointments-history-apply',
   'appointments-history-reset',
   'appointments-history-error',
   'appointments-history-loading',

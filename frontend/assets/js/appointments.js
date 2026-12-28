@@ -38,6 +38,7 @@ const CANCELLED_CALENDAR_VISIBLE_MS = 5 * 60 * 1000;
 const HISTORY_PAGE_SIZE = 25;
 const HISTORY_SUGGESTION_LIMIT = 8;
 const HISTORY_SUGGESTION_DEBOUNCE_MS = 250;
+const HISTORY_FILTER_DEBOUNCE_MS = 250;
 const MAX_EXPIRY_TIMER_MS = 60 * 60 * 1000;
 const VOICE_MAX_SECONDS = 60;
 const VOICE_SILENCE_MS = 3000;
@@ -114,6 +115,8 @@ const state = {
     limit: HISTORY_PAGE_SIZE,
     loading: false,
     filters: { q: '', start: '', end: '', status: '', visit_type: '' },
+    filterTimer: null,
+    loadSeq: 0,
     suggestionTimer: null,
     suggestionSeq: 0,
     suggestions: [],
@@ -1160,6 +1163,19 @@ function chooseHistorySuggestion(index) {
   if (!patient || !input) return;
   input.value = patient.display_name;
   hideHistorySuggestions({ clearStatus: true });
+  if (typeof input.focus === 'function') input.focus();
+  applyHistoryFilters();
+}
+
+function cancelHistoryFilterTimer() {
+  if (!state.history.filterTimer) return;
+  clearTimeout(state.history.filterTimer);
+  state.history.filterTimer = null;
+}
+
+function applyHistoryFilters({ hideSuggestions = true } = {}) {
+  cancelHistoryFilterTimer();
+  if (hideSuggestions) hideHistorySuggestions({ clearStatus: true });
   setHistoryError('');
   try {
     historyFiltersFromForm();
@@ -1168,8 +1184,17 @@ function chooseHistorySuggestion(index) {
     return;
   }
   state.history.offset = 0;
-  if (typeof input.focus === 'function') input.focus();
   loadHistory();
+}
+
+function scheduleHistoryFilters() {
+  cancelHistoryFilterTimer();
+  const timer = setTimeout(() => {
+    state.history.filterTimer = null;
+    applyHistoryFilters({ hideSuggestions: false });
+  }, HISTORY_FILTER_DEBOUNCE_MS);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  state.history.filterTimer = timer;
 }
 
 async function fetchHistorySuggestions(query, sequence) {
@@ -1180,7 +1205,7 @@ async function fetchHistorySuggestions(query, sequence) {
   } catch {
     if (sequence !== state.history.suggestionSeq) return;
     hideHistorySuggestions({ clearStatus: true });
-    setHistorySuggestionStatus('Patient suggestions are unavailable. Press Apply filters to search.');
+    setHistorySuggestionStatus('Patient suggestions are unavailable. Type to search.');
   }
 }
 
@@ -1345,9 +1370,9 @@ function renderHistory() {
 }
 
 async function loadHistory() {
-  if (state.history.loading) return;
   const region = document.getElementById('appointments-history-region');
   if (!region) return;
+  const seq = ++state.history.loadSeq;
   setHistoryError('');
   setHistoryLoading(true);
   setHistoryStatus('Loading appointment history.');
@@ -1362,6 +1387,7 @@ async function loadHistory() {
       if (filters[key]) query[key] = filters[key];
     }
     const page = await api.get('/appointments/history', query);
+    if (seq !== state.history.loadSeq) return;
     state.history.items = Array.isArray(page.items) ? page.items : [];
     state.history.total = Number(page.total) || 0;
     renderHistory();
@@ -1373,13 +1399,14 @@ async function loadHistory() {
         : `Showing ${first}–${last} of ${state.history.total} appointments.`,
     );
   } catch (error) {
+    if (seq !== state.history.loadSeq) return;
     ui.renderErrorState(region, error, {
       describe: api.describeApiError,
       onRetry: () => loadHistory(),
     });
     setHistoryStatus('Appointment history could not be loaded.');
   } finally {
-    setHistoryLoading(false);
+    if (seq === state.history.loadSeq) setHistoryLoading(false);
   }
 }
 
@@ -4780,19 +4807,21 @@ function wireToolbar() {
   if (historyForm) {
     historyForm.addEventListener('submit', (event) => {
       event.preventDefault();
-      hideHistorySuggestions({ clearStatus: true });
-      setHistoryError('');
-      try {
-        historyFiltersFromForm();
-      } catch (error) {
-        setHistoryError(error.message);
-        return;
-      }
-      state.history.offset = 0;
-      loadHistory();
+      applyHistoryFilters();
     });
   }
+  const historySearch = document.getElementById('appointments-history-search');
+  historySearch?.addEventListener('input', scheduleHistoryFilters);
+  for (const id of [
+    'appointments-history-start',
+    'appointments-history-end',
+    'appointments-history-status-filter',
+    'appointments-history-type',
+  ]) {
+    document.getElementById(id)?.addEventListener('change', applyHistoryFilters);
+  }
   document.getElementById('appointments-history-reset')?.addEventListener('click', () => {
+    cancelHistoryFilterTimer();
     hideHistorySuggestions({ clearStatus: true });
     for (const id of ['appointments-history-search', 'appointments-history-start', 'appointments-history-end']) {
       const node = document.getElementById(id);

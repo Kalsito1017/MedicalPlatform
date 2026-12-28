@@ -50,6 +50,7 @@ const rangePicker = {
   start: null,
   end: null,
   preset: '30',
+  pending: false,
   open: false,
 };
 
@@ -1253,11 +1254,11 @@ function renderRangePresets() {
         rangePicker.start = range.start;
         rangePicker.end = range.end;
         rangePicker.preset = preset.id;
+        rangePicker.pending = false;
         rangePicker.viewMonth = monthKeyFromIso(range.start);
-        updateRangeTrigger({ start: range.start, end: range.end });
-        renderRangePresets();
-        renderRangeCalendar();
         clearRangeError();
+        applyRange(preset.id, range.start, range.end);
+        closeRangePicker({ revert: false });
       },
     }));
   }
@@ -1378,23 +1379,36 @@ function renderRangePicker() {
 }
 
 function selectRangeDay(day) {
-  if (!rangePicker.start || (rangePicker.start && rangePicker.end && rangePicker.start !== rangePicker.end)) {
-    rangePicker.start = day;
-    rangePicker.end = day;
-  } else if (day < rangePicker.start) {
-    rangePicker.end = rangePicker.start;
-    rangePicker.start = day;
-  } else {
-    rangePicker.end = day;
-  }
-  rangePicker.preset = null;
-  updateRangeTrigger({ start: rangePicker.start, end: rangePicker.end });
-  renderRangePicker();
   clearRangeError();
-  document
-    .querySelectorAll('[data-date]')
-    .find((node) => node.dataset.date === day)
-    ?.focus?.();
+  if (!rangePicker.pending) {
+    rangePicker.start = day;
+    rangePicker.end = null;
+    rangePicker.preset = null;
+    rangePicker.pending = true;
+    updateRangeTrigger({ start: day, end: null });
+    renderRangePicker();
+    document
+      .querySelectorAll('[data-date]')
+      .find((node) => node.dataset.date === day)
+      ?.focus?.();
+    return;
+  }
+  const clicked = parseIsoDate(day);
+  const first = parseIsoDate(rangePicker.start);
+  if (!clicked || !first) return;
+  const start = clicked < first ? clicked : first;
+  const end = clicked < first ? first : clicked;
+  const days = inclusiveDays(start, end);
+  if (days > 366) {
+    showRangeError(i18n.t('The maximum reporting range is 366 days.'));
+    return;
+  }
+  rangePicker.start = start;
+  rangePicker.end = end;
+  rangePicker.preset = null;
+  rangePicker.pending = false;
+  applyRange('custom', start, end);
+  closeRangePicker({ revert: false });
 }
 
 function openRangePicker() {
@@ -1405,6 +1419,7 @@ function openRangePicker() {
   rangePicker.start = applied.start;
   rangePicker.end = applied.end;
   rangePicker.preset = applied.preset || null;
+  rangePicker.pending = false;
   rangePicker.viewMonth = monthKeyFromIso(applied.start);
   rangePicker.open = true;
   popover.hidden = false;
@@ -1419,6 +1434,7 @@ function closeRangePicker({ revert = true } = {}) {
   const trigger = document.getElementById('analytics-range-trigger');
   const popover = document.getElementById('analytics-range-popover');
   rangePicker.open = false;
+  rangePicker.pending = false;
   if (popover) popover.hidden = true;
   if (trigger) trigger.setAttribute('aria-expanded', 'false');
   if (revert && state.range) {
@@ -1432,31 +1448,12 @@ function closeRangePicker({ revert = true } = {}) {
   if (trigger) trigger.focus?.();
 }
 
-function applyRangePicker() {
-  const start = parseIsoDate(rangePicker.start);
-  const end = parseIsoDate(rangePicker.end);
-  if (!start || !end) {
-    showRangeError(i18n.t('Choose both a start and an end date.'));
-    return;
-  }
-  const orderedStart = start <= end ? start : end;
-  const orderedEnd = start <= end ? end : start;
-  const days = inclusiveDays(orderedStart, orderedEnd);
-  if (days > 366) {
-    showRangeError(i18n.t('The maximum reporting range is 366 days.'));
-    return;
-  }
-  applyRange(rangePicker.preset || 'custom', orderedStart, orderedEnd);
-  rangePicker.start = orderedStart;
-  rangePicker.end = orderedEnd;
-  closeRangePicker({ revert: false });
-}
-
 function resetRangePicker() {
   const range = rangePresetRange('last30');
   rangePicker.start = range.start;
   rangePicker.end = range.end;
   rangePicker.preset = '30';
+  rangePicker.pending = false;
   rangePicker.viewMonth = monthKeyFromIso(range.start);
   applyRange('30', range.start, range.end);
   closeRangePicker({ revert: false });
@@ -1466,7 +1463,6 @@ function wireFilter() {
   const trigger = document.getElementById('analytics-range-trigger');
   const popover = document.getElementById('analytics-range-popover');
   const dateRange = document.getElementById('analytics-date-range');
-  const apply = document.getElementById('analytics-range-apply');
   const cancel = document.getElementById('analytics-range-cancel');
   const clear = document.getElementById('analytics-range-clear');
   if (!trigger || !popover) return;
@@ -1485,7 +1481,6 @@ function wireFilter() {
       resetRangePicker();
     });
   }
-  if (apply) apply.addEventListener('click', applyRangePicker);
   if (cancel) cancel.addEventListener('click', () => closeRangePicker());
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && rangePicker.open) closeRangePicker();
@@ -1497,13 +1492,6 @@ function wireFilter() {
     }
     closeRangePicker();
   });
-  const form = document.getElementById('analytics-filter-form');
-  if (form) {
-    form.addEventListener('submit', (event) => {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
-      if (rangePicker.open) applyRangePicker();
-    });
-  }
 }
 
 function loadSummary() {

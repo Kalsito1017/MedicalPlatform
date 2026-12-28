@@ -365,6 +365,8 @@ await check('appointment history separates past records, filters, paginates, and
   const historyCall = calls.find((call) => call.url.includes('/appointments/history') && !call.url.includes('/export'));
   assert(historyCall, 'history endpoint not called');
 
+  assertEqualLocal(document.getElementById('appointments-history-apply'), null, 'history Apply filters button must be removed');
+  const historyCalls = () => calls.filter((call) => call.url.includes('/appointments/history') && !call.url.includes('/export'));
   const startInput = document.getElementById('appointments-history-start');
   const endInput = document.getElementById('appointments-history-end');
   const startDate = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -374,14 +376,39 @@ await check('appointment history separates past records, filters, paginates, and
   document.getElementById('appointments-history-search').value = 'Ann';
   document.getElementById('appointments-history-status-filter').value = 'past_unmarked';
   document.getElementById('appointments-history-type').value = 'General Consultation';
-  await document.getElementById('appointments-history-filters').dispatch('submit');
+  await document.getElementById('appointments-history-status-filter').dispatch('change');
   await settle();
-  const filtered = calls.filter((call) => call.url.includes('/appointments/history') && !call.url.includes('/export')).at(-1);
+  const filtered = historyCalls().at(-1);
   assertContains(filtered.url, 'q=Ann', 'history patient search not sent');
   assertContains(filtered.url, 'status=past_unmarked', 'history status filter not sent');
   assertContains(filtered.url, 'visit_type=General+Consultation', 'history visit type filter not sent');
   assertContains(filtered.url, 'start=', 'history start date not sent');
   assertContains(filtered.url, 'end=', 'history end date not sent');
+
+  const beforeDebounce = historyCalls().length;
+  document.getElementById('appointments-history-search').value = 'Ann T';
+  await document.getElementById('appointments-history-search').dispatch('input');
+  document.getElementById('appointments-history-search').value = 'Ann Test';
+  await document.getElementById('appointments-history-search').dispatch('input');
+  await settle(100);
+  assertEqualLocal(historyCalls().length, beforeDebounce, 'history text search must debounce');
+  await settle(300);
+  assertEqualLocal(historyCalls().length, beforeDebounce + 1, 'history text search must reload once');
+  assertContains(historyCalls().at(-1).url, 'q=Ann+Test', 'debounced history search query missing');
+
+  const beforeInvalid = historyCalls().length;
+  endInput.value = startDate;
+  startInput.value = endDate;
+  await startInput.dispatch('change');
+  await settle();
+  assertContains(textOf(document.getElementById('appointments-history-error')), 'The history range end must be on or after its start.', 'invalid history date order error missing');
+  assertEqualLocal(historyCalls().length, beforeInvalid, 'invalid history range must not send a request');
+  startInput.value = startDate;
+  endInput.value = endDate;
+  await endInput.dispatch('change');
+  await settle();
+  assertEqualLocal(textOf(document.getElementById('appointments-history-error')), '', 'valid history range must clear error');
+  assertEqualLocal(historyCalls().length, beforeInvalid + 1, 'valid history date change must reload once');
 
   await document.getElementById('appointments-history-export').dispatch('click');
   assertContains(

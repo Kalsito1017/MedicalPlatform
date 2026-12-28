@@ -206,11 +206,11 @@ await check('analytics two-month range picker applies presets and custom ranges'
 
   const trigger = document.getElementById('analytics-range-trigger');
   const popover = document.getElementById('analytics-range-popover');
-  const apply = document.getElementById('analytics-range-apply');
   const cancel = document.getElementById('analytics-range-cancel');
   const label = document.getElementById('analytics-range-label');
   const analyticsCalls = () => calls.filter((call) => call.url.includes('/analytics/summary'));
 
+  assertEqualLocal(document.getElementById('analytics-range-apply'), null, 'range Apply button must be removed');
   assertEqualLocal(popover.hidden, true, 'range picker must start closed');
   assertContains(textOf(label), '2026', 'initial range label missing');
   await trigger.dispatch('click');
@@ -219,24 +219,18 @@ await check('analytics two-month range picker applies presets and custom ranges'
   assertEqualLocal(document.getElementById('analytics-range-presets').querySelectorAll('button').length, 6, 'preset list incomplete');
   assertEqualLocal(document.getElementById('analytics-range-calendar').querySelectorAll('.date-range__month').length, 2, 'two month grids required');
 
+  const beforePreset = analyticsCalls().length;
   await clickButton(document.getElementById('analytics-range-presets'), 'Last 7 Days');
-  await apply.dispatch('click');
   await settle();
-  assertEqualLocal(popover.hidden, true, 'apply must close the picker');
-  assertEqualLocal(trigger.getAttribute('aria-expanded'), 'false', 'apply must collapse the trigger');
+  assertEqualLocal(popover.hidden, true, 'preset click must apply and close the picker');
+  assertEqualLocal(trigger.getAttribute('aria-expanded'), 'false', 'preset click must collapse the trigger');
+  assertEqualLocal(analyticsCalls().length, beforePreset + 1, 'preset click must load the new period once');
   let last = new URL(analyticsCalls().at(-1).url, 'http://testserver');
   const sevenStart = Date.parse(`${last.searchParams.get('start')}T00:00:00Z`);
   const sevenEnd = Date.parse(`${last.searchParams.get('end')}T00:00:00Z`);
   assertEqualLocal((sevenEnd - sevenStart) / 86400000 + 1, 7, 'seven-day preset range mismatch');
 
   const beforeCancel = analyticsCalls().length;
-  await trigger.dispatch('click');
-  await clickButton(document.getElementById('analytics-range-presets'), 'Yesterday');
-  await cancel.dispatch('click');
-  await settle();
-  assertEqualLocal(analyticsCalls().length, beforeCancel, 'cancel must not apply or fetch');
-  assertEqualLocal(popover.hidden, true, 'cancel must close the picker');
-
   await trigger.dispatch('click');
   const calendar = document.getElementById('analytics-range-calendar');
   const startDay = [...calendar.querySelectorAll('[data-date]')]
@@ -247,12 +241,25 @@ await check('analytics two-month range picker applies presets and custom ranges'
   endDate.setUTCDate(endDate.getUTCDate() + 9);
   const endIso = endDate.toISOString().slice(0, 10);
   await startDay.dispatch('click');
-  const endDay = [...calendar.querySelectorAll('[data-date]')]
+  assertEqualLocal(popover.hidden, false, 'choosing the first custom day must keep the picker open');
+  assertEqualLocal(analyticsCalls().length, beforeCancel, 'choosing the first custom day must not fetch yet');
+  await cancel.dispatch('click');
+  await settle();
+  assertEqualLocal(analyticsCalls().length, beforeCancel, 'cancel must not apply or fetch');
+  assertEqualLocal(popover.hidden, true, 'cancel must close the picker');
+
+  await trigger.dispatch('click');
+  const freshCalendar = document.getElementById('analytics-range-calendar');
+  const freshStartDay = [...freshCalendar.querySelectorAll('[data-date]')]
+    .find((node) => node.dataset.date === startIso);
+  assert(freshStartDay, 'custom range start day missing after reopen');
+  await freshStartDay.dispatch('click');
+  const endDay = [...freshCalendar.querySelectorAll('[data-date]')]
     .find((node) => node.dataset.date === endIso);
   assert(endDay, 'custom range end day missing');
   await endDay.dispatch('click');
-  await apply.dispatch('click');
   await settle();
+  assertEqualLocal(popover.hidden, true, 'completing the custom range must apply and close the picker');
   last = new URL(analyticsCalls().at(-1).url, 'http://testserver');
   assertEqualLocal(last.searchParams.get('start'), startIso, 'custom range start wrong');
   assertEqualLocal(last.searchParams.get('end'), endIso, 'custom range end wrong');

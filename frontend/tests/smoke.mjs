@@ -808,6 +808,18 @@ await check('appointments.html: calendar, voice, and availability surfaces prese
   ]) {
     assert(source.includes(marker), `appointments.html missing ${marker}`);
   }
+  assert(!source.includes('id="appointments-history-apply"'), 'history Apply filters button must be removed');
+  assert(!source.includes('>Apply filters<'), 'appointments history must not render Apply filters label');
+  const appointmentJs = stripComments(await readFile(path.join(jsDir, 'appointments.js'), 'utf8'));
+  for (const marker of [
+    'applyHistoryFilters',
+    'scheduleHistoryFilters',
+    'HISTORY_FILTER_DEBOUNCE_MS',
+    'state.history.loadSeq',
+  ]) {
+    assert(appointmentJs.includes(marker), `dynamic appointment history filters missing ${marker}`);
+  }
+  assert(!appointmentJs.includes("getElementById('appointments-history-apply')"), 'appointments.js must not read removed Apply button');
   assert(!/style\s*=/.test(source), 'appointments.html must not use inline styles');
 });
 
@@ -966,6 +978,20 @@ await check('system logs filters apply dynamically without an Apply button', asy
   }
   assert(source.includes("'logs-severity', 'logs-category', 'logs-outcome'"), 'select filters must apply on change');
   assert(source.includes("'logs-actor', 'logs-event-type', 'logs-request-id', 'logs-search'"), 'text filters must be debounced');
+});
+
+await check('messages and AI search stay live without manual Apply controls', async () => {
+  for (const file of ['messages.html', 'ai.html']) {
+    const html = await readFile(path.join(frontendRoot, file), 'utf8');
+    assert(!html.includes('Apply filters'), `${file} must not render manual Apply filters controls`);
+    assert(!/id="[^"]*-apply"/.test(html), `${file} must not render an Apply button`);
+  }
+  const messagesJs = stripComments(await readFile(path.join(jsDir, 'messages.js'), 'utf8'));
+  assert(messagesJs.includes('SEARCH_DEBOUNCE_MS'), 'messages search must stay debounced');
+  assert(messagesJs.includes("input.addEventListener('input'"), 'messages search must react to typing');
+  const assistantJs = stripComments(await readFile(path.join(jsDir, 'ai-assistant.js'), 'utf8'));
+  assert(assistantJs.includes('searchTimer'), 'AI conversation search must stay debounced');
+  assert(assistantJs.includes("search?.addEventListener('input'"), 'AI conversation search must react to typing');
 });
 
 await check('accessibility fixes cover log naming and theme contrast pairs', async () => {
@@ -1687,7 +1713,6 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
     'id="lab-review-from"',
     'id="lab-review-to"',
     'id="lab-review-sort"',
-    'id="lab-review-apply"',
     'id="lab-review-clear"',
     'id="lab-review-bulk"',
     'id="lab-review-bulk-count"',
@@ -1708,6 +1733,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
   ]) {
     assert(source.includes(marker), `missing ${marker}`);
   }
+  assert(!source.includes('id="lab-review-apply"'), 'lab review Apply button must be removed');
   assert(!source.includes('id="lab-review-status"'), 'status dropdown must be removed');
   assert(!source.includes('id="lab-review-counts"'), 'standalone counts text must be removed');
   assert(!source.includes('Review abnormal laboratory results, assign them to a doctor and create linked follow-ups.'),
@@ -1715,13 +1741,15 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
   assert(!source.includes('Open → Acknowledged → Follow-up linked → Reviewed. Mark reviewed requires a linked follow-up.'),
     'workflow-order explanation paragraph must be removed');
   assert(source.includes('styles.css?v=20261226i'), 'lab-review CSS cache token must be bumped');
-  assert(source.includes('lab-reviews.js?v=20261226a'), 'lab-review JS cache token must be bumped');
+  assert(source.includes('lab-reviews.js?v=20261226b'), 'lab-review JS cache token must be bumped');
 
   const js = stripComments(await readFile(path.join(jsDir, 'lab-reviews.js'), 'utf8'));
   for (const marker of [
     "addEventListener('change'",
     "addEventListener('input'",
-    'lab-review-apply',
+    'scheduleFilterRefresh',
+    'FILTER_DEBOUNCE_MS',
+    'loadSeq',
     'lab-review-sort',
     'lab-review-bulk',
     'lab-review-select-all',
@@ -1741,6 +1769,7 @@ await check('lab-reviews.html: triage table, status tabs, filters and bulk bar p
   ]) {
     assert(js.includes(marker), `lab-reviews.js missing ${marker}`);
   }
+  assert(!js.includes("getElementById('lab-review-apply')"), 'lab-reviews.js must not read the removed Apply button');
   assert(!js.includes("getElementById('lab-review-status')"), 'lab-reviews.js must not read the removed status dropdown');
   assert(!js.includes('toISOString().slice(0, 10)'), 'lab-reviews.js must not derive a default date from UTC ISO');
   assert(!js.includes('lab-review-card'), 'lab-reviews.js must not render result cards');
@@ -1942,6 +1971,15 @@ await check('analytics page + module use pure CSS/SVG charts with no external re
   assert(moduleSource.includes("role: 'img'"), 'charts must carry role="img"');
   assert(moduleSource.includes("'aria-label'"), 'charts must carry aria-label summaries');
   assert(moduleSource.includes('visually-hidden'), 'charts must ship hidden data tables');
+  assert(!analytics.includes('analytics-range-apply'), 'analytics range Apply button must be removed');
+  assert(!moduleSource.includes("getElementById('analytics-range-apply')"), 'analytics.js must not read the removed Apply button');
+  for (const marker of [
+    'rangePicker.pending',
+    'applyRange(preset.id, range.start, range.end)',
+    "applyRange('custom', start, end)",
+  ]) {
+    assert(moduleSource.includes(marker), `dynamic analytics range missing ${marker}`);
+  }
   const chartSource = stripComments(await readFile(path.join(jsDir, 'graphify.js'), 'utf8'));
   assert(chartSource.includes('chart-data-toggle'), 'charts must ship the Show data table disclosure');
   assert(moduleSource.includes("'stroke-dasharray'"), 'the donut arc must be an attribute, not a style');
