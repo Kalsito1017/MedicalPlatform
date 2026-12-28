@@ -301,7 +301,6 @@ const ANALYTICS_IDS = [
   'analytics-range-popover',
   'analytics-range-presets',
   'analytics-range-calendar',
-  'analytics-range-apply',
   'analytics-range-cancel',
   'analytics-range-clear',
   'analytics-range-error',
