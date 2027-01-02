@@ -819,6 +819,14 @@ await check('app chrome mobile header and settings drawer are wired', async () =
   ]) {
     assert(css.includes(marker), `mobile chrome CSS missing ${marker}`);
   }
+  assert(
+    !css.includes('.ai-viewport-page .site-nav.is-open'),
+    'AI Assistant must not override the shared mobile nav drawer positioning',
+  );
+  assert(
+    !/\.ai-viewport-page \.sidebar\s*\{[^}]*position:\s*relative/.test(css),
+    'AI Assistant must not override the shared mobile sidebar drawer layout',
+  );
 });
 
 await check('appointments.html: calendar, voice, and availability surfaces present', async () => {

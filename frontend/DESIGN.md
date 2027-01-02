@@ -150,7 +150,9 @@ headings 700 weight, tight leading.
   Collapses below 960px to a single compact sticky header (logo, search,
   notifications, Menu). Navigation, language, theme, profile and Sign out move
   into a slide-out drawer with a backdrop, Escape close and focus return; desktop
-  topbar controls remain unchanged above 959px. On touch widths, swiping right
+  topbar controls remain unchanged above 959px. The same drawer layout applies
+  on every shell page, including the AI Assistant page (no page-specific mobile
+  sidebar/nav overrides). On touch widths, swiping right
   from the reserved left edge gutter pulls the same drawer open (horizontal-first
   edge drag, ≥48px; vertical scrolls, text fields, tabs, horizontal scrollers and
   open dialogs keep their own gestures). The gesture uses the same overlay
