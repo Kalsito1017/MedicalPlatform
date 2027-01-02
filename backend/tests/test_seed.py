@@ -310,17 +310,50 @@ async def test_seed_utf8_names_roundtrip(db_engine) -> None:
 
 
 @pytest.mark.postgres
-async def test_seed_generates_passwords_once(db_engine) -> None:
-    await _clear_all(db_engine)
+async def test_seed_uses_easy_demo_passwords_by_default(db_engine) -> None:
+    """Synthetic demo accounts default to easy demo-only credentials.
 
+    Explicit non-placeholder env values still override the defaults; missing
+    and documented placeholder values resolve to the easy defaults.
+    """
+    from app.auth.passwords import verify_password
+
+    await _clear_all(db_engine)
     result = run_seed(extra_env={key: None for key in DEMO_PASSWORDS})
     assert result.returncode == 0, f"seed failed:\n{result.stdout}\n{result.stderr}"
-    assert "Set these in your .env" in result.stdout
-    for name in DEMO_PASSWORDS:
-        assert f"{name}=" in result.stdout
-        line = next(line for line in result.stdout.splitlines() if line.strip().startswith(f"{name}="))
-        generated = line.strip().split("=", 1)[1]
-        assert generated and result.stdout.count(generated) == 1
+    assert "Generated staff account passwords" not in result.stdout
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        for spec in SEED_SPEC.STAFF_SPECS:
+            user = await session.scalar(
+                sa.select(StaffUser).where(StaffUser.email == spec.default_email)
+            )
+            assert user is not None and user.password_hash
+            assert verify_password(user.password_hash, spec.default_password), (
+                f"{spec.display_name} must accept its easy demo password"
+            )
+            assert not verify_password(user.password_hash, "replace-me-at-seed-time")
+
+    await _clear_all(db_engine)
+    placeholder_env = {key: "replace-me-at-seed-time" for key in DEMO_PASSWORDS}
+    result = run_seed(extra_env=placeholder_env)
+    assert result.returncode == 0, f"seed failed:\n{result.stdout}\n{result.stderr}"
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        user = await session.scalar(
+            sa.select(StaffUser).where(StaffUser.email == _staff_email("doctor"))
+        )
+        assert user is not None and user.password_hash
+        assert verify_password(user.password_hash, "doctor123")
+
+    await _clear_all(db_engine)
+    result = run_seed(extra_env=DEMO_PASSWORDS)
+    assert result.returncode == 0, f"seed failed:\n{result.stdout}\n{result.stderr}"
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        user = await session.scalar(
+            sa.select(StaffUser).where(StaffUser.email == _staff_email("nurse"))
+        )
+        assert user is not None and user.password_hash
+        assert verify_password(user.password_hash, DEMO_PASSWORDS["DEMO_NURSE_PASSWORD"])
 
 
 @pytest.mark.postgres

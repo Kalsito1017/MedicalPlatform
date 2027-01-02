@@ -120,10 +120,13 @@ browser storage.
 
 - **argon2id** (via `argon2-cffi`) with library-default safe parameters (memory cost,
   time cost, parallelism tuned at implementation and recorded in code).
-- Only the hash is stored (`admin.staff_user.password_hash`). Plaintext passwords exist
-  only transiently at login/seed time and are never logged, echoed, or committed.
-- Demo account passwords are supplied at **seed time** via `DEMO_*` environment
-  variables (see `docs/Instructions.md`), never committed to the repository.
+- Only the hash is stored (`admin.staff_user.password_hash`). Plaintext passwords are
+  never logged, echoed, or persisted; they exist only transiently at login/seed time.
+- The three seeded synthetic demo accounts default to easy-to-type demo-only passwords
+  (`admin123`, `doctor123`, `nurse123`; see README). They can be overridden at **seed
+  time** via `DEMO_*` environment variables (see `docs/Instructions.md`). These defaults
+  are intentionally weak, are for synthetic demos only, and must never be reused with
+  real patient data or a real deployment.
 
 ### Sessions
 
@@ -133,6 +136,12 @@ browser storage.
   DELETE from carrying the cookie; top-level GET navigation is tolerated so links into
   the app work), **`Path=/`**.
 - Expiry: `SESSION_TTL_HOURS` (default 8). Expired sessions are rejected with `401`.
+- Concurrent sessions: each successful login creates an independent server-side
+  session. Signing in from another browser/device does not revoke sessions already
+  held for the same account (a login from the same browser rotates only its presented
+  pre-login session). Multiple people can therefore share one demo profile at the same
+  time; they see shared account state and audit rows attribute actions to that shared
+  account. Logging out revokes only the presented session.
 - Restart invalidation: `SESSION_INVALIDATE_ON_STARTUP=true` (default) revokes every
   active session before the app accepts traffic. Restarting the backend therefore
   forces every browser back to sign-in; sessions created after startup are unaffected.

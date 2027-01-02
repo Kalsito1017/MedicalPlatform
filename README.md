@@ -23,9 +23,6 @@
   <img src="./frontend/assets/images/og-medicore.png" alt="MediCore Clinical Platform: clinical intelligence, human care" width="720">
 </p>
 
-> [!WARNING]
-> **Synthetic demo data only. Not clinically validated and not a medical device.** MediCore is not for real patient data or clinical decisions. AI output is never a diagnosis, treatment recommendation, or validated clinical advice. Real patient use requires separate security, privacy, legal, clinical, and regulatory review.
-
 ## Why MediCore?
 
 Clinical AI is easy to demo and hard to make trustworthy.
@@ -146,15 +143,15 @@ The backend serves the static frontend at `http://localhost:8000` from the same 
 
 ## Demo accounts
 
-Credentials are never committed. They are seeded from the `DEMO_*` variables in your local `.env` at seed time.
+The three synthetic demo accounts default to easy-to-type, demo-only passwords (`admin123`, `doctor123`, `nurse123`). Override them with the `DEMO_*` variables in your local `.env` at seed time if needed. These intentionally weak values are for synthetic demos only — never use them for real patient data or a real deployment.
 
-| Account | Environment variables | Role | Scope |
-|---|---|---|---|
-| Doctor | `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | `doctor` | Clinical reads/writes, own calendar, messaging, AI |
-| Nurse | `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | `nurse` | Clinical reads, configurable patient registration, clinic scheduling, follow-ups and lab triage (Admin-configurable), staff messaging; no clinical-record edits, lab assignment or availability/export administration |
-| Admin | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | `clinical_admin` | All permissions, including staff, audit, logs and analytics |
+| Account | Email | Demo password | Environment override | Role | Scope |
+|---|---|---|---|---|---|
+| Doctor | `doctor@example.com` | `doctor123` | `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | `doctor` | Clinical reads/writes, own calendar, messaging, AI |
+| Nurse | `nurse@example.com` | `nurse123` | `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | `nurse` | Clinical reads, configurable patient registration, clinic scheduling, follow-ups and lab triage (Admin-configurable), staff messaging; no clinical-record edits, lab assignment or availability/export administration |
+| Admin | `admin@example.com` | `admin123` | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | `clinical_admin` | All permissions, including staff, audit, logs and analytics |
 
-Nobody can assign roles to themselves. The full matrix is in `docs/SECURITY.md`.
+Each sign-in creates an independent server-side session, so several people can use the same demo account concurrently from separate browsers/devices. They share that account's data and actions; signing out one browser does not sign out the others. Nobody can assign roles to themselves. The full matrix is in `docs/SECURITY.md`.
 
 ## Architecture
 

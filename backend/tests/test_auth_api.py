@@ -274,6 +274,60 @@ async def test_logout_requires_authentication(make_client) -> None:
 
 
 @pytest.mark.postgres
+async def test_same_account_supports_concurrent_sessions(
+    db_engine, make_client, make_user
+) -> None:
+    """Two people can use one profile at once from separate clients.
+
+    Each login gets an independent server-side session; logging out one client
+    revokes only its own token and leaves the other client signed in.
+    """
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.models import UserSession
+
+    account = await make_user(roles=("doctor",))
+    first = await make_client()
+    second = await make_client()
+    assert (await _login(first, account.email, account.password)).status_code == 200
+    assert (await _login(second, account.email, account.password)).status_code == 200
+
+    first_token = first.cookies.get("cap_session")
+    second_token = second.cookies.get("cap_session")
+    assert first_token and second_token and first_token != second_token
+    assert (await first.get(ME_URL)).status_code == 200
+    assert (await second.get(ME_URL)).status_code == 200
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        rows = (
+            await session.scalars(
+                select(UserSession).where(
+                    UserSession.user_id == account.id,
+                    UserSession.revoked_at.is_(None),
+                )
+            )
+        ).all()
+        assert len(rows) == 2
+
+    logout = await first.post(LOGOUT_URL, headers=csrf_headers(first))
+    assert logout.status_code == 204
+    assert (await first.get(ME_URL)).status_code == 401
+    assert (await second.get(ME_URL)).status_code == 200
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        rows = (
+            await session.scalars(
+                select(UserSession).where(
+                    UserSession.user_id == account.id,
+                    UserSession.revoked_at.is_(None),
+                )
+            )
+        ).all()
+        assert len(rows) == 1
+
+
+@pytest.mark.postgres
 async def test_session_cookie_rotates_on_login(make_client, make_user) -> None:
     account = await make_user(roles=("doctor",))
     client = await make_client()

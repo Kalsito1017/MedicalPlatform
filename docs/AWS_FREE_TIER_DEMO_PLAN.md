@@ -213,11 +213,11 @@ LLM_API_KEY=
 WHISPER_BASE_URL=http://speech:8080
 WHISPER_AUTH_MODE=none
 DEMO_ADMIN_EMAIL=admin@example.com
-DEMO_ADMIN_PASSWORD=<generated>
+DEMO_ADMIN_PASSWORD=admin123
 DEMO_DOCTOR_EMAIL=doctor@example.com
-DEMO_DOCTOR_PASSWORD=<generated>
+DEMO_DOCTOR_PASSWORD=doctor123
 DEMO_NURSE_EMAIL=nurse@example.com
-DEMO_NURSE_PASSWORD=<generated>
+DEMO_NURSE_PASSWORD=nurse123
 ```
 
 - `APP_ENV=production` only behind real HTTPS. On plain HTTP, use
