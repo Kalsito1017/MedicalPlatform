@@ -15046,6 +15046,11 @@ body.voice-modal-open {
     --mobile-header-height: calc(3.5rem + env(safe-area-inset-top));
   }
 
+  html,
+  body {
+    overscroll-behavior-x: none;
+  }
+
   .app-shell {
     display: flex;
     flex-direction: column;

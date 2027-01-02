@@ -100,7 +100,8 @@ export async function logout() {
   }
   // Per-tab response cache must never survive a user switch (or a sign-out).
   cache.clearCache();
-  window.location.assign(alreadyExpired ? 'index.html?expired=1' : 'index.html');
+  // Replace the protected page so Back/swipe-right cannot reopen a signed-in page.
+  window.location.replace(alreadyExpired ? 'index.html?expired=1' : 'index.html');
 }
 
 /**

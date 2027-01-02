@@ -672,7 +672,7 @@ await check('mobile chrome keeps one compact header and moves settings into the 
   assert(userArea.querySelector('.user-logout'), 'desktop must restore logout to the topbar');
 });
 
-await check('mobile edge swipe right pulls the navigation drawer open', async () => {
+await check('mobile right swipe pulls the navigation drawer open', async () => {
   const document = bootDom([
     {
       id: 'app-shell',
@@ -745,48 +745,37 @@ await check('mobile edge swipe right pulls the navigation drawer open', async ()
   await document.dispatch('touchend', { changedTouches: [{ clientX: 7, clientY: 280 }] });
   assert(!sidebar.classList.contains('is-open'), 'vertical edge drag must not open the drawer');
 
-  // A rightward swipe that starts away from the left edge must not open it.
+  // A short right swipe below the threshold must not open it.
   await document.dispatch('touchstart', {
     touches: [{ clientX: 120, clientY: 300 }],
     target: main,
   });
   await document.dispatch('touchmove', {
-    touches: [{ clientX: 260, clientY: 302 }],
+    touches: [{ clientX: 142, clientY: 302 }],
     preventDefault() {},
   });
-  await document.dispatch('touchend', { changedTouches: [{ clientX: 260, clientY: 302 }] });
-  assert(!sidebar.classList.contains('is-open'), 'mid-content swipe must not open the drawer');
+  await document.dispatch('touchend', { changedTouches: [{ clientX: 142, clientY: 302 }] });
+  assert(!sidebar.classList.contains('is-open'), 'short swipe must not open the drawer');
 
-  // A short edge swipe below the threshold must not open it.
-  await document.dispatch('touchstart', {
-    touches: [{ clientX: 8, clientY: 300 }],
-    target: main,
-  });
-  await document.dispatch('touchmove', {
-    touches: [{ clientX: 30, clientY: 302 }],
-    preventDefault() {},
-  });
-  await document.dispatch('touchend', { changedTouches: [{ clientX: 30, clientY: 302 }] });
-  assert(!sidebar.classList.contains('is-open'), 'short edge swipe must not open the drawer');
-
-  // A clear rightward edge swipe opens the drawer once and pushes overlay history.
+  // A clear rightward swipe from page content opens the drawer (mobile back
+  // gesture conflicts are avoided by not requiring an extreme-edge start).
   const baselineHistory = globalThis.history.length;
   let prevented = false;
   await document.dispatch('touchstart', {
-    touches: [{ clientX: 10, clientY: 300 }],
+    touches: [{ clientX: 120, clientY: 300 }],
     target: main,
   });
   await document.dispatch('touchmove', {
-    touches: [{ clientX: 20, clientY: 301 }],
+    touches: [{ clientX: 132, clientY: 301 }],
     preventDefault() { prevented = true; },
   });
   await document.dispatch('touchmove', {
-    touches: [{ clientX: 70, clientY: 302 }],
+    touches: [{ clientX: 210, clientY: 302 }],
     preventDefault() {},
   });
-  await document.dispatch('touchend', { changedTouches: [{ clientX: 70, clientY: 302 }] });
-  assert(prevented, 'horizontal edge swipe must prevent default scrolling');
-  assert(sidebar.classList.contains('is-open'), 'edge swipe right must open the drawer');
+  await document.dispatch('touchend', { changedTouches: [{ clientX: 210, clientY: 302 }] });
+  assert(prevented, 'horizontal right swipe must prevent default scrolling');
+  assert(sidebar.classList.contains('is-open'), 'right swipe must open the drawer');
   assert(backdrop.hidden === false, 'swipe-open must show the backdrop');
   assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'swipe-open must update aria-expanded');
   assertEqualLocal(document.getElementById('site-nav').classList.contains('is-open'), true, 'swipe-open must show the nav');
@@ -794,6 +783,19 @@ await check('mobile edge swipe right pulls the navigation drawer open', async ()
   await backdrop.dispatch('click');
   assert(!sidebar.classList.contains('is-open'), 'backdrop must close the swipe-opened drawer');
   assertEqualLocal(globalThis.history.length, baselineHistory, 'closing the swipe-opened drawer must consume its history entry');
+
+  // Edge swipes still work too.
+  await document.dispatch('touchstart', {
+    touches: [{ clientX: 10, clientY: 300 }],
+    target: main,
+  });
+  await document.dispatch('touchmove', {
+    touches: [{ clientX: 70, clientY: 302 }],
+    preventDefault() {},
+  });
+  await document.dispatch('touchend', { changedTouches: [{ clientX: 70, clientY: 302 }] });
+  assert(sidebar.classList.contains('is-open'), 'edge swipe right must open the drawer');
+  await backdrop.dispatch('click');
 
   // Pointer-based mouse drag also works on a narrow window (emulated touch / desktop narrow).
   await document.dispatch('pointerdown', {
@@ -824,7 +826,7 @@ await check('mobile edge swipe right pulls the navigation drawer open', async ()
     preventDefault() {},
   });
   await document.dispatch('touchend', { changedTouches: [{ clientX: 90, clientY: 302 }] });
-  assert(!sidebar.classList.contains('is-open'), 'desktop width must not open the drawer on edge swipe');
+  assert(!sidebar.classList.contains('is-open'), 'desktop width must not open the drawer on right swipe');
 });
 
 report();

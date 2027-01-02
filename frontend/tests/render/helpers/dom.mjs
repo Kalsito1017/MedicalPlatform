@@ -36,10 +36,14 @@ export function bootDom(ids) {
   fixture(document, ids);
   globalThis.location.pathname = '/page.html';
   globalThis.location.redirectedTo = null;
+  globalThis.location.replacedTo = null;
+  globalThis.location.assignedTo = null;
   globalThis.location.replace = (url) => {
+    globalThis.location.replacedTo = url;
     globalThis.location.redirectedTo = url;
   };
   globalThis.location.assign = (url) => {
+    globalThis.location.assignedTo = url;
     globalThis.location.redirectedTo = url;
   };
   return document;

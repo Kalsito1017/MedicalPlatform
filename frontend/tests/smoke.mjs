@@ -803,7 +803,7 @@ await check('app chrome mobile header and settings drawer are wired', async () =
     'mobile-menu-button',
     'moveTo(',
     'wireMobileNavSwipe',
-    'SWIPE_EDGE_PX',
+    'SWIPE_OPEN_PX',
   ]) {
     assert(uiSource.includes(marker), `mobile chrome missing ${marker}`);
   }

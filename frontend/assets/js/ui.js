@@ -1539,15 +1539,13 @@ function wireNavToggle() {
   wireMobileNavSwipe({ toggle, nav, sidebar, openDrawer });
 }
 
-// Edge-swipe to open the mobile navigation drawer. Only a touch press that
-// starts in the reserved left gutter (see DESIGN.md "Safe triangle") and moves
-// rightward opens the drawer; vertical scrolls, text fields and horizontal
-// scrollers keep their own gestures. Touch uses Touch Events with a non-passive
-// move listener so the page cannot start scrolling mid-swipe; mouse/pen use
-// Pointer Events, and the drawer opens only after a clear horizontal gesture.
+// Right-swipe to open the mobile navigation drawer. A clear horizontal swipe
+// starting anywhere on page content opens the drawer; vertical scrolls, text
+// fields, tabs, horizontal scrollers and open dialogs keep their own gestures.
+// Touch uses Touch Events with a non-passive move listener so the page cannot
+// start scrolling mid-swipe; mouse/pen use Pointer Events.
 function wireMobileNavSwipe({ toggle, openDrawer }) {
   if (typeof document === 'undefined') return;
-  const SWIPE_EDGE_PX = 32;
   const SWIPE_SLOP_PX = 8;
   const SWIPE_OPEN_PX = 48;
   const IGNORE_TARGET = [
@@ -1568,7 +1566,7 @@ function wireMobileNavSwipe({ toggle, openDrawer }) {
 
   const start = (clientX, clientY, target, source, pointerId = null) => {
     if (!isMobile() || isOpen() || hasOpenDialog() || isIgnoredTarget(target)) return;
-    if (!Number.isFinite(clientX) || clientX > SWIPE_EDGE_PX) return;
+    if (!Number.isFinite(clientX)) return;
     gesture = { startX: clientX, startY: clientY, axis: null, source, pointerId };
   };
   const horizontalIntent = (clientX, clientY) => {
