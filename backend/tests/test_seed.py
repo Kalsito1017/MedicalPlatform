@@ -310,50 +310,104 @@ async def test_seed_utf8_names_roundtrip(db_engine) -> None:
 
 
 @pytest.mark.postgres
-async def test_seed_uses_easy_demo_passwords_by_default(db_engine) -> None:
-    """Synthetic demo accounts default to easy demo-only credentials.
+async def test_seed_demo_passwords_and_generated_admin_fallback(db_engine) -> None:
+    """Doctor/Nurse keep easy defaults; Admin comes from env or a 64-char token.
 
-    Explicit non-placeholder env values still override the defaults; missing
-    and documented placeholder values resolve to the easy defaults.
+    Missing/placeholder env values generate a 64-character Admin password once;
+    explicit non-placeholder env values override every demo account.
     """
     from app.auth.passwords import verify_password
+
+    def generated_admin_password(stdout: str) -> str:
+        lines = [
+            line.strip()
+            for line in stdout.splitlines()
+            if line.strip().startswith("DEMO_ADMIN_PASSWORD=")
+        ]
+        assert len(lines) == 1
+        password = lines[0].split("=", 1)[1]
+        assert len(password) == 64 and all(c in "0123456789abcdef" for c in password)
+        assert stdout.count(password) == 1
+        return password
 
     await _clear_all(db_engine)
     result = run_seed(extra_env={key: None for key in DEMO_PASSWORDS})
     assert result.returncode == 0, f"seed failed:\n{result.stdout}\n{result.stderr}"
-    assert "Generated staff account passwords" not in result.stdout
-
+    generated_admin = generated_admin_password(result.stdout)
     async with AsyncSession(db_engine, expire_on_commit=False) as session:
-        for spec in SEED_SPEC.STAFF_SPECS:
-            user = await session.scalar(
-                sa.select(StaffUser).where(StaffUser.email == spec.default_email)
-            )
-            assert user is not None and user.password_hash
-            assert verify_password(user.password_hash, spec.default_password), (
-                f"{spec.display_name} must accept its easy demo password"
-            )
-            assert not verify_password(user.password_hash, "replace-me-at-seed-time")
+        admin = await session.scalar(
+            sa.select(StaffUser).where(StaffUser.email == _staff_email("clinical_admin"))
+        )
+        doctor = await session.scalar(
+            sa.select(StaffUser).where(StaffUser.email == _staff_email("doctor"))
+        )
+        nurse = await session.scalar(
+            sa.select(StaffUser).where(StaffUser.email == _staff_email("nurse"))
+        )
+        assert admin is not None and admin.password_hash
+        assert verify_password(admin.password_hash, generated_admin)
+        assert not verify_password(admin.password_hash, "admin123")
+        assert doctor is not None and doctor.password_hash
+        assert verify_password(doctor.password_hash, "doctor123")
+        assert nurse is not None and nurse.password_hash
+        assert verify_password(nurse.password_hash, "nurse123")
 
     await _clear_all(db_engine)
     placeholder_env = {key: "replace-me-at-seed-time" for key in DEMO_PASSWORDS}
     result = run_seed(extra_env=placeholder_env)
     assert result.returncode == 0, f"seed failed:\n{result.stdout}\n{result.stderr}"
+    placeholder_admin = generated_admin_password(result.stdout)
     async with AsyncSession(db_engine, expire_on_commit=False) as session:
-        user = await session.scalar(
+        admin = await session.scalar(
+            sa.select(StaffUser).where(StaffUser.email == _staff_email("clinical_admin"))
+        )
+        doctor = await session.scalar(
             sa.select(StaffUser).where(StaffUser.email == _staff_email("doctor"))
         )
-        assert user is not None and user.password_hash
-        assert verify_password(user.password_hash, "doctor123")
+        assert admin is not None and admin.password_hash
+        assert verify_password(admin.password_hash, placeholder_admin)
+        assert doctor is not None and doctor.password_hash
+        assert verify_password(doctor.password_hash, "doctor123")
 
     await _clear_all(db_engine)
     result = run_seed(extra_env=DEMO_PASSWORDS)
     assert result.returncode == 0, f"seed failed:\n{result.stdout}\n{result.stderr}"
+    assert "Generated staff account passwords" not in result.stdout
     async with AsyncSession(db_engine, expire_on_commit=False) as session:
-        user = await session.scalar(
+        admin = await session.scalar(
+            sa.select(StaffUser).where(StaffUser.email == _staff_email("clinical_admin"))
+        )
+        nurse = await session.scalar(
             sa.select(StaffUser).where(StaffUser.email == _staff_email("nurse"))
         )
-        assert user is not None and user.password_hash
-        assert verify_password(user.password_hash, DEMO_PASSWORDS["DEMO_NURSE_PASSWORD"])
+        assert admin is not None and admin.password_hash
+        assert verify_password(admin.password_hash, DEMO_PASSWORDS["DEMO_ADMIN_PASSWORD"])
+        assert nurse is not None and nurse.password_hash
+        assert verify_password(nurse.password_hash, DEMO_PASSWORDS["DEMO_NURSE_PASSWORD"])
+
+
+def test_admin_password_migration_reads_env_and_skips_placeholders(monkeypatch) -> None:
+    import importlib.util
+
+    path = REPO_ROOT / "backend" / "migrations" / "versions" / "b8c9d0e1f2a3_apply_admin_password_from_env.py"
+    spec = importlib.util.spec_from_file_location("admin_password_migration", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    for value in (None, "", "admin123", "replace-me-at-seed-time"):
+        if value is None:
+            monkeypatch.delenv("DEMO_ADMIN_PASSWORD", raising=False)
+        else:
+            monkeypatch.setenv("DEMO_ADMIN_PASSWORD", value)
+        assert module._configured_admin_credentials() is None
+
+    monkeypatch.setenv("DEMO_ADMIN_EMAIL", "Admin@Example.com")
+    monkeypatch.setenv("DEMO_ADMIN_PASSWORD", "test-only-admin-64-character-value")
+    assert module._configured_admin_credentials() == (
+        "admin@example.com",
+        "test-only-admin-64-character-value",
+    )
 
 
 @pytest.mark.postgres

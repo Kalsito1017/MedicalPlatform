@@ -85,15 +85,18 @@ demo doctor, respecting working hours and avoiding conflicting slots. Re-running
 the same day does not duplicate the target set.
 
 Staff accounts come from DEMO_* environment variables (see .env.example). The
-three synthetic demo accounts default to easy-to-type demo-only passwords
-(admin123 / doctor123 / nurse123) when DEMO_*_PASSWORD is missing, blank, or a
-documented placeholder; explicit non-placeholder values override the defaults.
-These credentials are intentionally weak and must never be used for real data.
+synthetic Doctor and Nurse demo accounts default to easy-to-type demo-only
+passwords (doctor123 / nurse123) when DEMO_*_PASSWORD is missing, blank, or a
+documented placeholder; explicit non-placeholder values override them. The
+Admin account always uses the configured DEMO_ADMIN_PASSWORD, or generates a
+random 64-character hex password printed once when none is configured. These
+demo credentials must never be used for real data.
 """
 from __future__ import annotations
 
 import asyncio
 import random
+import secrets
 import sys
 import uuid
 from collections import defaultdict
@@ -177,16 +180,17 @@ class StaffSpec:
     email_attr: str
     password_attr: str
     env_password_name: str
-    default_password: str
+    default_password: str | None
 
 
 # Display names are realistic Bulgarian names with professional titles where
 # natural; emails stay ASCII (they are machine identifiers + login handles).
-# The default passwords are intentionally weak demo-only values; override them
-# with DEMO_*_PASSWORD when the synthetic demo needs different credentials.
+# The Doctor/Nurse defaults are intentionally weak demo-only values; the Admin
+# default is None so it must come from DEMO_ADMIN_PASSWORD or a generated
+# 64-character fallback (never the easy shared password).
 STAFF_SPECS: tuple[StaffSpec, ...] = (
     StaffSpec("clinical_admin", "Системен Администратор", "admin@example.com",
-              "demo_admin_email", "demo_admin_password", "DEMO_ADMIN_PASSWORD", "admin123"),
+              "demo_admin_email", "demo_admin_password", "DEMO_ADMIN_PASSWORD", None),
     StaffSpec("doctor", "Д-р Георги Иванов", "doctor@example.com",
               "demo_doctor_email", "demo_doctor_password", "DEMO_DOCTOR_PASSWORD", "doctor123"),
     StaffSpec("nurse", "Мария Николова", "nurse@example.com",
@@ -194,15 +198,16 @@ STAFF_SPECS: tuple[StaffSpec, ...] = (
 )
 
 _DEMO_PASSWORD_PLACEHOLDERS = frozenset(
-    {"replace-me", "replace-me-at-seed-time", "change-me", "changeme"}
+    {"admin123", "replace-me", "replace-me-at-seed-time", "change-me", "changeme"}
 )
 
 
-def resolve_demo_password(spec: StaffSpec, settings: object) -> str:
+def resolve_demo_password(spec: StaffSpec, settings: object) -> str | None:
     """Resolve the seed password for one synthetic demo account.
 
-    Blank values and documented placeholders fall back to the easy demo-only
-    default; an explicit non-placeholder value is preserved.
+    Blank values and documented placeholders fall back to the spec default
+    (None for Admin, meaning generate a strong one-time password); an explicit
+    non-placeholder value is preserved.
     """
     configured = getattr(settings, spec.password_attr)
     raw = configured.get_secret_value().strip() if configured is not None else ""
@@ -771,6 +776,7 @@ class Summary:
     created: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     existing: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     backfilled: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    generated_passwords: dict[str, str] = field(default_factory=dict)
 
     def bump(self, entity: str, *, created: bool) -> None:
         if created:
@@ -842,6 +848,9 @@ async def seed_staff(
 
         user = await session.scalar(select(StaffUser).where(StaffUser.email == email))
         if user is None:
+            if plain_password is None:
+                plain_password = secrets.token_hex(32)
+                summary.generated_passwords[spec.env_password_name] = plain_password
             user = StaffUser(
                 id=demo_id("staff", email),
                 email=email,
@@ -2460,6 +2469,12 @@ def main() -> int:
         for entity in sorted(summary.backfilled):
             print(f"  {entity}: {summary.backfilled[entity]} backfilled")
 
+    if summary.generated_passwords:
+        print()
+        print("Generated staff account passwords (shown ONCE, never written to disk or logs).")
+        print("Set these in your .env so they stay stable across re-seeds:")
+        for name, value in summary.generated_passwords.items():
+            print(f"  {name}={value}")
     return 0
 
 

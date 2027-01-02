@@ -143,13 +143,13 @@ The backend serves the static frontend at `http://localhost:8000` from the same 
 
 ## Demo accounts
 
-The three synthetic demo accounts default to easy-to-type, demo-only passwords (`admin123`, `doctor123`, `nurse123`). Override them with the `DEMO_*` variables in your local `.env` at seed time if needed. These intentionally weak values are for synthetic demos only — never use them for real patient data or a real deployment.
+The shared synthetic Doctor and Nurse demo accounts use easy-to-type, demo-only passwords (`doctor123`, `nurse123`). The Admin account requires a strong password supplied through `DEMO_ADMIN_PASSWORD` in your local `.env` (a random 64-character hex password is generated if unset during a fresh seed); secrets are never committed. Override the demo values with `DEMO_*` variables at seed time as needed. These values are for synthetic demos only — never use them for real patient data or a real deployment.
 
 | Account | Email | Demo password | Environment override | Role | Scope |
 |---|---|---|---|---|---|
 | Doctor | `doctor@example.com` | `doctor123` | `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | `doctor` | Clinical reads/writes, own calendar, messaging, AI |
 | Nurse | `nurse@example.com` | `nurse123` | `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | `nurse` | Clinical reads, configurable patient registration, clinic scheduling, follow-ups and lab triage (Admin-configurable), staff messaging; no clinical-record edits, lab assignment or availability/export administration |
-| Admin | `admin@example.com` | `admin123` | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | `clinical_admin` | All permissions, including staff, audit, logs and analytics |
+| Admin | `admin@example.com` | Set in `.env` (`DEMO_ADMIN_PASSWORD`) | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | `clinical_admin` | All permissions, including staff, audit, logs and analytics |
 
 Each sign-in creates an independent server-side session, so several people can use the same demo account concurrently from separate browsers/devices. They share that account's data and actions; signing out one browser does not sign out the others. Nobody can assign roles to themselves. The full matrix is in `docs/SECURITY.md`.
 

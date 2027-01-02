@@ -264,15 +264,16 @@ will be saved in shell history.
 ## 6. Create the `.env` file
 
 The app reads secrets and configuration from the repository-root `.env`. It is
-gitignored. Generate fresh values for the infrastructure secrets; the synthetic
-demo accounts use intentionally easy demo-only passwords (`admin123`,
-`doctor123`, `nurse123`) unless you override them.
+gitignored. Generate fresh values for the infrastructure secrets and Admin
+demo account. The shared synthetic Doctor/Nurse demo accounts use intentionally
+easy demo-only passwords (`doctor123`, `nurse123`) unless you override them.
 
 ```bash
 cd ~/MedicalPlatform
 
 APP_SECRET_KEY=$(openssl rand -base64 48)
 POSTGRES_PASSWORD=$(openssl rand -hex 24) # security-check-allow: generated at deploy time, not a literal secret
+ADMIN_PASSWORD=$(openssl rand -hex 32)
 
 cat > .env <<EOF
 APP_ENV=development
@@ -316,7 +317,7 @@ VOICE_MAX_DURATION_SECONDS=60
 VOICE_FFMPEG_TIMEOUT_SECONDS=30
 
 DEMO_ADMIN_EMAIL=admin@example.com
-DEMO_ADMIN_PASSWORD=admin123
+DEMO_ADMIN_PASSWORD=${ADMIN_PASSWORD}
 DEMO_DOCTOR_EMAIL=doctor@example.com
 DEMO_DOCTOR_PASSWORD=doctor123
 DEMO_NURSE_EMAIL=nurse@example.com
@@ -348,6 +349,9 @@ Notes:
   `large-v3` needs roughly 8 GB of RAM and is not the demo default.
 - The demo passwords are in `.env`. Open it with `nano .env` or
   `grep DEMO_ .env` when you need to sign in. Do not share or commit them.
+- If `DEMO_ADMIN_PASSWORD` contains `$`, wrap the value in single quotes in
+  `.env` (for example `DEMO_ADMIN_PASSWORD='…'`) so Docker Compose passes it
+  literally instead of treating `$…` as variable expansion.
 
 ### 6.1 LLM API key: backend secret only (optional)
 
