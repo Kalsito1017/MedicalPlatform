@@ -33,9 +33,9 @@ logger = logging.getLogger(__name__)
 
 OPERATIONAL_RETENTION_DAYS = 7
 MAX_LOG_RANGE_DAYS = 7
-MAX_LOG_LIMIT = 100
+MAX_LOG_LIMIT = 300
 MAX_LOG_OFFSET = 500
-REPLAY_LIMIT = 200
+REPLAY_LIMIT = 300
 
 
 def _iso_utc(value: datetime) -> str:

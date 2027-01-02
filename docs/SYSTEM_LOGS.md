@@ -117,7 +117,7 @@ Endpoint: `GET /api/v1/admin/logs/stream` (same filters as history).
 2. The generator subscribes to the bounded in-process bus **before** running the
    replay query, so an event committed during replay is not lost.
 3. Replay reads persisted audit + operational rows after the cursor
-   (`last_event_id` query parameter or `Last-Event-ID` header), bounded to 200
+   (`last_event_id` query parameter or `Last-Event-ID` header), bounded to 300
    matching events, delivered chronologically. No cursor → the most recent events in the selected
    window.
 4. Live frames use:
@@ -143,9 +143,14 @@ Endpoint: `GET /api/v1/admin/logs/stream` (same filters as history).
 
 Browser reconnection: the client keeps the last received event id, closes a
 failed `EventSource`, and reconnects with exponential backoff (1 s → 30 s
-cap), passing `last_event_id`; deduplication prevents repeated lines. When the
-page is paused or scrolled up, incoming events continue to arrive and are
-buffered in the browser (max 500), with a “N new events — Resume” indicator.
+cap), passing `last_event_id`; deduplication prevents repeated lines. Relative
+periods omit fixed `start`/`end` on the stream so a reconnect stays a rolling
+window (custom ranges keep their historical bound). A 2-second incremental
+polling fallback also reads `/api/v1/admin/logs` from the newest known event
+onward, merging by event ID; this keeps the feed updating smoothly even when a
+proxy buffers or drops the SSE connection. When the page is paused or scrolled
+up, incoming events continue to arrive and are buffered in the browser (max
+300), with a “N new events — Resume” indicator.
 
 ## 5. Historical queries and filters
 
@@ -163,7 +168,8 @@ buffered in the browser (max 500), with a “N new events — Resume” indicato
 - `q`: bounded search over event type, resource type/reference, request id and
   approved flat metadata values (`language`, `model`,
   `provider`, `status`, `error_code`, `tool`, `duration_ms`, etc.).
-- `limit` 1–100 (default 50), `offset` 0–500.
+- `limit` 1–300 (default 50), `offset` 0–500. The System Logs page loads up to
+  300 history rows and retains the latest 300 events in its live client buffer.
 
 Counters (`total`, `info`, `success`, `warning`, `error`, `security`) come from
 grouped SQL over both sources for the **whole selected filtered period**, not
@@ -221,7 +227,8 @@ as text nodes — never `innerHTML` — and remains under the existing CSP.
 - Clear View (browser-only, behind an “Are you sure?” confirmation that states
   persisted records are not deleted), Copy visible, bounded CSV export of the
   currently loaded filtered rows, and event details dialog;
-- bounded client buffer (500 events) and an accessible event-details view.
+- bounded client buffer (300 events), 2-second polling freshness fallback, and
+  an accessible event-details view.
 
 The page is a normal messaging-style activity conversation, matching the
 MediCore light/dark theme rather than a fixed dark terminal. It behaves like a

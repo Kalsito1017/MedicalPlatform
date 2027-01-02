@@ -1038,8 +1038,17 @@ await check('system logs filters apply dynamically without an Apply button', asy
     !source.includes('Connected to the live system log stream.'),
     'System Logs must not render the removed connected status line',
   );
-  for (const marker of ['FILTER_DEBOUNCE_MS', 'scheduleFilters', 'filterSeq']) {
-    assert(source.includes(marker), `dynamic System Logs filters missing ${marker}`);
+  for (const marker of [
+    'FILTER_DEBOUNCE_MS',
+    'scheduleFilters',
+    'filterSeq',
+    'MAX_CLIENT_EVENTS = 300',
+    'HISTORY_LIMIT = 300',
+    'LIVE_POLL_MS',
+    'scheduleLivePolling',
+    'liveStreamQuery',
+  ]) {
+    assert(source.includes(marker), `dynamic System Logs filters/live updates missing ${marker}`);
   }
   assert(source.includes("'logs-severity', 'logs-category', 'logs-outcome'"), 'select filters must apply on change');
   assert(source.includes("'logs-actor', 'logs-event-type', 'logs-request-id', 'logs-search'"), 'text filters must be debounced');

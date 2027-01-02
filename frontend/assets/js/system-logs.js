@@ -12,7 +12,9 @@ import * as commandMenu from './command-menu.js?v=20261109j';
 import * as toast from './toast.js';
 import * as ui from './ui.js';
 
-const MAX_CLIENT_EVENTS = 500;
+const MAX_CLIENT_EVENTS = 300;
+const HISTORY_LIMIT = 300;
+const LIVE_POLL_MS = 2000;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
 const FILTER_DEBOUNCE_MS = 250;
@@ -50,6 +52,8 @@ const state = {
   filters: null,
   filterTimer: null,
   filterSeq: 0,
+  range: '15m',
+  periodMinutes: 15,
   lastEventId: null,
   autoScroll: true,
   paused: false,
@@ -59,6 +63,8 @@ const state = {
   reconnectAttempt: 0,
   lastConnected: null,
   manualClose: false,
+  pollTimer: null,
+  pollInFlight: false,
   timezone: 'UTC',
   timeFormat: makeTimeFormat('UTC'),
 };
@@ -487,6 +493,17 @@ function scheduleReconnect(query) {
   }, delay);
 }
 
+function liveStreamQuery(query) {
+  const next = { ...query };
+  // Relative ranges are rolling windows on the server: never pin them to the
+  // page-load end time, or a reconnect would reject every newer live event.
+  if (state.range !== 'custom') {
+    delete next.start;
+    delete next.end;
+  }
+  return next;
+}
+
 function openStream(query) {
   if (typeof EventSource !== 'function') {
     setConnection('disconnected', 'Disconnected');
@@ -496,7 +513,7 @@ function openStream(query) {
   closeStream();
   state.manualClose = false;
   setConnection('reconnecting', 'Connecting…');
-  const streamQuery = { ...query };
+  const streamQuery = liveStreamQuery(query);
   if (state.lastEventId) streamQuery.last_event_id = state.lastEventId;
   const stream = new EventSource(api.buildUrl('/admin/logs/stream', streamQuery));
   state.stream = stream;
@@ -520,6 +537,7 @@ function openStream(query) {
   });
   stream.addEventListener('auth_expired', () => {
     if (state.stream !== stream) return;
+    stopLivePolling();
     closeStream();
     setConnection('disconnected', 'Disconnected');
     setStatus('The session expired. Reload the page to reconnect.');
@@ -533,6 +551,69 @@ function openStream(query) {
     setStatus('The live stream was interrupted. Reconnecting with bounded backoff.');
     scheduleReconnect(query);
   };
+}
+
+function latestKnownEvent() {
+  return state.events.length ? state.events[state.events.length - 1] : null;
+}
+
+async function pollLiveOnce() {
+  if (state.pollInFlight || !state.filters || state.range === 'custom') return;
+  const seq = state.filterSeq;
+  const base = state.filters;
+  state.pollInFlight = true;
+  try {
+    const now = new Date();
+    const latest = latestKnownEvent();
+    const start = latest
+      ? latest.timestamp
+      : new Date(now.getTime() - state.periodMinutes * 60000).toISOString();
+    const page = await api.get('/admin/logs', {
+      ...base,
+      start,
+      end: now.toISOString(),
+      limit: HISTORY_LIMIT,
+      offset: 0,
+    });
+    if (seq !== state.filterSeq) return;
+    if (page.timezone) setTimezone(page.timezone);
+    const items = Array.isArray(page.items) ? [...page.items].reverse() : [];
+    let newest = null;
+    for (const event of items) {
+      if (!event || !event.id) continue;
+      if (!newest || compareEvents(event, newest) > 0) newest = event;
+      addEvent(event);
+    }
+    const currentLatest = latestKnownEvent();
+    if (newest && newest.id && (!currentLatest || compareEvents(newest, currentLatest) >= 0)) {
+      state.lastEventId = newest.id;
+    }
+  } catch {
+    // Polling is a best-effort freshness fallback. The SSE status badge owns
+    // the visible connection/reconnect state.
+  } finally {
+    state.pollInFlight = false;
+  }
+}
+
+function stopLivePolling() {
+  if (state.pollTimer) {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = null;
+  }
+  state.pollInFlight = false;
+}
+
+function scheduleLivePolling() {
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+  state.pollTimer = null;
+  if (!state.filters || state.range === 'custom') return;
+  state.pollTimer = setTimeout(async () => {
+    state.pollTimer = null;
+    await pollLiveOnce();
+    if (state.filters && state.range !== 'custom') scheduleLivePolling();
+  }, LIVE_POLL_MS);
+  if (state.pollTimer && typeof state.pollTimer.unref === 'function') state.pollTimer.unref();
 }
 
 function localInputValue(date) {
@@ -549,6 +630,9 @@ function showFilterError(message) {
 
 function buildQuery() {
   const range = document.getElementById('logs-range')?.value || '15m';
+  state.range = range;
+  state.periodMinutes =
+    range === '15m' ? 15 : range === '1h' ? 60 : range === '24h' ? 1440 : 10080;
   const end = new Date();
   let start;
   if (range === 'custom') {
@@ -569,8 +653,7 @@ function buildQuery() {
       return null;
     }
   } else {
-    const minutes = range === '15m' ? 15 : range === '1h' ? 60 : range === '24h' ? 1440 : 10080;
-    start = new Date(end.getTime() - minutes * 60000);
+    start = new Date(end.getTime() - state.periodMinutes * 60000);
   }
   const actor = document.getElementById('logs-actor')?.value.trim() || '';
   if (actor && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actor)) {
@@ -614,9 +697,10 @@ async function loadStaffDirectory() {
 async function loadHistory(query, seq = state.filterSeq) {
   const terminal = document.getElementById('logs-terminal');
   if (!terminal) return;
+  stopLivePolling();
   setStatus('Loading historical events.');
   try {
-    const page = await api.get('/admin/logs', { ...query, limit: 100, offset: 0 });
+    const page = await api.get('/admin/logs', { ...query, limit: HISTORY_LIMIT, offset: 0 });
     if (seq !== state.filterSeq) return;
     if (page.timezone) setTimezone(page.timezone);
     state.events = [];
@@ -635,8 +719,10 @@ async function loadHistory(query, seq = state.filterSeq) {
     }
     setStatus(`${count(page.total)} matching event${count(page.total) === 1 ? '' : 's'} in the selected period.`);
     openStream(query);
+    scheduleLivePolling();
   } catch (error) {
     if (seq !== state.filterSeq) return;
+    stopLivePolling();
     setConnection('disconnected', 'Disconnected');
     ui.renderErrorState(terminal, error, {
       describe: api.describeApiError,
@@ -656,6 +742,7 @@ function applyFilters() {
   state.filterSeq += 1;
   const seq = state.filterSeq;
   state.filters = query;
+  stopLivePolling();
   closeStream();
   state.events = [];
   state.seen = new Set();
@@ -872,6 +959,7 @@ ui.onReady(async () => {
   if (loading) loading.hidden = true;
   applyFilters();
   window.addEventListener('beforeunload', () => {
+    stopLivePolling();
     closeStream();
   });
 });

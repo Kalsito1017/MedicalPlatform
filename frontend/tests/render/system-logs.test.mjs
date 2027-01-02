@@ -1,10 +1,10 @@
 // system logs render-path scenarios.
 import { assert, assertContains, assertEqualLocal, check, report } from './helpers/harness.mjs';
-import { bootDom, clickButton, freshPage, settle, textOf } from './helpers/dom.mjs';
+import { bootDom, clickButton, dispatchWindowEvent, freshPage, settle, textOf } from './helpers/dom.mjs';
 import { makeFetch } from './helpers/fetch.mjs';
 import { CHROME_IDS } from './helpers/fixtures/core.mjs';
 import { CLIN_ADMIN, DOCTOR, NURSE } from './helpers/fixtures/staff.mjs';
-import { SYSTEM_LOGS_PAGE, SYSTEM_LOG_IDS, SYSTEM_LOG_STAFF } from './helpers/fixtures/system-logs.mjs';
+import { SYSTEM_LOGS_PAGE, SYSTEM_LOG_EVENT, SYSTEM_LOG_IDS, SYSTEM_LOG_STAFF } from './helpers/fixtures/system-logs.mjs';
 
 await check('system logs render history, stats, filters, clear, and deny non-admins', async () => {
   const calls = [];
@@ -94,6 +94,7 @@ await check('system logs render history, stats, filters, clear, and deny non-adm
   assert(document.getElementById('logs-empty'), 'clear view must leave a replaceable empty marker');
   assertContains(textOf(document.getElementById('logs-status')), 'Persisted backend events were not deleted', 'clear view must announce that backend events remain');
   assertEqualLocal(calls.length, beforeClear, 'clear view must not call the backend or delete events');
+  dispatchWindowEvent('beforeunload');
 
   for (const user of [DOCTOR, NURSE]) {
     const deniedCalls = [];
@@ -104,6 +105,105 @@ await check('system logs render history, stats, filters, clear, and deny non-adm
     assertContains(textOf(denied.getElementById('page-body')), 'You do not have permission', `${user.roles[0]} denial missing`);
     assert(!textOf(denied.getElementById('site-nav')).includes('System Logs'), `${user.roles[0]} must not see System Logs`);
     assert(!deniedCalls.some((call) => call.url.includes('/admin/logs')), `${user.roles[0]} must not fetch logs`);
+  }
+});
+
+await check('system logs update live through SSE and incremental polling with 300-row pages', async () => {
+  const calls = [];
+  const initialPage = { ...SYSTEM_LOGS_PAGE, limit: 300 };
+  const liveEvent = {
+    ...SYSTEM_LOG_EVENT,
+    id: 'audit:22222222-2222-2222-2222-222222222222',
+    timestamp: '2026-11-09T10:00:01.000000Z',
+    severity: 'success',
+    category: 'auth',
+    event_type: 'auth.login.success',
+    description: 'Signed in successfully',
+  };
+  const polledEvent = {
+    ...SYSTEM_LOG_EVENT,
+    id: 'op:33333333-3333-3333-3333-333333333333',
+    timestamp: '2026-11-09T10:00:02.000000Z',
+    severity: 'info',
+    category: 'patients',
+    event_type: 'patient.summary.read',
+    description: 'Patient summary viewed',
+  };
+  let listCount = 0;
+  const routes = [{
+    method: 'GET',
+    match: /\/admin\/logs$/,
+    response: () => {
+      listCount += 1;
+      if (listCount === 1) return initialPage;
+      return {
+        ...initialPage,
+        items: [polledEvent],
+        total: 3,
+        counts: { total: 3, info: 2, success: 1, warning: 0, error: 0, security: 0 },
+      };
+    },
+  }];
+  globalThis.fetch = makeFetch({
+    me: CLIN_ADMIN,
+    calls,
+    routes,
+    staff: SYSTEM_LOG_STAFF,
+  });
+  const instances = [];
+  class FakeEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = {};
+      this.closed = false;
+      instances.push(this);
+    }
+    addEventListener(type, handler) {
+      (this.listeners[type] = this.listeners[type] || []).push(handler);
+    }
+    close() {
+      this.closed = true;
+    }
+    emit(type, payload, lastEventId) {
+      for (const handler of this.listeners[type] || []) {
+        handler({ data: JSON.stringify(payload), lastEventId });
+      }
+    }
+  }
+  const previousEventSource = globalThis.EventSource;
+  globalThis.EventSource = FakeEventSource;
+  const document = bootDom([...CHROME_IDS, ...SYSTEM_LOG_IDS]);
+  try {
+    await freshPage('system-logs.js');
+    await settle();
+
+    const historyCall = calls.find((call) => /\/admin\/logs(\?|$)/.test(call.url));
+    assert(historyCall, 'history request missing');
+    assertContains(historyCall.url, 'limit=300', 'history must request 300 rows');
+    assertEqualLocal(instances.length, 1, 'SSE stream must open');
+    assertContains(instances[0].url, '/admin/logs/stream', 'stream URL missing');
+    assert(
+      !instances[0].url.includes('start=') && !instances[0].url.includes('end='),
+      'relative-period stream must not pin the page-load start/end window',
+    );
+
+    assertContains(textOf(document.getElementById('logs-terminal')), 'patient.read', 'history event missing');
+    instances[0].emit('system', liveEvent, liveEvent.id);
+    await settle();
+    assertContains(textOf(document.getElementById('logs-terminal')), 'Signed in successfully', 'SSE live event missing');
+    assertEqualLocal(textOf(document.getElementById('logs-stat-total')), '2', 'SSE live event must increment total');
+
+    await settle(2300);
+    const listCalls = calls.filter((call) => /\/admin\/logs(\?|$)/.test(call.url));
+    assert(listCalls.length >= 2, 'polling fallback must fetch incremental history');
+    assertContains(listCalls.at(-1).url, 'limit=300', 'poll must request 300 rows');
+    assertContains(listCalls.at(-1).url, 'start=', 'poll must pass an incremental start cursor');
+    assertContains(textOf(document.getElementById('logs-terminal')), 'Patient summary viewed', 'polled live event missing');
+    assertEqualLocal(textOf(document.getElementById('logs-stat-total')), '3', 'polled event must increment total');
+  } finally {
+    dispatchWindowEvent('beforeunload');
+    if (previousEventSource === undefined) delete globalThis.EventSource;
+    else globalThis.EventSource = previousEventSource;
   }
 });
 

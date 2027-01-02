@@ -53,6 +53,8 @@ async def test_system_logs_are_admin_only(db_engine, auth_client, make_user) -> 
         "timezone",
     }
     assert set(body["counts"]) == {"total", "info", "success", "warning", "error", "security"}
+    assert (await client.get(f"{LOGS_URL}?limit=300")).status_code == 200
+    assert (await client.get(f"{LOGS_URL}?limit=301")).status_code == 400
 
 
 async def test_registry_and_metadata_redaction() -> None:
