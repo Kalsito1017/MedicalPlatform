@@ -130,6 +130,20 @@ await check('successful login redirects to the dashboard', async () => {
   await document.getElementById('login-form').dispatch('submit');
   await settle();
   assertEqualLocal(globalThis.location.redirectedTo, 'dashboard.html', 'no redirect after login');
+  assertEqualLocal(globalThis.location.replacedTo, 'dashboard.html', 'login must replace the landing entry so mobile back-swipe cannot return to it');
+  assertEqualLocal(globalThis.location.assignedTo, null, 'login must not push the landing page behind the dashboard');
+});
+
+await check('a signed-in visit to the sign-in page goes straight to the dashboard', async () => {
+  globalThis.fetch = async (url) => {
+    if (url.endsWith('/auth/me')) return json(200, DOCTOR);
+    throw new Error(`unexpected request: ${url}`);
+  };
+  bootDom(['global-status', 'login-form', 'email', 'password', 'login-submit', 'login-status', 'email-error', 'password-error', 'login-card', 'signed-in-card']);
+  await freshPage('login.js');
+  await settle();
+  assertEqualLocal(globalThis.location.replacedTo, 'dashboard.html', 'signed-in index must replace itself with the dashboard');
+  assertEqualLocal(globalThis.location.assignedTo, null, 'signed-in index redirect must not leave a history entry');
 });
 
 await check('login password toggle switches visibility accessibly', async () => {

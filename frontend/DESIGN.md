@@ -150,11 +150,16 @@ headings 700 weight, tight leading.
   Collapses below 960px to a single compact sticky header (logo, search,
   notifications, Menu). Navigation, language, theme, profile and Sign out move
   into a slide-out drawer with a backdrop, Escape close and focus return; desktop
-  topbar controls remain unchanged above 959px. On touch widths, swiping right
-  from the reserved left edge gutter pulls the same drawer open (horizontal-first
-  edge drag, ≥48px; vertical scrolls, text fields, tabs, horizontal scrollers and
-  open dialogs keep their own gestures). The gesture uses the same overlay
-  history entry as the Menu button so Back and the backdrop still close it.
+  topbar controls remain unchanged above 959px. The same drawer layout applies
+  on every shell page, including the AI Assistant page (no page-specific mobile
+  sidebar/nav overrides). On touch widths, a horizontal right swipe on page
+  content pulls the same drawer open (≥48px; vertical scrolls, text fields, tabs,
+  horizontal scrollers and open dialogs keep their own gestures). Starting
+  anywhere in the content avoids colliding with the phone browser's left-edge
+  Back gesture. The gesture uses the same overlay history entry as the Menu
+  button so Back and the backdrop still close it. Successful sign-in, logout
+  and signed-in visits to the landing page use `location.replace`, so a
+  browser Back/swipe cannot land on an intermediate "You are signed in" card.
 - **Buttons** — 40px height (`.btn`), radius 10px: `btn-primary` (solid blue),
   `btn-accent` (brand gradient), `btn-secondary` (white + border), `btn-danger`,
   `btn-ghost`, `btn-page`/`btn-icon` (pagination circles). Hover/active/focus
@@ -774,8 +779,9 @@ reserved as the back-swipe/edge-gesture zone — content keeps a ≥22px left
 gutter (`.container`, `.topbar`) so no interactive control's hit area
 (including `.hit-slop` pseudo-elements) overlaps the edge and fires
 accidentally during an edge swipe. The sidebar "Menu" nav toggle is the
-deliberate edge control and is exempt. The same 32px reservation powers the
-mobile right-swipe drawer gesture (`ui.js` `wireMobileNavSwipe`).
+deliberate edge control and is exempt. The mobile right-swipe drawer gesture
+(`ui.js` `wireMobileNavSwipe`) works from page content so it does not conflict
+with the browser's native left-edge Back gesture.
 
 ## 7. Wave UI: what the browser must still verify
 

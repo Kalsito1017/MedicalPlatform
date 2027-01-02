@@ -122,11 +122,13 @@ browser storage.
   time cost, parallelism tuned at implementation and recorded in code).
 - Only the hash is stored (`admin.staff_user.password_hash`). Plaintext passwords are
   never logged, echoed, or persisted; they exist only transiently at login/seed time.
-- The three seeded synthetic demo accounts default to easy-to-type demo-only passwords
-  (`admin123`, `doctor123`, `nurse123`; see README). They can be overridden at **seed
-  time** via `DEMO_*` environment variables (see `docs/Instructions.md`). These defaults
-  are intentionally weak, are for synthetic demos only, and must never be reused with
-  real patient data or a real deployment.
+- The shared synthetic Doctor and Nurse demo accounts default to easy-to-type
+  demo-only passwords (`doctor123`, `nurse123`; see README) and can be overridden via
+  `DEMO_*` environment variables. The Admin account uses a strong password supplied
+  through `DEMO_ADMIN_PASSWORD` (never committed; a fresh seed without it generates a
+  random 64-character hex value printed once). The easy Doctor/Nurse defaults are for
+  synthetic demos only and must never be reused with real patient data or a real
+  deployment.
 
 ### Sessions
 

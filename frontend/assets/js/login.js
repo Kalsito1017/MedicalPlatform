@@ -10,6 +10,9 @@ import * as auth from './auth.js';
 import * as prefetch from './prefetch.js';
 import * as ui from './ui.js';
 
+// A successful sign-in (or an already-signed-in visit) replaces the landing
+// entry with the workspace, so mobile Back / swipe-right cannot return here.
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function setFieldError(input, message) {
@@ -54,43 +57,6 @@ function fieldMessage(details, fieldName) {
   if (typeof value === 'string' && value.trim() !== '') return value.trim();
   if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
   return null;
-}
-
-function renderSignedIn(user) {
-  document.getElementById('login-card').hidden = true;
-  const mobileCta = document.getElementById('landing-mobile-cta');
-  if (mobileCta) mobileCta.hidden = true;
-  const card = document.getElementById('signed-in-card');
-  card.hidden = false;
-
-  const roles = Array.isArray(user.roles) ? user.roles : [];
-  ui.clear(card);
-  card.append(
-    ui.el('h2', { class: 'card__title', text: 'You are signed in' }),
-    ui.el('dl', { class: 'detail-grid' },
-      ui.el('dt', { text: 'Name' }),
-      ui.el('dd', { text: user.display_name || user.email || 'Signed in' }),
-      ui.el('dt', { text: 'Email' }),
-      ui.el('dd', { text: user.email || 'Not recorded' }),
-      ui.el('dt', { text: 'Role' }),
-      ui.el('dd', { text: roles.length > 0 ? roles.map(ui.roleLabel).join(', ') : 'No role assigned' }),
-    ),
-    ui.el('div', { class: 'form-actions form-actions--start' },
-      ui.el('a', { class: 'btn btn-primary', href: 'dashboard.html' }, 'Go to dashboard'),
-      ui.el('button', {
-        class: 'btn btn-secondary',
-        type: 'button',
-        onClick: async () => {
-          const confirmed = await ui.confirmDialog({
-            title: 'Sign out',
-            message: 'Sign out? Your session ends and protected pages will require signing in again.',
-            confirmLabel: 'Sign out',
-          });
-          if (confirmed) await auth.logout();
-        },
-      }, 'Sign out'),
-    ),
-  );
 }
 
 function initPasswordToggle() {
@@ -154,7 +120,8 @@ function initLoginForm() {
     try {
       await auth.login(email, password);
       // Never cache the user payload: the session cookie is the only store.
-      window.location.assign('dashboard.html');
+      // Replace the sign-in entry so a mobile back-swipe never lands on it again.
+      window.location.replace('dashboard.html');
     } catch (error) {
       ui.setBusy(submitButton, false);
       if (error instanceof api.ApiError && error.status === 401) {
@@ -207,7 +174,11 @@ ui.onReady(async () => {
 
   try {
     const user = await auth.currentSession();
-    if (user) renderSignedIn(user);
+    if (user) {
+      // A signed-in visitor (e.g. a stale back-swipe target) goes straight to
+      // the workspace; there is no intermediate "You are signed in" page.
+      window.location.replace('dashboard.html');
+    }
   } catch {
     // The sign-in form stays usable without a blocking connectivity banner.
   }
