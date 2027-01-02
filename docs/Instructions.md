@@ -264,16 +264,15 @@ will be saved in shell history.
 ## 6. Create the `.env` file
 
 The app reads secrets and configuration from the repository-root `.env`. It is
-gitignored. Generate fresh values; do not reuse local demo passwords.
+gitignored. Generate fresh values for the infrastructure secrets; the synthetic
+demo accounts use intentionally easy demo-only passwords (`admin123`,
+`doctor123`, `nurse123`) unless you override them.
 
 ```bash
 cd ~/MedicalPlatform
 
 APP_SECRET_KEY=$(openssl rand -base64 48)
 POSTGRES_PASSWORD=$(openssl rand -hex 24) # security-check-allow: generated at deploy time, not a literal secret
-ADMIN_PASSWORD=$(openssl rand -hex 16)
-DOCTOR_PASSWORD=$(openssl rand -hex 16)
-NURSE_PASSWORD=$(openssl rand -hex 16)
 
 cat > .env <<EOF
 APP_ENV=development
@@ -317,11 +316,11 @@ VOICE_MAX_DURATION_SECONDS=60
 VOICE_FFMPEG_TIMEOUT_SECONDS=30
 
 DEMO_ADMIN_EMAIL=admin@example.com
-DEMO_ADMIN_PASSWORD=${ADMIN_PASSWORD}
+DEMO_ADMIN_PASSWORD=admin123
 DEMO_DOCTOR_EMAIL=doctor@example.com
-DEMO_DOCTOR_PASSWORD=${DOCTOR_PASSWORD}
+DEMO_DOCTOR_PASSWORD=doctor123
 DEMO_NURSE_EMAIL=nurse@example.com
-DEMO_NURSE_PASSWORD=${NURSE_PASSWORD}
+DEMO_NURSE_PASSWORD=nurse123
 
 CLOUDFLARE_TUNNEL_TOKEN=
 EOF

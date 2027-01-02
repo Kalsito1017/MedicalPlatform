@@ -179,12 +179,14 @@ real values.**
 | `VOICE_MAX_DURATION_SECONDS` | maximum recording duration | Render (optional) | `60` |
 | `MESSAGE_ATTACHMENT_MAX_BYTES` | one staff-message attachment (64 KiB–8 MiB) | Render (optional) | `5242880` |
 | `ALLOWED_ORIGINS` | CORS allowlist (single frontend origin) | Render | `https://<frontend-pages-domain>` |
-| `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | seeds the Admin demo account (`clinical_admin`, all permissions) | seed-time env only | `admin@example.com` / `replace-me-at-seed-time` |
-| `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | seeds the doctor demo account | seed-time env only | `doctor@example.com` / `replace-me-at-seed-time` |
-| `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | seeds the nurse demo account | seed-time env only | `nurse@example.com` / `replace-me-at-seed-time` |
+| `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | seeds the Admin demo account (`clinical_admin`, all permissions) | seed-time env only | `admin@example.com` / `admin123` |
+| `DEMO_DOCTOR_EMAIL` / `DEMO_DOCTOR_PASSWORD` | seeds the doctor demo account | seed-time env only | `doctor@example.com` / `doctor123` |
+| `DEMO_NURSE_EMAIL` / `DEMO_NURSE_PASSWORD` | seeds the nurse demo account | seed-time env only | `nurse@example.com` / `nurse123` |
 
-Rules: never commit populated values; generate strong `APP_SECRET_KEY`, DB passwords,
-and demo passwords per environment; `DEMO_*` values are set only when running the seed.
+Rules: never commit populated secret values; generate strong `APP_SECRET_KEY` and DB
+passwords per environment. The synthetic demo accounts use easy demo-only passwords
+by default (override via `DEMO_*` at seed time if needed); never reuse them with real
+data. `DEMO_*` values are set only when running the seed.
 
 ### Optional speech service
 
