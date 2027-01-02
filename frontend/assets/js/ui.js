@@ -1495,53 +1495,169 @@ function wireNavToggle() {
       if (typeof toggle.focus === 'function') toggle.focus();
     }
   };
-  navDrawerController = setOpen;
-  toggle.addEventListener('click', () => {
-    const expanded = toggle.getAttribute('aria-expanded') === 'true';
-    if (expanded) {
-      // UI close: consume the drawer's history entry (predictive back).
-      if (overlay) {
-        overlayHistory.releaseOverlay(overlay);
-        overlay = null;
-      }
+  const openDrawer = ({ focusFirstLink = true } = {}) => {
+    if (toggle.getAttribute('aria-expanded') === 'true') return;
+    setOpen(true);
+    // Back closes the drawer first instead of leaving the page (LIFO).
+    overlay = overlayHistory.pushOverlay(() => {
+      overlay = null;
       setOpen(false);
-    } else {
-      setOpen(true);
-      // Back closes the drawer first instead of leaving the page (LIFO).
-      overlay = overlayHistory.pushOverlay(() => {
-        overlay = null;
-        setOpen(false);
-      });
+    });
+    if (focusFirstLink) {
       const firstLink = nav.querySelector('.site-nav__link');
       if (firstLink && typeof firstLink.focus === 'function' && window.matchMedia?.('(max-width: 959px)')?.matches) {
         firstLink.focus();
       }
     }
+  };
+  const closeDrawer = ({ restoreFocus = false } = {}) => {
+    // UI close: consume the drawer's history entry (predictive back).
+    if (overlay) {
+      overlayHistory.releaseOverlay(overlay);
+      overlay = null;
+    }
+    setOpen(false, { restoreFocus });
+  };
+  navDrawerController = setOpen;
+  toggle.addEventListener('click', () => {
+    if (toggle.getAttribute('aria-expanded') === 'true') closeDrawer();
+    else openDrawer();
   });
   document.getElementById('mobile-nav-close')?.addEventListener('click', () => {
-    if (overlay) {
-      overlayHistory.releaseOverlay(overlay);
-      overlay = null;
-    }
-    setOpen(false, { restoreFocus: true });
+    closeDrawer({ restoreFocus: true });
   });
   backdrop?.addEventListener('click', () => {
-    if (overlay) {
-      overlayHistory.releaseOverlay(overlay);
-      overlay = null;
-    }
-    setOpen(false, { restoreFocus: true });
+    closeDrawer({ restoreFocus: true });
   });
   document.addEventListener('keydown', (event) => {
     if (event && event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
       if (typeof event.preventDefault === 'function') event.preventDefault();
-      if (overlay) {
-        overlayHistory.releaseOverlay(overlay);
-        overlay = null;
-      }
-      setOpen(false, { restoreFocus: true });
+      closeDrawer({ restoreFocus: true });
     }
   });
+
+  wireMobileNavSwipe({ toggle, nav, sidebar, openDrawer });
+}
+
+// Edge-swipe to open the mobile navigation drawer. Only a touch press that
+// starts in the reserved left gutter (see DESIGN.md "Safe triangle") and moves
+// rightward opens the drawer; vertical scrolls, text fields and horizontal
+// scrollers keep their own gestures. Touch uses Touch Events with a non-passive
+// move listener so the page cannot start scrolling mid-swipe; mouse/pen use
+// Pointer Events, and the drawer opens only after a clear horizontal gesture.
+function wireMobileNavSwipe({ toggle, openDrawer }) {
+  if (typeof document === 'undefined') return;
+  const SWIPE_EDGE_PX = 32;
+  const SWIPE_SLOP_PX = 8;
+  const SWIPE_OPEN_PX = 48;
+  const IGNORE_TARGET = [
+    'input', 'textarea', 'select', 'option', '[contenteditable="true"]',
+    '.table-scroll', '.outcome-chart-host', '.calendar-scroll', '.ai-md-table-scroll',
+    '.ai-suggestions', '.ai-quick__suggestions', '.tabs', '[role="tablist"]', 'dialog',
+  ].join(', ');
+  let gesture = null;
+
+  const isMobile = () => !(typeof window !== 'undefined' && typeof window.matchMedia === 'function')
+    || window.matchMedia('(max-width: 959px)').matches;
+  const isOpen = () => toggle.getAttribute('aria-expanded') === 'true';
+  const hasOpenDialog = () => typeof document.querySelector === 'function'
+    && Boolean(document.querySelector('dialog[open]'));
+  const isIgnoredTarget = (target) => Boolean(
+    target && typeof target.closest === 'function' && target.closest(IGNORE_TARGET)
+  );
+
+  const start = (clientX, clientY, target, source, pointerId = null) => {
+    if (!isMobile() || isOpen() || hasOpenDialog() || isIgnoredTarget(target)) return;
+    if (!Number.isFinite(clientX) || clientX > SWIPE_EDGE_PX) return;
+    gesture = { startX: clientX, startY: clientY, axis: null, source, pointerId };
+  };
+  const horizontalIntent = (clientX, clientY) => {
+    if (!gesture) return false;
+    const dx = clientX - gesture.startX;
+    const dy = clientY - gesture.startY;
+    if (gesture.axis === 'horizontal') return true;
+    if (gesture.axis === null && dx > SWIPE_SLOP_PX) {
+      return Math.abs(dx) > Math.abs(dy);
+    }
+    return false;
+  };
+  const move = (clientX, clientY, source) => {
+    if (!gesture || gesture.source !== source) return;
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
+    const dx = clientX - gesture.startX;
+    const dy = clientY - gesture.startY;
+    if (gesture.axis === null) {
+      if (Math.abs(dx) < SWIPE_SLOP_PX && Math.abs(dy) < SWIPE_SLOP_PX) return;
+      if (dx <= 0 || Math.abs(dy) >= Math.abs(dx)) {
+        gesture = null;
+        return;
+      }
+      gesture.axis = 'horizontal';
+    }
+    if (dx < SWIPE_OPEN_PX) return;
+    gesture = null;
+    openDrawer({ focusFirstLink: false });
+  };
+  const end = (source) => {
+    if (gesture && gesture.source === source) gesture = null;
+  };
+
+  const onTouchStart = (event) => {
+    const touch = event && event.touches && event.touches[0];
+    if (!touch) return;
+    start(touch.clientX, touch.clientY, event.target, 'touch');
+  };
+  const onTouchMove = (event) => {
+    if (!gesture || gesture.source !== 'touch') return;
+    const touch = event && event.touches && event.touches[0];
+    if (!touch) return;
+    if (horizontalIntent(touch.clientX, touch.clientY) && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    move(touch.clientX, touch.clientY, 'touch');
+  };
+  const onTouchEnd = (event) => {
+    if (gesture && gesture.source === 'touch') {
+      const touch = event && event.changedTouches && event.changedTouches[0];
+      if (touch) move(touch.clientX, touch.clientY, 'touch');
+    }
+    end('touch');
+  };
+  const onTouchCancel = () => end('touch');
+
+  const onPointerDown = (event) => {
+    if (!event) return;
+    const type = event.pointerType;
+    if (type === 'touch') return; // handled by Touch Events (non-passive preventDefault)
+    if (!type || (type !== 'mouse' && type !== 'pen')) return;
+    if (type === 'mouse' && event.button !== 0) return;
+    start(event.clientX, event.clientY, event.target, 'pointer', event.pointerId ?? null);
+  };
+  const matchesPointer = (event) => {
+    if (!gesture || gesture.source !== 'pointer') return false;
+    return gesture.pointerId === null || event.pointerId === undefined
+      || event.pointerId === gesture.pointerId;
+  };
+  const onPointerMove = (event) => {
+    if (!matchesPointer(event)) return;
+    if (horizontalIntent(event.clientX, event.clientY) && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    move(event.clientX, event.clientY, 'pointer');
+  };
+  const onPointerUp = (event) => {
+    if (!matchesPointer(event)) return;
+    end('pointer');
+  };
+
+  document.addEventListener('touchstart', onTouchStart, { passive: true });
+  document.addEventListener('touchmove', onTouchMove, { passive: false });
+  document.addEventListener('touchend', onTouchEnd);
+  document.addEventListener('touchcancel', onTouchCancel);
+  document.addEventListener('pointerdown', onPointerDown);
+  document.addEventListener('pointermove', onPointerMove);
+  document.addEventListener('pointerup', onPointerUp);
+  document.addEventListener('pointercancel', onPointerUp);
 }
 
 /**

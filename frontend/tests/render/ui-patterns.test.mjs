@@ -672,4 +672,159 @@ await check('mobile chrome keeps one compact header and moves settings into the 
   assert(userArea.querySelector('.user-logout'), 'desktop must restore logout to the topbar');
 });
 
+await check('mobile edge swipe right pulls the navigation drawer open', async () => {
+  const document = bootDom([
+    {
+      id: 'app-shell',
+      class: 'app-shell',
+      children: [
+        {
+          id: 'sidebar',
+          tag: 'aside',
+          class: 'sidebar',
+          children: [
+            {
+              class: 'sidebar__head',
+              children: [
+                { class: 'brand', tag: 'a', children: [{ class: 'brand__mark' }, { class: 'brand__text' }] },
+              ],
+            },
+            { id: 'site-nav', tag: 'nav', class: 'site-nav' },
+            { class: 'sidebar__legal', children: [{ tag: 'button', attrs: { 'data-open-about': '' }, text: 'About' }] },
+          ],
+        },
+        {
+          id: 'app-column',
+          tag: 'div',
+          class: 'app-column',
+          children: [
+            {
+              class: 'topbar',
+              tag: 'header',
+              children: [
+                { id: 'command-menu-button', tag: 'button', class: 'command-trigger' },
+                { id: 'user-area', class: 'user-area' },
+              ],
+            },
+            { id: 'global-status' },
+            { id: 'main', tag: 'main' },
+          ],
+        },
+      ],
+    },
+    { id: 'nav-toggle', tag: 'button', attrs: { 'aria-expanded': 'false', 'aria-controls': 'site-nav' } },
+  ]);
+  let mobile = true;
+  globalThis.matchMedia = (query) => ({
+    get matches() { return query === '(max-width: 959px)' ? mobile : false; },
+    media: String(query),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+  ui.initChrome({
+    user: DOCTOR,
+    active: 'dashboard',
+    navItems: [{ key: 'dashboard', label: 'Dashboard', href: 'dashboard.html' }],
+    onLogout: () => {},
+  });
+
+  const toggle = document.getElementById('nav-toggle');
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('mobile-nav-backdrop');
+  const main = document.getElementById('main');
+
+  // A vertical scroll starting at the edge must not open the drawer.
+  await document.dispatch('touchstart', {
+    touches: [{ clientX: 6, clientY: 200 }],
+    target: main,
+  });
+  await document.dispatch('touchmove', {
+    touches: [{ clientX: 7, clientY: 280 }],
+    preventDefault() {},
+  });
+  await document.dispatch('touchend', { changedTouches: [{ clientX: 7, clientY: 280 }] });
+  assert(!sidebar.classList.contains('is-open'), 'vertical edge drag must not open the drawer');
+
+  // A rightward swipe that starts away from the left edge must not open it.
+  await document.dispatch('touchstart', {
+    touches: [{ clientX: 120, clientY: 300 }],
+    target: main,
+  });
+  await document.dispatch('touchmove', {
+    touches: [{ clientX: 260, clientY: 302 }],
+    preventDefault() {},
+  });
+  await document.dispatch('touchend', { changedTouches: [{ clientX: 260, clientY: 302 }] });
+  assert(!sidebar.classList.contains('is-open'), 'mid-content swipe must not open the drawer');
+
+  // A short edge swipe below the threshold must not open it.
+  await document.dispatch('touchstart', {
+    touches: [{ clientX: 8, clientY: 300 }],
+    target: main,
+  });
+  await document.dispatch('touchmove', {
+    touches: [{ clientX: 30, clientY: 302 }],
+    preventDefault() {},
+  });
+  await document.dispatch('touchend', { changedTouches: [{ clientX: 30, clientY: 302 }] });
+  assert(!sidebar.classList.contains('is-open'), 'short edge swipe must not open the drawer');
+
+  // A clear rightward edge swipe opens the drawer once and pushes overlay history.
+  const baselineHistory = globalThis.history.length;
+  let prevented = false;
+  await document.dispatch('touchstart', {
+    touches: [{ clientX: 10, clientY: 300 }],
+    target: main,
+  });
+  await document.dispatch('touchmove', {
+    touches: [{ clientX: 20, clientY: 301 }],
+    preventDefault() { prevented = true; },
+  });
+  await document.dispatch('touchmove', {
+    touches: [{ clientX: 70, clientY: 302 }],
+    preventDefault() {},
+  });
+  await document.dispatch('touchend', { changedTouches: [{ clientX: 70, clientY: 302 }] });
+  assert(prevented, 'horizontal edge swipe must prevent default scrolling');
+  assert(sidebar.classList.contains('is-open'), 'edge swipe right must open the drawer');
+  assert(backdrop.hidden === false, 'swipe-open must show the backdrop');
+  assertEqualLocal(toggle.getAttribute('aria-expanded'), 'true', 'swipe-open must update aria-expanded');
+  assertEqualLocal(document.getElementById('site-nav').classList.contains('is-open'), true, 'swipe-open must show the nav');
+  assertEqualLocal(globalThis.history.length, baselineHistory + 1, 'swipe-open must push one overlay history entry');
+  await backdrop.dispatch('click');
+  assert(!sidebar.classList.contains('is-open'), 'backdrop must close the swipe-opened drawer');
+  assertEqualLocal(globalThis.history.length, baselineHistory, 'closing the swipe-opened drawer must consume its history entry');
+
+  // Pointer-based mouse drag also works on a narrow window (emulated touch / desktop narrow).
+  await document.dispatch('pointerdown', {
+    pointerType: 'mouse',
+    button: 0,
+    clientX: 6,
+    clientY: 320,
+    target: main,
+  });
+  await document.dispatch('pointermove', {
+    pointerType: 'mouse',
+    clientX: 80,
+    clientY: 321,
+    preventDefault() {},
+  });
+  await document.dispatch('pointerup', { pointerType: 'mouse', clientX: 80, clientY: 321 });
+  assert(sidebar.classList.contains('is-open'), 'narrow-window pointer swipe must open the drawer');
+  await backdrop.dispatch('click');
+
+  // Desktop widths must ignore the edge gesture.
+  mobile = false;
+  await document.dispatch('touchstart', {
+    touches: [{ clientX: 8, clientY: 300 }],
+    target: main,
+  });
+  await document.dispatch('touchmove', {
+    touches: [{ clientX: 90, clientY: 302 }],
+    preventDefault() {},
+  });
+  await document.dispatch('touchend', { changedTouches: [{ clientX: 90, clientY: 302 }] });
+  assert(!sidebar.classList.contains('is-open'), 'desktop width must not open the drawer on edge swipe');
+});
+
 report();
