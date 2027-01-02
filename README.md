@@ -23,8 +23,7 @@
   <img src="./frontend/assets/images/og-medicore.png" alt="MediCore Clinical Platform: clinical intelligence, human care" width="720">
 </p>
 
-> [!WARNING]
-> **Synthetic demo data only. Not clinically validated and not a medical device.** MediCore is not for real patient data or clinical decisions. AI output is never a diagnosis, treatment recommendation, or validated clinical advice. Real patient use requires separate security, privacy, legal, clinical, and regulatory review.
+
 
 ## Why MediCore?
 
