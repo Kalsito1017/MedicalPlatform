@@ -109,7 +109,7 @@ async def list_system_logs(
     request_id: str | None = Query(default=None, max_length=64),
     outcome: str | None = Query(default=None, max_length=16),
     q: str | None = Query(default=None, max_length=100),
-    limit: int = Query(default=50, ge=1, le=100),
+    limit: int = Query(default=50, ge=1, le=300),
     offset: int = Query(default=0, ge=0, le=500),
     _unknown: None = Depends(
         reject_unknown_query(
